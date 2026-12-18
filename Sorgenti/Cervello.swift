@@ -18,6 +18,7 @@ final class Cervello: ObservableObject {
     let voce = Voce()
     let orecchio = Orecchio()
     let ponte = Occhiali()
+    let schermo = Schermo()
     private var avviato = false
     private var chiestaIl: Date? = nil
 
@@ -30,6 +31,7 @@ final class Cervello: ObservableObject {
             orecchio.finito = { [weak self] t in self?.detto(t) }
             ponte.stato = { [weak self] su in self?.occhiali = su }
             ponte.avvia()
+            schermo.avvia()
             comandiAudio()
         }
         motore.collega()
@@ -55,7 +57,7 @@ final class Cervello: ObservableObject {
     }
 
     func ascolta() {
-        voce.zitto()
+        voce.zitto(); schermo.ferma()
         tu = ""; fase = "ascolto"
         motore.manda(["t": "premi"])
         orecchio.inizia()
@@ -67,6 +69,7 @@ final class Cervello: ObservableObject {
         guard !t.isEmpty else { fase = "attesa"; return }
         tu = t; risposta = ""; cosa = ""; fase = "pensa"; chiestaIl = Date(); ultimaAttesa = nil
         voce.nuova()
+        schermo.mostra("«\(t)» …", titolo: "Claude ti ha sentito")
         motore.manda(["t": "detto", "testo": t])
     }
 
@@ -80,7 +83,7 @@ final class Cervello: ObservableObject {
             if !testo.isEmpty, let c = chiestaIl, ultimaAttesa == nil { ultimaAttesa = Date().timeIntervalSince(c) }
             risposta = testo
             voce.segui(testo, fine: (m["fine"] as? Bool) == true)
-            if (m["fine"] as? Bool) == true { fase = "attesa"; cosa = "" }
+            if (m["fine"] as? Bool) == true { fase = "attesa"; cosa = ""; schermo.mostra(testo) }
         case "stato":
             if let s = m["s"] as? String, ["attesa", "ascolto", "pensa", "conferma"].contains(s) {
                 if s == "ascolto" && orecchio.attivo { return }
@@ -88,7 +91,7 @@ final class Cervello: ObservableObject {
             }
         case "cosa": cosa = testo
         case "tu": if !testo.isEmpty && testo != "Dimmi…" { tu = testo }
-        case "conferma": fase = "conferma"; risposta = testo; voce.nuova(); voce.segui(testo + ". Confermi?", fine: true)
+        case "conferma": fase = "conferma"; risposta = testo; voce.nuova(); voce.segui(testo + ". Confermi?", fine: true); schermo.mostra(testo + "\nTocca per confermare.", titolo: "Claude chiede conferma")
         case "chi": motore.ciao()
         default: break
         }
