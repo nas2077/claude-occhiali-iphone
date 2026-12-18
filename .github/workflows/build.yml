@@ -2,6 +2,7 @@ name: build
 on:
   push: { branches: [main] }
   workflow_dispatch: {}
+permissions: { contents: write }
 jobs:
   ipa:
     runs-on: macos-15
@@ -22,5 +23,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build | tail -40
           mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/Claude.app Payload/
           zip -qry Claude.ipa Payload && ls -l Claude.ipa
-      - uses: actions/upload-artifact@v4
-        with: { name: Claude-ipa, path: Claude.ipa, retention-days: 30 }
+      - name: Pubblica l'IPA (release «ultima»)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete ultima -y --cleanup-tag 2>/dev/null || true
+          gh release create ultima Claude.ipa -t "Claude ${{ github.run_number }}" -n "build ${{ github.run_number }}" --latest
