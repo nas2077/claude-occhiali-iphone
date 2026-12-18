@@ -1,0 +1,26 @@
+name: build
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode più recente
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); echo "uso $X"; sudo xcode-select -s "$X"; xcodebuild -version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Compila senza firma (la firma la mette SideStore)
+        env: { STANZA: "${{ secrets.STANZA }}" }
+        run: |
+          set -o pipefail
+          xcodebuild -project ClaudeOcchiali.xcodeproj -scheme Claude -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build STANZA="$STANZA" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build | tail -40
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/Claude.app Payload/
+          zip -qry Claude.ipa Payload && ls -l Claude.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Claude-ipa, path: Claude.ipa, retention-days: 30 }
