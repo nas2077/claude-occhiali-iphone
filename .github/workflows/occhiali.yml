@@ -66,8 +66,12 @@ jobs:
             ios/build.log
   firmware:
     if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prova firmware]')
-    runs-on: macos-26
-    timeout-minutes: 15
+    # Più Mac diversi: basta che uno sia libero.
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-15, macos-latest, macos-26] }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Il nostro firmware, compilato qui e firmato con una chiave usa e getta
