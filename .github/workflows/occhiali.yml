@@ -79,7 +79,9 @@ jobs:
           export PATH="$(brew --prefix openssl@3)/bin:$PATH" STOCK_ZIP="$RUNNER_TEMP/rayneo.zip"
           curl -sSfo "$STOCK_ZIP" https://file-tdp-ffalcon-asia-o.api.leiniao.com/res/1342b20f/thirdapk_2f4bde68576f72cc6f624ba86b69a6b6.zip
           rustup toolchain install stable --profile minimal -t thumbv8m.main-none-eabihf -c llvm-tools >/dev/null 2>&1
-          bash io-local/build-candidate.sh 2>&1 | tail -5
+          set -o pipefail
+          tr -d '\r' < io-local/build-candidate.sh > io-local/costruisci.sh
+          bash io-local/costruisci.sh 2>&1 | tail -25
           (umask 077; openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/k.pem")
           python3 -B io-local/tools/make_release.py --key "$RUNNER_TEMP/k.pem" --min-lens 1 --out "$RUNNER_TEMP/firmware"
           echo "FIRMWARE=$RUNNER_TEMP/firmware" >> "$GITHUB_ENV"
