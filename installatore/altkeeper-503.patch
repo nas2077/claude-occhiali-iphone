@@ -1,0 +1,241 @@
+diff --git a/vendor/isideload/src/anisette/mod.rs b/vendor/isideload/src/anisette/mod.rs
+index 64debb2..b375523 100644
+--- a/vendor/isideload/src/anisette/mod.rs
++++ b/vendor/isideload/src/anisette/mod.rs
+@@ -93,7 +93,8 @@ impl AnisetteData {
+             "loc": "en_US",
+             "pbe": "false",
+             "prkgen": "true",
+-            "svct": "iCloud"
++            "svct": "iCloud",
++            "capp": "Xcode"
+         });
+ 
+         for (key, value) in headers {
+@@ -122,6 +123,11 @@ pub trait AnisetteProvider {
+ 
+     async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report>;
+ 
++    /// Riallinea l'identità quando Apple lo chiede (hsc 434).
++    async fn resync(&self, _sim: &str) -> Result<AnisetteData, Report> {
++        Err(report!("anisette resync not supported by this provider"))
++    }
++
+     async fn provision(&mut self, gs: Arc<GrandSlam>) -> Result<(), Report>;
+ 
+     fn needs_provisioning(&self) -> Result<bool, Report>;
+@@ -173,6 +179,12 @@ impl AnisetteDataGenerator {
+         }
+     }
+ 
++    pub async fn resync(&mut self, sim: &str) -> Result<Arc<AnisetteData>, Report> {
++        let data = Arc::new(self.provider.read().await.resync(sim).await?);
++        self.data = Some(data.clone());
++        Ok(data)
++    }
++
+     pub async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
+         let provider = self.provider.read().await;
+         provider.get_client_info().await
+diff --git a/vendor/isideload/src/anisette/remote_v3/mod.rs b/vendor/isideload/src/anisette/remote_v3/mod.rs
+index ef55d9c..0afa2c9 100644
+--- a/vendor/isideload/src/anisette/remote_v3/mod.rs
++++ b/vendor/isideload/src/anisette/remote_v3/mod.rs
+@@ -108,6 +108,38 @@ impl RemoteV3AnisetteProvider {
+ #[cfg_attr(not(feature = "wasm"), async_trait::async_trait)]
+ impl AnisetteProvider for RemoteV3AnisetteProvider {
+     async fn get_anisette_data(&self) -> Result<AnisetteData, Report> {
++        self.fetch_headers(None).await
++    }
++
++    async fn resync(&self, sim: &str) -> Result<AnisetteData, Report> {
++        self.fetch_headers(Some(sim)).await
++    }
++
++    async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
++        Ok(AnisetteClientInfo {
++            client_info: "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string(),
++            // Dicembre 2026: Apple risponde 503 a "macOS;" e a com.apple.dt.Xcode (come isideload 1.0.2).
++            user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
++        })
++    }
++
++    fn needs_provisioning(&self) -> Result<bool, Report> {
++        if let Some(state) = &self.state {
++            Ok(!state.is_provisioned())
++        } else {
++            Ok(true)
++        }
++    }
++
++    async fn provision(&mut self, gs: Arc<GrandSlam>) -> Result<(), Report> {
++        self.get_client_info().await?;
++        self.get_state(gs).await?;
++        Ok(())
++    }
++}
++
++impl RemoteV3AnisetteProvider {
++    async fn fetch_headers(&self, sim: Option<&str>) -> Result<AnisetteData, Report> {
+         let state = self
+             .state
+             .as_ref()
+@@ -118,17 +150,21 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
+             .ok_or(SideloadError::AnisetteNotProvisioned)?;
+         let client_info = self.get_client_info().await?;
+ 
++        let mut body = serde_json::json!({
++            "identifier": BASE64_STANDARD.encode(state.keychain_identifier),
++            "adi_pb": BASE64_STANDARD.encode(adi_pb)
++        });
++        if let Some(sim) = sim {
++            body["sim"] = serde_json::Value::String(sim.to_string());
++            body["device_id"] = serde_json::Value::String(state.get_device_id());
++            body["md_lu"] = serde_json::Value::String(hex::encode(state.get_md_lu()));
++        }
++
+         let headers = self
+             .client
+             .post(format!("{}/v3/get_headers", self.url))
+             .header(CONTENT_TYPE, "application/json")
+-            .body(
+-                serde_json::json!({
+-                "identifier": BASE64_STANDARD.encode(state.keychain_identifier),
+-                "adi_pb": BASE64_STANDARD.encode(adi_pb)
+-                })
+-                .to_string(),
+-            )
++            .body(body.to_string())
+             .send()
+             .await?
+             .error_for_status()?
+@@ -159,30 +195,6 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
+         }
+     }
+ 
+-    async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
+-        Ok(AnisetteClientInfo {
+-            client_info: "<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string(),
+-            // Lo stesso User-Agent moderno di AltSign (ramo notarized): quello "akd/1.0" è vecchio.
+-            user_agent: "AuthKit/1 (Macintosh; OS X 26.5.2) (com.apple.dt.Xcode/26.0)".to_string(),
+-        })
+-    }
+-
+-    fn needs_provisioning(&self) -> Result<bool, Report> {
+-        if let Some(state) = &self.state {
+-            Ok(!state.is_provisioned())
+-        } else {
+-            Ok(true)
+-        }
+-    }
+-
+-    async fn provision(&mut self, gs: Arc<GrandSlam>) -> Result<(), Report> {
+-        self.get_client_info().await?;
+-        self.get_state(gs).await?;
+-        Ok(())
+-    }
+-}
+-
+-impl RemoteV3AnisetteProvider {
+     async fn get_state(&mut self, gs: Arc<GrandSlam>) -> Result<&mut AnisetteState, Report> {
+         if self.state.is_none() {
+             if let Ok(Some(state)) = &self.storage.retrieve_data("anisette_state") {
+diff --git a/vendor/isideload/src/auth/apple_account.rs b/vendor/isideload/src/auth/apple_account.rs
+index 9d2cc41..4a489e8 100644
+--- a/vendor/isideload/src/auth/apple_account.rs
++++ b/vendor/isideload/src/auth/apple_account.rs
+@@ -85,6 +85,19 @@ pub struct SMSTwoFactorError {
+     pub message: String,
+ }
+ 
++/// Dato di riallineamento che Apple manda con `Status.hsc == 434`.
++fn resync_sim(resp: &Dictionary) -> Option<String> {
++    let status = resp.get("Status")?.as_dictionary()?;
++    if status.get("hsc").and_then(plist::Value::as_signed_integer) != Some(434) {
++        return None;
++    }
++    match status.get("X-Apple-I-MD-DATA")? {
++        plist::Value::Data(d) => Some(BASE64_STANDARD.encode(d)),
++        plist::Value::String(s) => Some(s.clone()),
++        _ => None,
++    }
++}
++
+ impl AppleAccount {
+     /// Create a new AppleAccountBuilder with the given email
+     ///
+@@ -688,12 +701,12 @@ impl AppleAccount {
+         let a: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
+         let a_pub = srp_client.compute_public_ephemeral(&a);
+ 
+-        let req1 = plist!(dict {
++        let init_request = |cpd: &Dictionary| plist!(dict {
+             "Header": {
+                 "Version": "1.0.1"
+             },
+             "Request": {
+-                "A2k": a_pub, // A2k = client public ephemeral
++                "A2k": a_pub.clone(), // A2k = client public ephemeral
+                 "cpd": cpd.clone(), // cpd = client provided data
+                 "o": "init", // o = operation
+                 "ps": [ // ps = protocols supported
+@@ -706,11 +719,24 @@ impl AppleAccount {
+ 
+         debug!("Sending initial login request");
+ 
+-        let response = self
++        let mut raw_response = self
+             .grandslam_client
+-            .plist_request(&gs_service_url, &req1, None)
++            .plist_request(&gs_service_url, &init_request(&cpd), None)
+             .await
+-            .context("Failed to send initial login request")?
++            .context("Failed to send initial login request")?;
++        if let Some(sim) = resync_sim(&raw_response) {
++            let fresh = self
++                .anisette_generator
++                .resync(&sim)
++                .await
++                .context("Anisette resync failed")?;
++            raw_response = self
++                .grandslam_client
++                .plist_request(&gs_service_url, &init_request(&fresh.get_client_provided_data()), None)
++                .await
++                .context("Failed to send resynced init request")?;
++        }
++        let response = raw_response
+             .check_grandslam_error()
+             .context("GrandSlam error during initial login request")?;
+ 
+@@ -822,6 +848,14 @@ impl AppleAccount {
+             });
+         }
+ 
++        // 409: Apple ha già mandato il codice ai dispositivi.
++        if status.get("hsc").and_then(plist::Value::as_signed_integer) == Some(409) {
++            if self.trusted_phone_numbers.is_none() {
++                self.trusted_phone_numbers = self.get_trusted_numbers().await.ok();
++            }
++            return Ok(LoginState::NeedsDevice2FAVerification);
++        }
++
+         Ok(LoginState::LoggedIn)
+     }
+ 
+diff --git a/vendor/isideload/src/auth/grandslam.rs b/vendor/isideload/src/auth/grandslam.rs
+index d3a5594..45cc09d 100644
+--- a/vendor/isideload/src/auth/grandslam.rs
++++ b/vendor/isideload/src/auth/grandslam.rs
+@@ -264,6 +264,12 @@ impl GrandSlam {
+             "User-Agent",
+             HeaderValue::from_str(&client_info.user_agent)?,
+         );
++        headers.insert("X-Apple-Client-App-Name", HeaderValue::from_static("Xcode"));
++        headers.insert(
++            "X-Apple-I-Client-Bundle-Id",
++            HeaderValue::from_static("com.apple.dt.Xcode"),
++        );
++        headers.insert("X-Apple-I-SRL-NO", HeaderValue::from_static("C02000000000"));
+         headers.insert(
+             "X-Xcode-Version",
+             HeaderValue::from_static("27.0 (27A5218g)"),
