@@ -6,7 +6,7 @@ on:
     branches: [occhiali-nostri]
     paths: ["ios/**", "shared/**", ".github/workflows/occhiali.yml"]
 permissions: { contents: read }
-concurrency: { group: occhiali, cancel-in-progress: true }
+concurrency: { group: "occhiali-${{ contains(github.event.head_commit.message, '[compila]') }}", cancel-in-progress: true }
 jobs:
   app:
     if: contains(github.event.head_commit.message, '[compila]')
@@ -65,11 +65,21 @@ jobs:
             ios/foto
             ios/build.log
   firmware:
-    if: contains(github.event.head_commit.message, '[compila]')
+    if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prova firmware]')
     runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Il nostro firmware, compilato qui e firmato con una chiave usa e getta
+        run: |
+          export PATH="$(brew --prefix openssl@3)/bin:$PATH" STOCK_ZIP="$RUNNER_TEMP/rayneo.zip"
+          curl -sSfo "$STOCK_ZIP" https://file-tdp-ffalcon-asia-o.api.leiniao.com/res/1342b20f/thirdapk_2f4bde68576f72cc6f624ba86b69a6b6.zip
+          rustup toolchain install stable --profile minimal -t thumbv8m.main-none-eabihf -c llvm-tools >/dev/null 2>&1
+          bash io-local/build-candidate.sh 2>&1 | tail -5
+          (umask 077; openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/k.pem")
+          python3 -B io-local/tools/make_release.py --key "$RUNNER_TEMP/k.pem" --min-lens 1 --out "$RUNNER_TEMP/firmware"
+          echo "FIRMWARE=$RUNNER_TEMP/firmware" >> "$GITHUB_ENV"
+          echo "CHIAVE=$(openssl pkey -in "$RUNNER_TEMP/k.pem" -pubout -outform DER | tail -c 32 | base64)" >> "$GITHUB_ENV"
       - name: Prima installazione per intero, con occhiali di carta
         run: |
           mkdir prova && cp -R ios/Lens/OnPhone/Install ios/ProvaFirmware prova/ && cd prova

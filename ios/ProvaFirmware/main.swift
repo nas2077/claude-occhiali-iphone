@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 // La prima installazione fatta per intero, coi file veri e occhiali di carta: dalla 1.0.8.13 alla 1.0.8.22
-// originale, poi io-local accanto. Gira sul Mac di GitHub. Qui il secondo passo usa la versione pubblica di
-// io-local: la nostra resta sul PC, e il codice che la monta è lo stesso.
+// originale, poi il nostro firmware accanto. Gira sul Mac di GitHub, che il firmware se lo compila da solo:
+// i quattro file stanno nella cartella FIRMWARE, firmati con la chiave usa e getta CHIAVE.
 @MainActor final class OcchialiDiCarta: InstallGlasses {
     var firmware = "Strix OS 1.0.8.13", avuti: [InstallHandover] = []
     func look(packageBytes: Int) async throws -> InstallLook { InstallLook(firmware: firmware, battery: 90, problems: []) }
@@ -28,11 +28,15 @@ import Foundation
 }
 
 let carta = OcchialiDiCarta()
-var pubblica = PublishedReleases()
-pubblica.keys = ["ehrzevvOCXxVo0FEMG3FTiGmiGXNy63mFSjTCQyRB+Y="]
-pubblica.inside = nil
-pubblica.lens = 1
-let f = FirstInstall(glasses: carta, releases: pubblica)
+let ambiente = ProcessInfo.processInfo.environment
+var nostra = PublishedReleases()
+nostra.inside = URL(fileURLWithPath: ambiente["FIRMWARE"]!, isDirectory: true)
+do {
+    _ = try await nostra.latest()
+    print("NO: accettata una firma che non è la nostra"); exit(1)
+} catch { print("sì: una firma diversa dalla nostra è rifiutata") }
+nostra.keys = [ambiente["CHIAVE"]!]
+let f = FirstInstall(glasses: carta, releases: nostra)
 await f.begin()
 deve(f.stage == .older("1.0.8.13"), "riconosce la 1.0.8.13", f)
 f.raise()
@@ -51,6 +55,6 @@ deve(f.stage == .ready && f.confirmation.count == 8, "il pacchetto con io-local 
 await f.install(typed: f.confirmation)
 deve(carta.avuti.count == 2 && carta.avuti[1].members["nuttx_ap.bin"]?.count == 0xA6E000, "il pacchetto con io-local è mandato", f)
 carta.firmware = "Strix OS 1.0.4.12"
-let g = FirstInstall(glasses: carta, releases: pubblica)
+let g = FirstInstall(glasses: carta, releases: nostra)
 await g.begin()
 if case .stopped = g.stage { print("sì: una versione più vecchia è rifiutata") } else { print("NO: \(g.stage)"); exit(1) }
