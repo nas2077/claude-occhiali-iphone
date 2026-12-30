@@ -1,0 +1,12 @@
+[package]
+name = "io-local-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dashboards a person made in Lens: reading and checking their bytes, and the messages that carry them. The format is in creator/FORMAT.md"
+
+[lib]
+doctest = false
+
+[dependencies]
+heapless.workspace = true

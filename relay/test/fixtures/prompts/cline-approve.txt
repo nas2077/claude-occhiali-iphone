@@ -1,0 +1,6 @@
+Cline needs permission
+
+  execute_command: make flash
+
+Approve tool call?
+  [y] Approve   [n] Deny

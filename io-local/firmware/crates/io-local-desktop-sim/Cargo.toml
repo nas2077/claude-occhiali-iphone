@@ -1,0 +1,36 @@
+[package]
+name = "io-local-desktop-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Host PC software RenderBackend, AppSet integration harness, and 540x220 visual frame dumper running the real io-local crates"
+
+[dependencies]
+io-local-anim = { workspace = true }
+io-local-icons = { workspace = true }
+io-local-font = { workspace = true }
+io-local-protocol = { workspace = true }
+io-local-ui = { workspace = true }
+io-local-app-sdk = { workspace = true }
+io-local-shell = { workspace = true }
+io-local-app-hub = { workspace = true }
+io-local-app-nav = { workspace = true }
+io-local-app-reader = { workspace = true }
+io-local-app-music = { workspace = true }
+io-local-app-settings.workspace = true
+io-local-app-dashboard.workspace = true
+io-local-app-hosted = { workspace = true }
+io-local-bt = { workspace = true }
+io-local-hal = { workspace = true }
+io-local-layout = { workspace = true }
+io-local-storage = { workspace = true }
+io-local-imu = { workspace = true }
+io-local-celt = { workspace = true }
+heapless = { workspace = true }
+libm = { workspace = true }
+
+[dev-dependencies]
+io-local-sensors = { workspace = true }
+io-local-display = { workspace = true }
+io-local-gpu = { workspace = true }
+io-local-gpu-backend = { workspace = true }

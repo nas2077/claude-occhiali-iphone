@@ -1,0 +1,18 @@
+[package]
+name = "io-local-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+io-local-pac.workspace = true
+io-local-layout.workspace = true
+critical-section.workspace = true
+heapless.workspace = true
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+io-local-hal.workspace = true
+io-local-boot.workspace = true
+
+[target.'cfg(not(target_arch = "arm"))'.dev-dependencies]
+critical-section = { version = "1.2.0", features = ["std"] }

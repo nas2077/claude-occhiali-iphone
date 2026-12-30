@@ -1,0 +1,105 @@
+//! Getting the common letters ready before they are wanted.
+//!
+//! A letter is read from the storage chip and drawn once for each size, about four
+//! milliseconds each, and then kept. A page seen for the first time therefore used to fill in
+//! over several frames. Here the letters, digits and signs of ASCII are gone through once, one
+//! at a time, while the display is on and nothing is happening. What decides when is here;
+//! the drawing itself, and where the letters are kept, is the caller's.
+
+/// The text sizes of the system: captions, body and titles.
+pub const SIZES: [u8; 3] = [19, 16, 22];
+const FIRST: u8 = b'!';
+const LAST: u8 = b'~';
+const LETTERS: u16 = (LAST - FIRST + 1) as u16;
+
+/// How many letters are got ready in all.
+pub const COUNT: u16 = LETTERS * SIZES.len() as u16;
+
+/// Nothing is done before this long after the start: a new version is still on trial then.
+pub const START_MS: u64 = 75_000;
+
+/// The rest between two letters, for everything else there is to do.
+pub const GAP_MS: u64 = 12;
+
+/// New letters drawn in one frame while something moves: more would be seen as a stutter.
+pub const MOVING: u16 = 4;
+/// And while nothing does. A page is then whole sooner, for fewer frames are sent.
+pub const STILL: u16 = 8;
+
+/// How many new letters one frame may draw from the storage chip.
+pub const fn per_frame(moving: bool) -> u16 {
+    if moving { MOVING } else { STILL }
+}
+
+/// Which letter is next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WarmUp {
+    next: u16,
+}
+
+impl WarmUp {
+    pub const fn new() -> Self {
+        Self { next: 0 }
+    }
+
+    /// Whether there is anything left to do, now or later.
+    pub const fn left(&self) -> bool {
+        self.next < COUNT
+    }
+
+    /// Whether to do one letter now: late enough after the start, no update being received,
+    /// and no input waiting.
+    pub const fn due(&self, now_ms: u64, updating: bool, input_waits: bool) -> bool {
+        self.left() && now_ms >= START_MS && !updating && !input_waits
+    }
+
+    /// The next letter and its size. It counts as done.
+    pub fn take(&mut self) -> Option<(char, u8)> {
+        if !self.left() {
+            return None;
+        }
+        let at = self.next;
+        self.next += 1;
+        Some(((FIRST + (at % LETTERS) as u8) as char, SIZES[(at / LETTERS) as usize]))
+    }
+
+    /// There is no room for more, or no font: that is all.
+    pub fn stop(&mut self) {
+        self.next = COUNT;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_got_ready_in_the_first_75_seconds_during_an_update_or_with_input_waiting() {
+        let warm = WarmUp::new();
+        assert!(!warm.due(0, false, false));
+        assert!(!warm.due(74_999, false, false));
+        assert!(warm.due(75_000, false, false));
+        assert!(!warm.due(80_000, true, false), "an update");
+        assert!(!warm.due(80_000, false, true), "input");
+    }
+
+    #[test]
+    fn every_letter_comes_once_at_each_size_and_then_it_is_over() {
+        let mut warm = WarmUp::new();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(one) = warm.take() {
+            assert!(one.0.is_ascii_graphic() && [16, 19, 22].contains(&one.1));
+            assert!(seen.insert(one));
+        }
+        assert_eq!((seen.len(), COUNT), (282, 282));
+        assert!(!warm.left() && !warm.due(1_000_000, false, false));
+        let mut warm = WarmUp::new();
+        warm.stop();
+        assert_eq!(warm.take(), None);
+    }
+
+    #[test]
+    fn a_page_at_rest_may_draw_more_new_letters_in_a_frame_than_one_that_moves() {
+        assert_eq!((per_frame(true), per_frame(false)), (4, 8));
+    }
+}

@@ -1,0 +1,129 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/io-local-pac",
+    "crates/io-local-hal",
+    "crates/io-local-boot",
+    "crates/io-local-display",
+    "crates/io-local-gpu",
+    "crates/io-local-anim",
+    "crates/io-local-icons",
+    "crates/io-local-font",
+    "crates/io-local-protocol",
+    "crates/io-local-ui",
+    "crates/io-local-gpu-backend",
+    "crates/io-local-app-sdk",
+    "crates/io-local-shell",
+    "crates/apps/io-local-app-hub",
+    "crates/apps/io-local-app-nav",
+    "crates/apps/io-local-app-reader",
+    "crates/apps/io-local-app-music",
+    "crates/apps/io-local-app-settings",
+    "crates/apps/io-local-app-dashboard",
+    "crates/apps/io-local-app-hosted",
+    "crates/io-local-desktop-sim",
+    "crates/io-local-bt",
+    "crates/io-local-imu",
+    "crates/io-local-sensors",
+    "crates/io-local-storage",
+    "crates/io-local-celt",
+    "crates/io-local-layout",
+    "crates/io-local-firmware",
+    "crates/io-local-mux",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+critical-section = "1.2.0"
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }
+embassy-time = { version = "0.5.2", features = ["tick-hz-1_000_000"] }
+embassy-time-driver = { version = "0.2.3", features = ["tick-hz-1_000_000"] }
+embassy-time-queue-utils = "0.3.0"
+embassy-sync = "0.9.0"
+embassy-futures = "0.1.2"
+embedded-graphics = "0.8.2"
+embedded-graphics-core = "0.4.0"
+embedded-hal = "1.0.0"
+heapless = "0.9.4"
+libm = "0.2.16"
+
+io-local-pac = { path = "crates/io-local-pac" }
+io-local-hal = { path = "crates/io-local-hal" }
+io-local-boot = { path = "crates/io-local-boot" }
+io-local-display = { path = "crates/io-local-display" }
+io-local-gpu = { path = "crates/io-local-gpu" }
+io-local-anim = { path = "crates/io-local-anim" }
+io-local-icons = { path = "crates/io-local-icons" }
+io-local-font = { path = "crates/io-local-font" }
+io-local-protocol = { path = "crates/io-local-protocol" }
+io-local-ui = { path = "crates/io-local-ui", default-features = false }
+io-local-gpu-backend = { path = "crates/io-local-gpu-backend" }
+io-local-app-sdk = { path = "crates/io-local-app-sdk" }
+io-local-shell = { path = "crates/io-local-shell" }
+io-local-app-hub = { path = "crates/apps/io-local-app-hub" }
+io-local-app-nav = { path = "crates/apps/io-local-app-nav" }
+io-local-app-reader = { path = "crates/apps/io-local-app-reader" }
+io-local-app-music = { path = "crates/apps/io-local-app-music" }
+io-local-app-settings = { path = "crates/apps/io-local-app-settings" }
+io-local-app-dashboard = { path = "crates/apps/io-local-app-dashboard" }
+io-local-app-hosted = { path = "crates/apps/io-local-app-hosted" }
+io-local-bt = { path = "crates/io-local-bt" }
+io-local-imu = { path = "crates/io-local-imu" }
+io-local-sensors = { path = "crates/io-local-sensors" }
+io-local-storage = { path = "crates/io-local-storage" }
+io-local-celt = { path = "crates/io-local-celt" }
+io-local-layout = { path = "crates/io-local-layout" }
+
+[profile.dev]
+opt-level = "s"
+debug = 2
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = 2
+
+[profile.release.package.io-local-gpu]
+opt-level = 3
+
+# The largest saving there is (118 KB): this crate is where everything generic over the display,
+# the font and the link is compiled, so most drawing is at this level too. Code in ITCM that runs
+# while the flash is busy is in io-local-boot and io-local-storage, which are left alone.
+[profile.release.package.io-local-firmware]
+opt-level = "z"
+
+# Smallest code for the parts that are not in the sound, drawing or interrupt paths: the apps'
+# own logic, the shell, and the wire formats. What draws is
+# generic over the GPU backend and so is compiled with io-local-firmware, at its level, not here.
+# io-local-bt grows at "z" and io-local-storage holds code that runs from RAM while the flash is
+# busy (92 bytes were not worth a changed inlining there), so both are left.
+[profile.release.package.io-local-app-hub]
+opt-level = "z"
+[profile.release.package.io-local-app-nav]
+opt-level = "z"
+[profile.release.package.io-local-app-reader]
+opt-level = "z"
+[profile.release.package.io-local-app-music]
+opt-level = "z"
+[profile.release.package.io-local-app-settings]
+opt-level = "z"
+[profile.release.package.io-local-app-dashboard]
+opt-level = "z"
+[profile.release.package.io-local-app-sdk]
+opt-level = "z"
+[profile.release.package.io-local-shell]
+opt-level = "z"
+[profile.release.package.io-local-protocol]
+opt-level = "z"
+[profile.release.package.io-local-imu]
+opt-level = "z"
+[profile.release.package.io-local-sensors]
+opt-level = "z"
+[profile.release.package.io-local-display]
+opt-level = "z"

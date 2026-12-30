@@ -1,0 +1,20 @@
+[package]
+name = "io-local-app-dashboard"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+io-local-app-sdk.workspace = true
+io-local-bt.workspace = true
+io-local-ui.workspace = true
+io-local-anim.workspace = true
+io-local-layout.workspace = true
+heapless.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+io-local-font.workspace = true
+io-local-gpu.workspace = true
+io-local-gpu-backend.workspace = true
+io-local-ui.workspace = true

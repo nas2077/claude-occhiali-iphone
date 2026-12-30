@@ -1,0 +1,13 @@
+[package]
+name = "io-local-app-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified IoLocalApp trait, system snapshot, input events, and shell command contract for io-local apps"
+
+[dependencies]
+io-local-anim = { workspace = true }
+io-local-icons = { workspace = true }
+io-local-protocol = { workspace = true }
+io-local-ui = { workspace = true }
+heapless = { workspace = true }

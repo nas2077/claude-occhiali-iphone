@@ -1,0 +1,8 @@
+{
+  "package": "local.example.next-events",
+  "version": "1.0.0",
+  "name": "Next events",
+  "iolocalIcon": "day",
+  "permissions": ["iolocal.calendar"],
+  "networkHosts": []
+}

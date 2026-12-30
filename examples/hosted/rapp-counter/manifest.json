@@ -1,0 +1,10 @@
+{
+  "package": "local.example.rapp-counter",
+  "version": "1.0.0+1",
+  "name": "@string/app_name",
+  "lang": "system",
+  "permissions": [],
+  "networkHosts": [],
+  "apiLevel": 1,
+  "permissionSchema": 1
+}

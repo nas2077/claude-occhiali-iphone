@@ -1,0 +1,9 @@
+# Lens for the public TestFlight link: project.yml without the share extension "Drive with Lens".
+# That extension opens Lens with a call iOS hides from extensions, as there is no public one for a
+# share extension (Apple allows NSExtensionContext.open only for Today and iMessage). Apple may refuse it.
+# LENS_PUBLIC=1 ./upload.sh uses this file.
+name: Lens
+include: project.yml
+targets:
+  Lens:
+    dependencies:REPLACE: []

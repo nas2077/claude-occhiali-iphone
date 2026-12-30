@@ -1,0 +1,8 @@
+{
+  "package": "local.example.stopwatch",
+  "version": "1.0.0",
+  "name": "Stopwatch",
+  "iolocalIcon": "hold",
+  "permissions": [],
+  "networkHosts": []
+}

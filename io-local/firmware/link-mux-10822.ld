@@ -1,0 +1,134 @@
+/*
+ * BEST1700 AP (Cortex-M55) Linker Script for io-local — Dual-Payload 1.0.8.22 Mux Build
+ *
+ * Packed behind Stock Strix OS 1.0.8.22 (`0x10190000..0x10A98A40`) and `io-local boot mux`
+ * (`0x10A9A000..0x10A9BFFF`, 8 KiB sector) inside the 12,032 KiB 1.0.8.22 `/dev/ap` partition:
+ *   NOR XIP (cached)   : 0x10A9C000 .. 0x10B59FFF (760 KiB io-local Fast-OTA slot, 8 KiB aligned)
+ *   BTRD Static Radio  : 0x30B5A000 .. 0x30BF9FFF (640 KiB static BT radio blob, never erased by Fast OTA)
+ *   Trial Latch Sector : 0x30BFA000 .. 0x30BFBFFF (8 KiB dual-chip sector, burned 1->0 before entry)
+ *   BES v5 Footer Sect : 0x30BFC000 .. 0x30BFDFFF (8 KiB isolated sector, never erased by Fast OTA)
+ *   ITCM               : 0x00100000 .. 0x001FFFFF (1 MiB zero-wait-state; analog_boot & NOR ops)
+ *   DTCM (AP uncached) : 0x20100500 .. 0x202DFFFF (~1.9 MiB .data/.bss/stack + 512 KiB Fast OTA staging)
+ *   Persistent RAM log : 0x202E0000 .. 0x202E5FFF (survives warm chip reset & Stock fallback)
+ *   PSRAM (AP region)  : 0x1A100000 .. 0x1B5FFFFF (~21 MiB large buffers)
+ */
+
+ENTRY(_bes_header_entry)
+
+PROVIDE(io_local_irq_systick = _io_local_default_irq);
+PROVIDE(io_local_irq_pin_router = _io_local_default_irq);
+PROVIDE(io_local_irq_watchdog = _io_local_watchdog_irq);
+PROVIDE(io_local_irq_display = _io_local_default_irq);
+PROVIDE(io_local_irq_gpu = _io_local_default_irq);
+PROVIDE(io_local_irq_i2c0 = _io_local_default_irq);
+PROVIDE(io_local_irq_i2c1 = _io_local_default_irq);
+PROVIDE(io_local_irq_i2c2 = _io_local_default_irq);
+PROVIDE(io_local_irq_uart0 = _io_local_default_irq);
+PROVIDE(io_local_irq_slow_timer1 = _io_local_default_irq);
+PROVIDE(io_local_irq_fast_timer1 = _io_local_default_irq);
+PROVIDE(io_local_irq_audio_rx = _io_local_default_irq);
+PROVIDE(io_local_irq_audio_done = _io_local_default_irq);
+PROVIDE(io_local_irq_bt_tx_done = _io_local_default_irq);
+PROVIDE(io_local_irq_bt_aux_tx_done = _io_local_default_irq);
+PROVIDE(io_local_irq_bt_rx_ready = _io_local_default_irq);
+
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = 0x10A9C000, LENGTH = 0x000BE000
+    ITCM  (rwx) : ORIGIN = 0x00100000, LENGTH = 0x00100000
+    DTCM  (rwx) : ORIGIN = 0x20100500, LENGTH = 0x001DFB00
+    PSRAM (rw)  : ORIGIN = 0x1A100000, LENGTH = 0x01500000
+}
+
+_stack_top   = 0x202E0000;
+_stack_limit = 0x202D0000; /* 64 KiB MSP stack */
+
+SECTIONS
+{
+    .bes_header 0x10A9C000 : ALIGN(4)
+    {
+        KEEP(*(.bes_header))
+        KEEP(*(.bes_header.*))
+    } > FLASH
+
+    .vector_table : ALIGN(1024)
+    {
+        __vector_table = .;
+        KEEP(*(.vector_table))
+        KEEP(*(.vector_table.*))
+    } > FLASH
+
+    .text : ALIGN(4)
+    {
+        *(.text .text.*)
+        *(.rodata .rodata.*)
+        . = ALIGN(4);
+    } > FLASH
+
+    .bt_radio : ALIGN(16)
+    {
+        KEEP(*(.bt_radio .bt_radio.*))
+        . = ALIGN(16);
+    } > FLASH
+
+    .build_info : ALIGN(4)
+    {
+        __build_info_xip = .;
+        KEEP(*(.build_info))
+        . = ALIGN(4);
+    } > FLASH
+
+    __build_info_uncached = __build_info_xip + 0x20000000;
+
+    .ARM.exidx : ALIGN(4)
+    {
+        *(.ARM.exidx* .gnu.linkonce.armexidx.*)
+    } > FLASH
+
+    . = ALIGN(4);
+    __siitcm = LOADADDR(.itcm);
+
+    .itcm : ALIGN(4)
+    {
+        __sitcm = .;
+        *(.itcm .itcm.*)
+        . = ALIGN(4);
+        __eitcm = .;
+    } > ITCM AT > FLASH
+
+    . = ALIGN(4);
+    __sidata = LOADADDR(.data);
+
+    .data : ALIGN(4)
+    {
+        __sdata = .;
+        *(.data .data.*)
+        . = ALIGN(4);
+        __edata = .;
+    } > DTCM AT > FLASH
+
+    .bss (NOLOAD) : ALIGN(4)
+    {
+        __sbss = .;
+        *(.bss .bss.*)
+        *(COMMON)
+        . = ALIGN(4);
+        __ebss = .;
+    } > DTCM
+
+    .psram (NOLOAD) : ALIGN(16)
+    {
+        __spsram = .;
+        *(.psram .psram.*)
+        . = ALIGN(16);
+        __epsram = .;
+    } > PSRAM
+
+    /DISCARD/ :
+    {
+        *(.ARM.extab*)
+        *(.eh_frame*)
+    }
+}
+
+ASSERT(__ebss <= _stack_limit, "DTCM .bss overlaps 64 KiB MSP stack!");

@@ -1,0 +1,26 @@
+{
+ "format": 1,
+ "name": "Developer",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,188,24],"date":true},
+   {"kind":"weather","box":[246,14,160,24],"words":true,"align":"right"},
+   {"kind":"icon","box":[56,54,40,40],"icon":"spark","when":"agent"},
+   {"kind":"text","box":[112,46,372,28],"text":"{agent.needs}","size":22,"press":"open:agents","when":"agent"},
+   {"kind":"text","box":[112,76,372,20],"text":"{agent.what}","size":16,"when":"agent"},
+   {"kind":"icon","box":[56,54,40,40],"icon":"todo","when":"noagent"},
+   {"kind":"text","box":[112,46,372,28],"text":"Nobody needs you","size":22,"when":"noagent"},
+   {"kind":"text","box":[112,76,372,20],"text":"{agents.line}","size":16,"when":"noagent"},
+   {"kind":"line","box":[56,107,428,2]},
+   {"kind":"list","box":[56,116,428,96],"from":"agents","rows":4,"press":"item"}],
+  "left": [
+   {"kind":"text","box":[56,14,200,20],"text":"Today","size":16,"icon":"calendar"},
+   {"kind":"dayline","box":[56,46,428,44]},
+   {"kind":"list","box":[56,100,428,96],"from":"agenda","rows":4}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"To-dos","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"list","box":[56,56,428,144],"from":"todos","rows":6,"press":"tick"}]
+ },
+ "when": {"agent":"agents.waiting >= 1","noagent":"agents.waiting == 0"}
+}

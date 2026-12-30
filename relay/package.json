@@ -1,0 +1,9 @@
+{
+  "name": "glasses-relay",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Tailnet-only relay between the iPhone/glasses apps, the local Whisper server and a language model (Claude by default).",
+  "scripts": { "start": "node server.mjs", "check-ai": "node --env-file-if-exists=\"$HOME/.config/glasses-relay/env\" check-ai.mjs", "test": "node ../shared/prompts/check.mjs && GLASSES_LOCAL_CONFIG=test/fixtures/none.json node --test test/*.test.mjs" },
+  "dependencies": { "@anthropic-ai/sdk": "1.23.0", "sherpa-onnx-node": "2.0.4" }
+}

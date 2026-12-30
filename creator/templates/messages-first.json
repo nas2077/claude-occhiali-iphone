@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "name": "Messages first",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,188,24],"date":true},
+   {"kind":"weather","box":[246,14,64,24]},
+   {"kind":"text","box":[316,18,90,20],"text":"{notifications.line}","size":16,"align":"right","icon":"bell"},
+   {"kind":"note","box":[56,50,428,52],"press":"item"},
+   {"kind":"line","box":[56,107,428,2]},
+   {"kind":"notes","box":[56,112,428,72],"skip_next":true,"press":"item","when":"notes"},
+   {"kind":"list","box":[56,112,428,96],"from":"today","rows":4,"press":"tick","when":"nonotes"},
+   {"kind":"text","box":[56,188,428,24],"text":"{next.start} {next.title}","icon":"calendar","press":"open:agenda","when":"notes"}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"Notifications","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"notes","box":[56,56,428,120],"rows":5,"press":"item"}]
+ },
+ "when": {"notes":"notifications.count > 0","nonotes":"notifications.count == 0"}
+}

@@ -1,0 +1,13 @@
+{
+ "format": 1,
+ "name": "Just the clock",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,216,72]},
+   {"kind":"text","box":[284,20,116,28],"text":"{date}","size":22},
+   {"kind":"weather","box":[284,56,200,24],"words":true},
+   {"kind":"text","box":[56,104,340,24],"text":"{next.title}","icon":"calendar","press":"open:agenda","when":"soon"},
+   {"kind":"text","box":[404,107,80,20],"text":"{next.due}","size":16,"align":"right","when":"soon"}]
+ },
+ "when": {"soon":"next.in_min <= 10"}
+}

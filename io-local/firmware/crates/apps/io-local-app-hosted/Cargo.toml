@@ -1,0 +1,13 @@
+[package]
+name = "io-local-app-hosted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Apps that run on the phone: the list of them, and the screen that draws what the open one asks for"
+
+[dependencies]
+io-local-anim = { workspace = true }
+io-local-protocol = { workspace = true }
+io-local-ui = { workspace = true }
+io-local-app-sdk = { workspace = true }
+heapless = { workspace = true }

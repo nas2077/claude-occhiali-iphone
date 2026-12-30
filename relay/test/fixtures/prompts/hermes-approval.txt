@@ -1,0 +1,9 @@
+⚠ Dangerous command requires approval
+
+  sudo systemctl restart bluetooth
+
+  1. Allow once
+  2. Allow for this session
+  3. Deny
+
+  ↑↓ to select · Enter to confirm

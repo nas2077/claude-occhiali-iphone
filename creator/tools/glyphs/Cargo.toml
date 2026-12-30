@@ -1,0 +1,11 @@
+# Draws the letters of the creator's preview with the firmware's own letter code.
+[package]
+name = "creator-glyphs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+io-local-font = { path = "../../../io-local/firmware/crates/io-local-font" }
+
+[workspace]

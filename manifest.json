@@ -1,0 +1,13 @@
+{
+  "package": "dev.personal.glasses",
+  "version": "0.1.9+10",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": [
+    "microphone"
+  ],
+  "networkHosts": [
+    "relay.example.ts.net"
+  ]
+}

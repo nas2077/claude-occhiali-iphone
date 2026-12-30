@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glasses mirror</title>
+<style>
+  :root { color-scheme: dark; --signal: #5ceb94; --dim: #a3aaa7; --line: #26302c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #070909; color: #f2f5f4; font: 15px/1.45 system-ui, sans-serif; display: flex; flex-direction: column; }
+  header, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 20px; }
+  h1 { font-size: 16px; font-weight: 650; margin: 0; }
+  #state { color: var(--dim); }
+  #state.on { color: var(--signal); }
+  main { flex: 1; overflow: auto; display: flex; padding: 12px 20px; }
+  figure { margin: auto; }
+  canvas { display: block; background: #000; outline: 1px solid var(--line); outline-offset: 10px; image-rendering: pixelated; }
+  footer { border-top: 1px solid var(--line); }
+  fieldset { border: 0; margin: 0; padding: 0; display: flex; }
+  legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  label { cursor: pointer; }
+  label span { display: block; padding: 7px 14px; border: 1px solid var(--line); margin-left: -1px; }
+  label:first-of-type span { border-radius: 8px 0 0 8px; }
+  label:last-of-type span { border-radius: 0 8px 8px 0; }
+  input { position: absolute; opacity: 0; }
+  input:checked + span { background: #14251c; color: var(--signal); }
+  input:focus-visible + span, button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+  input:disabled + span { opacity: .45; cursor: default; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 16px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--dim); }
+  button:disabled { opacity: .45; cursor: default; }
+  #record.going { color: #ff615a; border-color: #ff615a; }
+  #numbers { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #note { flex-basis: 100%; margin: 0; color: var(--dim); font-size: 13px; }
+</style>
+<header>
+  <h1>Glasses mirror</h1>
+  <span id="state" role="status">Connecting to the relay</span>
+  <span id="numbers"></span>
+</header>
+<main><figure><canvas id="lens" width="1080" height="440" role="img" aria-label="What the glasses show"></canvas></figure></main>
+<footer>
+  <fieldset id="scales"><legend>Size</legend>
+    <label><input type="radio" name="scale" value="1"><span>1x</span></label>
+    <label><input type="radio" name="scale" value="2" checked><span>2x</span></label>
+    <label><input type="radio" name="scale" value="3"><span>3x</span></label>
+  </fieldset>
+  <fieldset id="colours"><legend>Colour</legend>
+    <label><input type="radio" name="colour" value="green" checked><span>Green</span></label>
+    <label><input type="radio" name="colour" value="grey"><span>Grey</span></label>
+  </fieldset>
+  <button id="record" type="button" disabled>Record</button>
+  <button id="png" type="button" disabled>Save PNG</button>
+  <p id="note">This is what the wearer sees, their messages and calendar too. The relay keeps none of it. A recording or a picture is saved by this browser, on this computer.</p>
+</footer>
+<script type="module" src="mirror/page.js"></script>
+</html>

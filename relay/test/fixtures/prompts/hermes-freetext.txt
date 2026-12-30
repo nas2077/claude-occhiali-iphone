@@ -1,0 +1,5 @@
+Hermes needs your input
+
+  ask  Which serial port is the board on?
+
+  Type your answer and press Enter

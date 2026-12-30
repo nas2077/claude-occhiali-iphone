@@ -1,0 +1,8 @@
+// Copy this file to Local.xcconfig and put your own values in it. Git ignores Local.xcconfig.
+
+// Your Apple team ID: 10 characters. You find it on developer.apple.com, in Membership details.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// The start of the bundle identifiers. Use a domain that you own, in reverse.
+// The app is <prefix>.glasses and the share extension is <prefix>.glasses.share.
+BUNDLE_ID_PREFIX = com.example

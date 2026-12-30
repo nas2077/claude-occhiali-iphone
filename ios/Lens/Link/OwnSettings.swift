@@ -1,0 +1,164 @@
+import Foundation
+
+/// The settings the glasses keep themselves, which the wearer also changes in the glasses' own
+/// Settings list: Look Around, Motion, Crown, Hold to open and Extra memory.
+///
+/// They are saved on the glasses and nowhere else. Lens asks for them, changes one at a time and
+/// shows what the glasses answer; it never keeps a copy and never sends one by itself, so a
+/// connection cannot undo what was chosen on the glasses.
+struct OwnSettings: Sendable, Equatable {
+    var lookAround: Bool
+    /// True is Full, false Reduced.
+    var fullMotion: Bool
+    /// 0 Light, 1 Medium, 2 Firm.
+    var crown: Int
+    var holdToOpen: Bool
+    /// The clock of the extra memory is kept on.
+    var extraMemory: Bool
+    /// How that stands, in the glasses' number (`Keep::note` in `psram_keep.rs`).
+    var memoryNote: Int
+
+    enum Memory: Sendable, Equatable {
+        case off, ready
+        /// Not checked yet, or let go for the time being.
+        case notNow
+        /// Step 5 of Maintenance has its pattern in it.
+        case testing
+        /// The glasses switched it off: the check at an earlier start never ended.
+        case cutShort
+        /// Until the glasses next start, and why, in the glasses' word.
+        case notAvailable(String)
+    }
+
+    var memory: Memory {
+        guard extraMemory else { return memoryNote == 3 ? .cutShort : .off }
+        switch memoryNote {
+        case 1: return .ready
+        case 4: return .testing
+        case 16...: return .notAvailable(memoryNote - 16 < Self.whys.count ? Self.whys[memoryNote - 16] : "\(memoryNote)")
+        // Just switched on, the glasses may still answer with how it stood before.
+        default: return .notNow
+        }
+    }
+
+    /// `Why` in the firmware's `psram_trial.rs`, in its order.
+    private static let whys = [
+        "early", "latch", "update", "folded", "battery", "warm", "busy", "order", "held", "nothold", "silent", "unclocked", "setup",
+        "plloff", "pllon", "unseen", "word", "nomark",
+    ]
+
+    /// The line under the switch; nil when there is nothing to say.
+    var memoryWords: String? {
+        switch memory {
+        case .off: nil
+        case .ready: "Ready: checked since the glasses started."
+        case .notNow: "Not ready now. The glasses check it once, 75 seconds or more after they start, with a battery of 20% or more. They let it go while they are folded, resting, updating, too hot or cold, or below 10%."
+        case .testing: "In use by the test in Maintenance. Ready again once its pattern has been read back."
+        case .cutShort: "Off: the last check did not finish, so the glasses switched it off. Turn it on to try once more."
+        case .notAvailable(let why): "Not available until the glasses next start. " + ExtraMemory.refusal(why)
+        }
+    }
+
+    enum Change: Sendable, Equatable {
+        case lookAround(Bool), fullMotion(Bool), crown(Int), holdToOpen(Bool), extraMemory(Bool)
+    }
+
+    func with(_ change: Change) -> OwnSettings {
+        var changed = self
+        switch change {
+        case .lookAround(let on): changed.lookAround = on
+        case .fullMotion(let on): changed.fullMotion = on
+        case .crown(let level): changed.crown = min(2, max(0, level))
+        case .holdToOpen(let on): changed.holdToOpen = on
+        case .extraMemory(let on): changed.extraMemory = on
+        }
+        return changed
+    }
+
+    // MARK: On the link (`io-local-protocol/src/system.rs`, `OwnSettings`)
+
+    static let tag: UInt8 = 0x07
+    /// Which settings there are. Later firmware may add more after these.
+    private static let revision: UInt8 = 1
+    /// In place of a value: leave this one as it is.
+    private static let leave: UInt8 = 0xFF
+
+    /// One change, or with none only the question. The glasses answer both with every setting.
+    static func message(_ change: Change?, tag: UInt8 = tag) -> Data {
+        var values = [leave, leave, leave, leave, leave]
+        switch change {
+        case .lookAround(let on): values[0] = on ? 1 : 0
+        case .fullMotion(let on): values[1] = on ? 1 : 0
+        case .crown(let level): values[2] = UInt8(min(2, max(0, level)))
+        case .holdToOpen(let on): values[3] = on ? 1 : 0
+        case .extraMemory(let on): values[4] = on ? 1 : 0
+        case nil: break
+        }
+        // The last byte is the glasses' to fill in.
+        return Data([1, tag, revision] + values + [0])
+    }
+
+    /// Read an answer. `nil` if it is not one.
+    init?(_ payload: Data) {
+        let bytes = [UInt8](payload)
+        guard bytes.count >= 9, bytes[0] == 1, bytes[1] == Self.tag, bytes[2] >= 1,
+              bytes[3] <= 1, bytes[4] <= 1, bytes[5] <= 2, bytes[6] <= 1, bytes[7] <= 1 else { return nil }
+        lookAround = bytes[3] == 1
+        fullMotion = bytes[4] == 1
+        crown = Int(bytes[5])
+        holdToOpen = bytes[6] == 1
+        extraMemory = bytes[7] == 1
+        memoryNote = Int(bytes[8])
+    }
+}
+
+/// What Lens shows of them. A change shows at once; what the glasses answer then takes its place,
+/// and if they do not answer, what they last said comes back.
+struct OwnSettingsShown: Sendable, Equatable {
+    private(set) var values: OwnSettings?
+    /// What the glasses last said.
+    private var told: OwnSettings?
+    /// Whether these glasses have them; nil until they have been asked on this connection.
+    private(set) var has: Bool?
+    /// Counts the changes, so that the answer to an earlier one does not undo a later one.
+    private(set) var turn = 0
+
+    /// A new connection: nothing is known of these glasses until they answer.
+    mutating func connected() {
+        has = nil
+    }
+
+    mutating func changing(_ change: OwnSettings.Change) {
+        turn += 1
+        values = values?.with(change)
+    }
+
+    /// The glasses answered what was sent when `turn` was as given.
+    mutating func answered(_ settings: OwnSettings, turn: Int) {
+        has = true
+        told = settings
+        if turn == self.turn { values = settings }
+    }
+
+    /// A question was not answered: this firmware does not know it. Not asked again until the
+    /// next connection.
+    mutating func unknown() {
+        has = false
+        told = nil
+        values = nil
+    }
+
+    /// A change was not answered.
+    mutating func failed(turn: Int) {
+        if turn == self.turn { values = told }
+    }
+
+    /// Whether the section is there at all: not on glasses that do not have these settings, and
+    /// not before connected ones have said that they do.
+    func offered(connected: Bool) -> Bool {
+        connected ? has == true || (has == nil && values != nil) : has != false
+    }
+
+    /// Whether the controls can be used.
+    func usable(connected: Bool) -> Bool { connected && has == true }
+}

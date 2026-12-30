@@ -1,0 +1,13 @@
+[package]
+name = "io-local-imu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+io-local-pac.workspace = true
+io-local-hal.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+heapless.workspace = true
+libm.workspace = true

@@ -1,0 +1,34 @@
+[package]
+name = "io-local-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["hardware"]
+hardware = [
+    "dep:io-local-pac",
+    "dep:io-local-hal",
+    "dep:cortex-m",
+    "dep:embassy-sync",
+    "dep:embassy-time",
+]
+# Legacy 60 KiB DTCM bitmap ASCII font atlas (`FontAtlas` / `GpuFont` / `draw_text`).
+# Disabled by default for `io-local-firmware`, which renders TrueType/CJK via `io-local-gpu-backend`
+# and `io-local-font::GlyphAtlas`.
+legacy-bitmap-font = [
+    "dep:embedded-graphics-core",
+    "dep:embedded-graphics",
+]
+
+[dependencies]
+libm.workspace = true
+
+embedded-graphics-core = { workspace = true, optional = true }
+embedded-graphics = { workspace = true, optional = true }
+
+io-local-pac = { workspace = true, optional = true }
+io-local-hal = { workspace = true, optional = true }
+cortex-m = { workspace = true, optional = true }
+embassy-sync = { workspace = true, optional = true }
+embassy-time = { workspace = true, optional = true }

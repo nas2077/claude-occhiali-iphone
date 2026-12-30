@@ -1,0 +1,15 @@
+[package]
+name = "io-local-app-music"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+io-local-anim = { workspace = true }
+io-local-bt = { workspace = true }
+io-local-icons = { workspace = true }
+io-local-protocol = { workspace = true }
+io-local-ui = { workspace = true }
+io-local-app-sdk = { workspace = true }
+heapless = { workspace = true }
+libm = { workspace = true }

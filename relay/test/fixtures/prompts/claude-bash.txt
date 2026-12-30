@@ -1,0 +1,14 @@
+● I'll clear the old build output before rebuilding.
+
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+
+   rm -rf build/ && cargo build --release
+   Remove the old build output and rebuild
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for: cargo build:*
+   3. No
+
+ Esc to cancel · Tab to amend · ctrl+e to explain

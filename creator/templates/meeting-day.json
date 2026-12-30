@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "name": "Meeting day",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,188,24],"date":true},
+   {"kind":"weather","box":[246,14,160,24],"words":true,"align":"right"},
+   {"kind":"dayline","box":[56,46,428,44]},
+   {"kind":"focus","box":[56,96,428,52]},
+   {"kind":"line","box":[56,153,428,2]},
+   {"kind":"list","box":[56,160,428,48],"from":"agenda","rows":2,"skip_next":true}],
+  "left": [
+   {"kind":"text","box":[56,14,200,20],"text":"To-dos","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"list","box":[56,56,428,144],"from":"todos","rows":6,"press":"tick"}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"Last card","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"text","box":[56,56,428,96],"text":"{card}","lines":4,"press":"open:cards"}]
+ },
+ "when": {}
+}

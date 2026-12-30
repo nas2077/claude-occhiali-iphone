@@ -1,0 +1,131 @@
+# XcodeGen spec for Lens: the iPhone companion for the RayNeo iO glasses apps.
+# Records meetings in the background and talks to the relay on the desktop over Tailscale.
+# The team and the bundle identifier prefix come from Local.xcconfig (see README.md). The relay's
+# address is not in the build: it is typed in the app.
+name: Lens
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Lens:
+    type: application
+    platform: iOS
+    sources:
+      # Lens/Resources/PrivacyInfo.xcprivacy (the privacy manifest) and PRIVACY.md go into the app from here.
+      - Lens
+      # The Opus decoder for the glasses' microphone: libopus 1.5.2's CELT layer, in C. Its
+      # licence and authors go into the app as they are (LICENSE-opus.txt, AUTHORS-opus.txt).
+      - path: Vendor/opus-celt
+        compilerFlags: "-w"
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Lens/Lens-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Vendor/opus-celt
+          - $(SRCROOT)/Vendor/opus-celt/include
+          - $(SRCROOT)/Vendor/opus-celt/opus/celt
+          - $(SRCROOT)/Vendor/opus-celt/opus/include
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "HAVE_CONFIG_H=1"]
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).glasses
+        PRODUCT_NAME: Lens
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    entitlements:
+      path: Lens/Lens.entitlements
+      properties:
+        # Apple Weather for the glasses dashboard. upload.sh re-applies this before export.
+        com.apple.developer.weatherkit: true
+    info:
+      path: Lens/Info.plist
+      properties:
+        CFBundleDisplayName: Lens
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [bluetooth-central, location]
+        NSBluetoothAlwaysUsageDescription: Lens connects to your glasses over Bluetooth to show your dashboard, directions and notifications on them, and to receive the sound of their microphone when you record, ask something or let Lens listen.
+        NSCalendarsFullAccessUsageDescription: Lens shows your next calendar entries on your glasses. If you use your own relay, they are sent to it, and it can use them when it asks your AI provider something for you.
+        NSLocationWhenInUseUsageDescription: Lens uses your location to get the weather, drive times and directions from Apple, and to set the compass of your glasses. If you use your own relay, it is asked for the streets around you during a route, also with the phone locked, and gets the name of your town with the weather. Without a relay, the name of your town and the weather go with your questions to the AI provider you set, if any.
+        NSSpeechRecognitionUsageDescription: Lens turns what your glasses hear into text on this iPhone. The phone's own microphone is not used.
+        NSRemindersFullAccessUsageDescription: Lens adds reminders for things you say you will do, and shows your next reminders on your glasses. If you use your own relay, they are sent to it, and it can use them when it asks your AI provider something for you.
+        # A relay may be on the home network. A Tailscale name does not bring up this question.
+        NSLocalNetworkUsageDescription: Lens reaches your own relay, or an AI server of your own, on this network. It also lets apps you install talk to devices on your home network, such as a home hub, only after you allow each one.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.productivity
+        # lens://drive?... is how the share extension hands a place to the app.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(BUNDLE_ID_PREFIX).glasses
+            CFBundleURLSchemes: [lens]
+        # An app for the glasses, opened from Files or the share sheet. Lens is given a copy.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Glasses app
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [$(BUNDLE_ID_PREFIX).glasses.rpk]
+          - CFBundleTypeName: Glasses dashboard
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(BUNDLE_ID_PREFIX).glasses.iodash]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: $(BUNDLE_ID_PREFIX).glasses.iodash
+            UTTypeDescription: Glasses dashboard
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [iodash]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: $(BUNDLE_ID_PREFIX).glasses.rpk
+            UTTypeDescription: Glasses app
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [rpk]
+    # project-public.yml leaves this out of the build that Apple reviews.
+    dependencies:
+      - target: LensShare
+  # "Drive with Lens" in the share sheet of Apple Maps and other maps apps.
+  LensShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - LensShare
+      - Lens/Link/SharedPlace.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).glasses.share
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: LensShare/Info.plist
+      properties:
+        CFBundleDisplayName: Drive with Lens
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $part,
+              ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR
+              ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text" OR
+              ANY $part.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.mapkit.map-item").@count >= 1).@count >= 1
+schemes:
+  Lens:
+    build:
+      targets:
+        Lens: all
+    run:
+      config: Debug

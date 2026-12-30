@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "name": "Walking",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[336,14,70,24],"align":"right"},
+   {"kind":"turn","box":[56,14,280,88],"when":"route"},
+   {"kind":"text","box":[56,110,428,20],"text":"{nav.trip}","size":16,"when":"route"},
+   {"kind":"focus","box":[56,14,240,52],"words":true,"when":"noroute"},
+   {"kind":"text","box":[56,140,340,24],"text":"{next.title}","icon":"calendar","press":"open:agenda","when":"soon"},
+   {"kind":"text","box":[404,143,80,20],"text":"{next.due}","size":16,"align":"right","when":"soon"}]
+ },
+ "when": {"route":"nav.road present","noroute":"nav.road missing","soon":"next.in_min <= 10"}
+}

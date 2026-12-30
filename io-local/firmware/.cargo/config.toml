@@ -1,0 +1,13 @@
+[build]
+target = "thumbv8m.main-none-eabihf"
+
+[target."thumbv8m.main-none-eabihf"]
+linker = "rust-lld"
+rustflags = [
+    "-C", "linker-flavor=ld.lld",
+    "-C", "target-cpu=cortex-m55",
+    # The boot switcher holds the path of its own source file, under the folder's old name.
+    # The switcher on the glasses is not replaced by updates, so a rebuilt one must be the same
+    # bytes. This keeps the old path in it.
+    "--remap-path-prefix=crates/io-local-mux=crates/orange-mux",
+]

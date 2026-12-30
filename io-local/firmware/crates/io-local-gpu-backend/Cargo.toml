@@ -1,0 +1,13 @@
+[package]
+name = "io-local-gpu-backend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vivante GC265 hardware RenderBackend adapter bridging io-local-ui, io-local-icons, and io-local-font to io-local-gpu"
+
+[dependencies]
+io-local-gpu = { workspace = true, default-features = false }
+io-local-font = { workspace = true }
+io-local-icons = { workspace = true }
+io-local-ui = { workspace = true }
+libm = { workspace = true }

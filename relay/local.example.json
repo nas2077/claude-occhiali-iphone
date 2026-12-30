@@ -1,0 +1,29 @@
+{
+  "glassesAddress": "02:00:00:00:00:01",
+  "glassesName": "RayNeo iO-0000",
+  "phoneId": "020000000002",
+
+  "about ai": "Leave ai out to use Claude. To use another provider, rename ONE of the examples below to ai and put in model names. No keys in this file: see README.md, Choosing the AI.",
+  "example ai, OpenAI": {
+    "provider": "openai",
+    "models": { "smart": "<model for answers and write-ups>", "fast": "<quick, cheap model for cards>" },
+    "search": true
+  },
+  "example ai, Gemini": {
+    "provider": "gemini",
+    "models": { "smart": "<model for answers and write-ups>", "fast": "<quick, cheap model for cards>" },
+    "search": false
+  },
+  "example ai, a model on your own computer": {
+    "provider": "compatible",
+    "baseUrl": "http://127.0.0.1:11434/v1",
+    "models": { "smart": "<name of a model you have installed>", "fast": "<a smaller one, or leave fast out>" },
+    "assistant": "Assistant"
+  },
+  "example ai, Claude for most and a local model for what is overheard": {
+    "provider": "anthropic",
+    "use": {
+      "cards": { "provider": "compatible", "baseUrl": "http://127.0.0.1:11434/v1", "models": { "smart": "<name of a model you have installed>" } }
+    }
+  }
+}

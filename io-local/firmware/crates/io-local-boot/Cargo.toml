@@ -1,0 +1,10 @@
+[package]
+name = "io-local-boot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+io-local-pac.workspace = true
+io-local-hal.workspace = true
+cortex-m.workspace = true

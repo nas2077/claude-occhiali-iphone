@@ -1,0 +1,5 @@
+// Build settings for Lens that are different for each person.
+// Do not change this file. Copy Local.example.xcconfig to Local.xcconfig and put your values there.
+DEVELOPMENT_TEAM =
+BUNDLE_ID_PREFIX = com.example
+#include? "Local.xcconfig"

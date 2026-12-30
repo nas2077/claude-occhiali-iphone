@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "name": "Clock + next thing",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,216,72]},
+   {"kind":"text","box":[284,20,116,28],"text":"{date}","size":22},
+   {"kind":"weather","box":[284,56,200,24],"words":true},
+   {"kind":"line","box":[56,96,428,2]},
+   {"kind":"focus","box":[56,108,428,52],"words":true},
+   {"kind":"text","box":[56,172,428,24],"text":"{reminder}","icon":"bell","press":"open:reminders","when":"late"}],
+  "left": [
+   {"kind":"text","box":[56,14,200,20],"text":"Today","size":16,"icon":"calendar"},
+   {"kind":"dayline","box":[56,46,428,44]},
+   {"kind":"list","box":[56,100,428,96],"from":"agenda","rows":4}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"To-dos","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"list","box":[56,56,428,144],"from":"todos","rows":6,"press":"tick"}]
+ },
+ "when": {"late":"reminder.late == 1"}
+}

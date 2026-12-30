@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "name": "Agenda",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,188,24],"date":true},
+   {"kind":"weather","box":[246,14,160,24],"words":true,"align":"right"},
+   {"kind":"line","box":[56,50,428,2]},
+   {"kind":"list","box":[56,60,428,144],"from":"agenda","rows":6,"style":"times"}],
+  "left": [
+   {"kind":"text","box":[56,14,200,20],"text":"To-dos","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"list","box":[56,56,428,144],"from":"todos","rows":6,"press":"tick"}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"Last card","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"text","box":[56,56,428,96],"text":"{card}","lines":4,"press":"open:cards"}]
+ },
+ "when": {}
+}

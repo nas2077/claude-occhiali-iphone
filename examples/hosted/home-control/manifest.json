@@ -1,0 +1,17 @@
+{
+  "package": "local.example.home-control",
+  "version": "1.0.0",
+  "name": "Home control",
+  "iolocalIcon": "apps",
+  "permissions": [],
+  "networkHosts": [],
+  "settings": [
+    { "key": "address", "label": "Home Assistant address", "kind": "address", "required": true,
+      "help": "As you open it at home, for example http://192.168.1.20:8123 or http://homeassistant.local:8123." },
+    { "key": "token", "label": "Access token", "kind": "secret", "required": true,
+      "help": "In Home Assistant open your profile, then Security, and create a long-lived access token." },
+    { "key": "entities", "label": "What to show", "kind": "text", "required": true,
+      "help": "Entity IDs with commas between them, 12 at most: light.kitchen, switch.tv, climate.hall" },
+    { "key": "every", "label": "Read again after, in seconds", "kind": "number", "min": 5, "max": 120, "step": 5, "default": 15 }
+  ]
+}

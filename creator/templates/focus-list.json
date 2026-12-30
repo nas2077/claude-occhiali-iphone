@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "name": "Focus + list",
+ "pages": {
+  "home": [
+   {"kind":"clock","box":[56,14,188,24],"date":true},
+   {"kind":"weather","box":[246,14,160,24],"words":true,"align":"right"},
+   {"kind":"focus","box":[56,50,264,52]},
+   {"kind":"live","box":[332,50,152,40],"from":"live.all","rows":2},
+   {"kind":"line","box":[56,107,428,2]},
+   {"kind":"list","box":[56,116,428,96],"from":"today","rows":4,"skip_next":true,"press":"tick"}],
+  "left": [
+   {"kind":"text","box":[56,14,200,20],"text":"Today","size":16,"icon":"calendar"},
+   {"kind":"dayline","box":[56,46,428,44]},
+   {"kind":"list","box":[56,100,428,96],"from":"agenda","rows":4}],
+  "right": [
+   {"kind":"text","box":[56,14,200,20],"text":"Last card","size":16},
+   {"kind":"line","box":[56,46,428,2]},
+   {"kind":"text","box":[56,56,428,96],"text":"{card}","lines":4,"press":"open:cards"}]
+ },
+ "when": {}
+}

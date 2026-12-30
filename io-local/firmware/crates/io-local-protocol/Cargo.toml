@@ -1,0 +1,9 @@
+[package]
+name = "io-local-protocol"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Compact, versioned, little-endian no_std binary wire protocol for io-local <-> Android Companion over RNLink"
+
+[dependencies]
+heapless = { workspace = true }
