@@ -414,7 +414,12 @@ actor PhoneMind {
         guard halves.count == 2, let frames = Int(halves[0]), (1...30_000).contains(frames), halves[1].count == (frames + 3) / 4 else { return nil }
         let digits = halves[1].compactMap(\.hexDigitValue)
         guard digits.count == halves[1].count else { return nil }
-        return (frames, (0..<frames).count { digits[$0 / 4] >> (3 - $0 % 4) & 1 == 1 })
+        var own = 0
+        for frame in 0..<frames {
+            let digit: Int = digits[frame / 4], place: Int = 3 - frame % 4
+            own += (digit >> place) & 1
+        }
+        return (frames, own)
     }
 
     private func render(_ heard: String, _ code: String, english: Bool, both: Bool, say: Bool) async throws -> JSONValue {
