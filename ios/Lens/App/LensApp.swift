@@ -7,6 +7,8 @@ struct LensApp: App {
 
     init() {
         Crumbs.begin()
+        // Pensa il telefono con Claude, senza chiederlo: le pagine leggono questa scelta appena si aprono.
+        if UserDefaults.standard.string(forKey: BrainMode.key) == nil { BrainMode.phone.save() }
         // Before anything asks whether to listen: a phone that was listening goes on as it was.
         ListeningConsent.settle()
         _trouble = State(initialValue: Crumbs.endedWhileOpening)

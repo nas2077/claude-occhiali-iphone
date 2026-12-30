@@ -36,7 +36,7 @@ enum RelayAddress {
 
     /// Whether to ask for the address as Lens opens: there is none, and it was not put off before.
     static func shouldAsk(in defaults: UserDefaults = .standard) -> Bool {
-        saved(in: defaults) == nil && !defaults.bool(forKey: askedKey)
+        BrainMode.saved(in: defaults) == .relay && saved(in: defaults) == nil && !defaults.bool(forKey: askedKey)
     }
 
     // MARK: Is a relay there?
