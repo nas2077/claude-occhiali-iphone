@@ -1148,29 +1148,29 @@ fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     // A pause that ends after midnight.
     update_feed(FIELD_PAUSE, b"10");
     (glasses.sys.hour, glasses.sys.minute) = (23, 50);
-    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 20m");
+    assert_eq!(glasses.screen().header, "23:50 - IN PAUSA 20m");
     (glasses.sys.hour, glasses.sys.minute) = (0, 5);
-    assert_eq!(glasses.screen().header, "12:05 - IN PAUSA 5m");
+    assert_eq!(glasses.screen().header, "0:05 - IN PAUSA 5m");
     glasses.sys.minute = 10;
-    assert_eq!(glasses.screen().header, "12:10 - PRONTO");
+    assert_eq!(glasses.screen().header, "0:10 - PRONTO");
     glasses.sys.minute = 11;
-    assert_eq!(glasses.screen().header, "12:11 - PRONTO");
+    assert_eq!(glasses.screen().header, "0:11 - PRONTO");
 
     // The phone ends it, or says something that is not a time of day.
     (glasses.sys.hour, glasses.sys.minute) = (23, 50);
-    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 20m");
+    assert_eq!(glasses.screen().header, "23:50 - IN PAUSA 20m");
     update_feed(FIELD_PAUSE, b"");
-    assert_eq!(glasses.screen().header, "11:50 - PRONTO");
+    assert_eq!(glasses.screen().header, "23:50 - PRONTO");
     for bad in ["soon", "1440", "-5", "12:30"] {
         update_feed(FIELD_PAUSE, b"10");
         update_feed(FIELD_PAUSE, bad.as_bytes());
-        assert_eq!(glasses.screen().header, "11:50 - PRONTO", "{bad}");
+        assert_eq!(glasses.screen().header, "23:50 - PRONTO", "{bad}");
     }
     // The longest pause is twelve hours: an end further off than that is one already gone by.
     update_feed(FIELD_PAUSE, b"710");
-    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 720m");
+    assert_eq!(glasses.screen().header, "23:50 - IN PAUSA 720m");
     update_feed(FIELD_PAUSE, b"711");
-    assert_eq!(glasses.screen().header, "11:50 - PRONTO");
+    assert_eq!(glasses.screen().header, "23:50 - PRONTO");
 }
 
 #[test]
