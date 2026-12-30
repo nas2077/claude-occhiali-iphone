@@ -98,6 +98,26 @@ struct Porta: Decodable, Sendable {
     }
 }
 
+/// Claude dorme dopo un quarto d'ora e per svegliarsi ci mette venti secondi. Lo si chiama appena si apre l'app,
+/// si collegano gli occhiali o si comincia a parlare, così alla domanda è già sveglio.
+actor Sveglia {
+    static let claude = Sveglia()
+    private var ultima = Date.distantPast
+
+    nonisolated static func suona() { Task.detached { await claude.chiama() } }
+
+    private func chiama() async {
+        guard Date().timeIntervalSince(ultima) > 300, let porta = Porta.nelPacco(), let url = URL(string: porta.indirizzo + "/spare/agent") else { return }
+        ultima = Date()
+        var http = URLRequest(url: url, timeoutInterval: 15)
+        http.setValue("Bearer \(porta.chiave)", forHTTPHeaderField: "authorization")
+        guard let (_, risposta) = try? await URLSession.shared.data(for: http), (risposta as? HTTPURLResponse)?.statusCode == 200 else {
+            ultima = .distantPast
+            return
+        }
+    }
+}
+
 extension PhoneSetup {
     /// Mette Claude al suo posto, con l'italiano. Si può chiamare a ogni avvio: quello che Anas ha cambiato a mano resta.
     func apri(_ porta: Porta) {

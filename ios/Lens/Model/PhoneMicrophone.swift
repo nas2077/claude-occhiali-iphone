@@ -91,6 +91,7 @@ final class PhoneMicrophone: GlassesVoice {
         try agreed()
         guard !busy, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
         listening = true
+        Sveglia.suona()
         defer {
             listening = false
             matchCards()

@@ -367,6 +367,7 @@ final class GlassesLink {
         own.connected()
         state = .connected
         readyAt = Date()
+        Sveglia.suona()
         if let status = try? await session.status() {
             firmware = status.firmware
             battery = status.battery

@@ -150,10 +150,10 @@ struct RootView: View {
         .sheet(isPresented: $consent.showing, onDismiss: { UserDefaults.standard.set(true, forKey: ListeningConsent.askedKey) }) {
             ListeningConsentView().environment(\.foldSide, .whole)
         }
-        .onAppear { if !askRelay { consent.atOpening() } }
+        .onAppear { Sveglia.suona(); if !askRelay { consent.atOpening() } }
         .firstQuestions(waiting: askRelay || consent.showing)
         // Started by iOS before the phone was first unlocked, Lens could not read its settings.
-        .onChange(of: scene) { _, now in if now == .active { ProactiveCards.shared.follow() } }
+        .onChange(of: scene) { _, now in if now == .active { ProactiveCards.shared.follow(); Sveglia.suona() } }
         .onOpenURL { link in
             // An app file from Files or the share sheet: taken in, and its page shown.
             if link.isFileURL, link.pathExtension.lowercased() == "iodash" {

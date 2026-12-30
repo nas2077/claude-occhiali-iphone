@@ -1,3 +1,4 @@
+# Parte solo con «[compila]» nel messaggio del commit: su un repo privato i minuti Mac gratis sono circa 190 al mese.
 # Compila l'app iPhone senza firma e la fa girare su un iPhone finto, con una foto per ogni pagina.
 name: occhiali
 on:
@@ -8,10 +9,12 @@ permissions: { contents: read }
 concurrency: { group: occhiali, cancel-in-progress: true }
 jobs:
   app:
+    if: contains(github.event.head_commit.message, '[compila]')
     runs-on: macos-26
     timeout-minutes: 40
     strategy:
-      fail-fast: false
+      fail-fast: true
+      max-parallel: 1   # l'iPhone finto parte solo se l'app si compila
       matrix: { cosa: [telefono, finto] }
     defaults: { run: { working-directory: ios } }
     steps:
