@@ -29,8 +29,15 @@ if (-not (Test-Path rp-pairing.plist)) {
     Write-Host 'iPhone abbinato.'
 }
 if (-not (Test-Path account.json)) {
-    & .\altkeeper.exe login (Read-Host 'Apple ID')
-    if ($LASTEXITCODE -ne 0) { throw 'Apple non ha accettato l''accesso.' }
+    $id = Read-Host 'Apple ID'
+    # Tre prove e basta: troppi sbagli di fila bloccano l'Apple ID.
+    for ($i = 1; $i -le 3; $i++) {
+        Write-Host 'Mentre scrivi la password non si vede niente: è normale. Alla fine premi Invio.'
+        & .\altkeeper.exe login $id
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($i -lt 3) { Write-Host 'Non è andata: riprova.' }
+    }
+    if (-not (Test-Path account.json)) { throw 'Apple non ha accettato l''accesso.' }
 }
 
 $servizio = Start-Process .\altkeeper.exe -ArgumentList "serve --bind 127.0.0.1:$porta" -WindowStyle Hidden -PassThru
