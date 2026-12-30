@@ -2,6 +2,8 @@
 *
 !.gitignore
 !prepara.py
+!firmware.py
+!altkeeper-nostro.patch
 !installa.ps1
 !rinnova.ps1
 !LEGGIMI.md

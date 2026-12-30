@@ -25,7 +25,7 @@ struct FirstInstallView: View {
             page
         }
         .onBackdrop()
-        .navigationTitle("Installa io-local")
+        .navigationTitle("Il nostro sistema")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(flow.busy)
         .interactiveDismissDisabled(flow.busy)
@@ -71,6 +71,16 @@ struct FirstInstallView: View {
                 Button("Controlla di nuovo") { run { await flow.begin() } }
             } footer: {
                 Text("Non è cambiato niente.")
+            }
+        case .older(let version):
+            Section {
+                Text("Gli occhiali hanno la \(version) originale di RayNeo. Il nostro sistema sta accanto alla 1.0.8.22: prima si mette quella, anche lei originale di RayNeo.")
+                Button("Passa alla 1.0.8.22 originale") { flow.raise() }
+                Button("Non ora") { decline() }
+            } header: {
+                Text("Primo passo di due")
+            } footer: {
+                Text("Se durante l'installazione qualcosa va storto gli occhiali potrebbero non accendersi più.")
             }
         case .trial(let version):
             Section {
@@ -123,8 +133,9 @@ struct FirstInstallView: View {
                 } else {
                     Label("Gli occhiali hanno tutto il pacchetto e lo installano da soli.", systemImage: "arrow.triangle.2.circlepath")
                 }
+                if flow.raising { Button("Si sono riaccesi: vai al secondo passo") { run { await flow.beginAgain() } } }
             } footer: {
-                Text("Lasciali in carica. Si riavviano prima nel firmware di RayNeo e poi fanno partire io-local. Non riavviarli tu nel primo minuto dopo. Se restano nel firmware di RayNeo, puoi installare di nuovo da qui.")
+                Text(flow.raising ? "Lasciali in carica finché non si riaccendono con la 1.0.8.22 di RayNeo, poi controlla: il passo dopo è il nostro sistema." : "Lasciali in carica. Si riavviano prima nel firmware di RayNeo e poi fanno partire io-local. Non riavviarli tu nel primo minuto dopo. Se restano nel firmware di RayNeo, puoi installare di nuovo da qui.")
             }
         case .failed(let why):
             Section {
@@ -147,7 +158,7 @@ struct FirstInstallView: View {
         } header: {
             Text("File del firmware di RayNeo")
         } footer: {
-            Text("L'app accetta solo il file originale di RayNeo. Scarica anche io-local dalla pagina del progetto su GitHub, circa 1 MB, e ne controlla la firma. Tutti e due vengono cancellati da questo telefono quando il pacchetto è pronto.")
+            Text("L'app accetta solo il file originale di RayNeo. Il nostro firmware è già dentro l'app. Il file viene cancellato da questo telefono quando il pacchetto è pronto.")
         }
     }
 

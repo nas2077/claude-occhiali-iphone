@@ -55,6 +55,8 @@ final class FirstInstall {
         case custom
         /// Charge them, or wait, and look again.
         case notReady([String])
+        /// La 1.0.8.13 originale: prima va portata alla 1.0.8.22, anche lei originale.
+        case older(String)
         /// A newer version than 1.0.8.22: the warning, and a word to type.
         case trial(String)
         case consent
@@ -72,6 +74,8 @@ final class FirstInstall {
     }
 
     static let trialWord = "prova"
+    /// Da scrivere per mettere la 1.0.8.22 originale di RayNeo.
+    static let raiseWord = "originale"
     static let firstWarning = "Non lasciare che l'app di RayNeo aggiorni gli occhiali prima di installare io-local. io-local è fatto per la versione 1.0.8.22 di RayNeo. Da una versione più nuova l'installazione è solo una prova."
     static func trialWarning(_ version: String) -> String {
         "I tuoi occhiali hanno la versione \(version) di RayNeo. Questo li riporta alla 1.0.8.22, con io-local accanto. Pochissimi hanno provato a tornare indietro da una versione più nuova. Gli occhiali possono rifiutare, e allora non cambia niente. Se va male potrebbero non accendersi più, e forse non si torna indietro. Fallo solo se puoi accettare di perderli."
@@ -91,6 +95,9 @@ final class FirstInstall {
     private let folder: URL
     private let layout: InstallLayout
     private let freeSpace: @Sendable (URL) -> Int64?
+
+    /// Si sta mettendo la 1.0.8.22 originale, senza niente di nostro.
+    private(set) var raising = false
 
     private var source: Source?
     private var pieces: (mux: Data, payload: Data)?
@@ -118,7 +125,7 @@ final class FirstInstall {
     }
 
     /// The first eight characters of the finished firmware's hash, typed to confirm.
-    var confirmation: String { String((release?.install.image.sha256 ?? "").prefix(8)) }
+    var confirmation: String { raising ? Self.raiseWord : String((release?.install.image.sha256 ?? "").prefix(8)) }
 
     // MARK: Before anything is fetched
 
@@ -137,12 +144,19 @@ final class FirstInstall {
             let version = StockVersion(look.firmware)
             if version == .custom { stage = .custom } else if let stop = version.stop { stage = .stopped(stop) } else if !look.problems.isEmpty {
                 stage = .notReady(look.problems)
-            } else if case .newer(let name) = version { stage = .trial(name) } else { stage = .consent }
+            } else if case .older(let name) = version { stage = .older(name) } else if case .newer(let name) = version { stage = .trial(name) } else { stage = .consent }
         } catch let odd as InstallUnfamiliar {
             stage = .stopped(odd.localizedDescription)
         } catch {
             end(error, "Chiedo agli occhiali")
         }
+    }
+
+    /// Dalla 1.0.8.13 alla 1.0.8.22, tutte e due di RayNeo.
+    func raise() {
+        guard case .older = stage else { return }
+        raising = true
+        stage = .consent
     }
 
     /// The word under the trial warning.
@@ -178,7 +192,8 @@ final class FirstInstall {
 
     private func prepare() async {
         guard let source, let from = look?.firmware else { return }
-        var step = "Scarico io-local da GitHub"
+        if raising { return await prepareOriginal(source, from: from) }
+        var step = "Leggo il nostro firmware"
         let files = FileManager.default
         do {
             stage = .working("\(step)…", nil)
@@ -239,6 +254,43 @@ final class FirstInstall {
         }
     }
 
+    /// Il file di RayNeo così com'è: controllato per intero, senza toccarne un byte.
+    private func prepareOriginal(_ source: Source, from: String) async {
+        let step = "Scarico il file di RayNeo", copy = folder.appendingPathComponent("rayneo.zip")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            switch source {
+            case .download(let mobileData):
+                let show = "\(step)…"
+                stage = .working(show, 0)
+                try await stock.download(to: copy, mark: mark, mobileData: mobileData) { part in
+                    Task { @MainActor in
+                        if case .working(show, let before?) = self.stage, part > before { self.stage = .working(show, part) }
+                    }
+                }
+            case .chosen(let url):
+                stage = .working("Controllo il file…", nil)
+                try await stock.take(url, to: copy)
+            }
+            stage = .working("Preparo il pacchetto…", nil)
+            let names = layout
+            let contents = try await Task.detached(priority: .userInitiated) { () throws -> (list: Data, members: [String: Data]) in
+                let zip = try InstallZip(copy)
+                var members: [String: Data] = [:]
+                for member in zip.members where member.name != names.listMember { members[member.name] = try zip.read(member.name) }
+                return (try zip.read(names.listMember), members)
+            }.value
+            try Task.checkCancellation()
+            package = InstallHandover(version: StockVersion.supportedName, list: contents.list, members: contents.members, size: stock.size, from: from)
+            clear()
+            stage = .ready
+        } catch let problem as InstallWebProblem where problem.passes {
+            stage = .paused("\(problem.localizedDescription) Quello che è arrivato resta finché questa pagina è aperta.")
+        } catch {
+            end(error, step)
+        }
+    }
+
     // MARK: The install
 
     /// Hand the package to the glasses. This writes their firmware.
@@ -262,6 +314,14 @@ final class FirstInstall {
         } catch {
             stage = .failed("Invio agli occhiali: \(error is CancellationError ? "È stato fermato." : error.localizedDescription)")
         }
+    }
+
+    /// Dopo la 1.0.8.22 originale: si guarda di nuovo cosa hanno gli occhiali.
+    func beginAgain() async {
+        guard stage == .installing, raising else { return }
+        drop()
+        stage = .start
+        await begin()
     }
 
     /// After a failure: with a finished package still here only the sending is done again, which asks the
@@ -288,6 +348,7 @@ final class FirstInstall {
 
     private func drop() {
         clear()
+        raising = false
         (source, pieces, package, release, look, note, mark) = (nil, nil, nil, nil, nil, "", StockFile.Mark())
     }
 

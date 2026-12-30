@@ -51,6 +51,15 @@ struct GlassesView: View {
                 Screen {
                     if !open { glance }
 
+                    // Finché non si parla col nostro firmware, la prima cosa da fare è metterlo.
+                    if StockVersion(link.firmware ?? "") != .custom {
+                        NavigationLink { FirmwareUpdateView() } label: {
+                            Panel { RowLabel(symbol: "arrow.down.circle", title: "Metti il nostro sistema", detail: "Da fare una volta sola, con gli occhiali in carica") }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 10)
+                    }
+
                     Panel {
                         if !open {
                             NavigationLink(value: Page.notifications) {

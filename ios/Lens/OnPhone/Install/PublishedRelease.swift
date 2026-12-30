@@ -5,7 +5,7 @@ import Foundation
 /// halves are the owner's and are on no server (io-local/RELEASING.md). More than one while a new key takes
 /// over from an old one. With none, Lens fetches no release at all.
 enum ReleaseKeys {
-    static let all: [String] = ["ehrzevvOCXxVo0FEMG3FTiGmiGXNy63mFSjTCQyRB+Y="]
+    static let all: [String] = ["DH79U0DoIKzz+BtiVAGnPlVjjtm22lwBWN0fpNRenG0="]
 }
 
 /// The name of an io-local build: "io-local 261229.2155", the date and the time it was made.
@@ -115,11 +115,18 @@ struct PublishedReleases: Sendable {
     var cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("io-local-release.json")
     var layout = InstallLayout()
 
+    /// Il nostro firmware sta dentro l'app: ce lo mette `installatore/prepara.py` sul PC. Se c'è, vale solo
+    /// quello e in rete non si va. La firma si controlla lo stesso.
+    var inside: URL? = Bundle.main.url(forResource: "release", withExtension: "json")?.deletingLastPathComponent()
+
     private struct Kept: Codable { var etag: String, text: Data, signature: Data }
 
     /// The newest release.
     func latest() async throws -> PublishedRelease {
         guard !keys.isEmpty else { throw PublishedRelease.Problem.noKey }
+        if let inside {
+            return try read(Data(contentsOf: inside.appendingPathComponent(File.description.rawValue)), Data(contentsOf: inside.appendingPathComponent(File.signature.rawValue)))
+        }
         let url = Self.home.appending(path: "latest/download/\(File.description.rawValue)")
         // What is kept is checked again like anything else: a file is not trusted for lying here.
         if let kept = (try? Data(contentsOf: cache)).flatMap({ try? JSONDecoder().decode(Kept.self, from: $0) }), let release = try? read(kept.text, kept.signature) {
@@ -170,6 +177,7 @@ struct PublishedReleases: Sendable {
     }
 
     private func file(_ file: File, of version: ReleaseVersion) async throws -> Data {
+        if let inside { return try Data(contentsOf: inside.appendingPathComponent(file.rawValue)) }
         let sink = InstallMemorySink(most: Self.most(file), server: web.server)
         do {
             _ = try await web.get(Self.home.appending(path: "download/\(version.tag)/\(file.rawValue)"), into: sink)

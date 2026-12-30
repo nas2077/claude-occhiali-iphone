@@ -6,6 +6,9 @@ enum StockVersion: Equatable, Sendable {
     /// The one version io-local is made for, as the glasses and the package name it.
     static let supportedName = "Strix OS 1.0.8.22"
     private static let numbers = [1, 0, 8, 22]
+    /// Quella che Spare.io rimette col suo ritorno all'originale. Da qui RayNeo stessa aggiornava alla
+    /// 1.0.8.22: prima si fa quel passo, col file originale intero, e solo dopo si installa il nostro.
+    static let fromSpare = "1.0.8.13"
 
     /// 1.0.8.22 itself.
     case supported
@@ -30,7 +33,7 @@ enum StockVersion: Equatable, Sendable {
     /// Why there is no install from here, or nil where there may be one.
     var stop: String? {
         switch self {
-        case .supported, .newer, .custom: nil
+        case .supported, .newer, .custom, .older(Self.fromSpare): nil
         case .older(let name): "I tuoi occhiali hanno la versione \(name) di RayNeo. io-local è fatto per la 1.0.8.22, e nessuno l'ha provato partendo da una versione più vecchia. Non è cambiato niente."
         case .unknown(let name): "I tuoi occhiali dicono di avere \"\(name.prefix(60))\", che l'app non conosce. Non è cambiato niente."
         }
