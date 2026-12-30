@@ -193,7 +193,7 @@ final class GlassesEars {
             defaults.set(false, forKey: Self.deeperRestKey)
             defaults.set(false, forKey: Self.deepSleepKey)
             defaults.removeObject(forKey: Self.trialBootKey)
-            trialNote = "The glasses restarted, so these were switched off."
+            trialNote = "Gli occhiali si sono riavviati, quindi queste sono state spente."
             LinkJournal.note("the glasses restarted: battery trials switched off")
         }
     }

@@ -59,8 +59,8 @@ final class PhoneBrain: LensBrain {
     private static func allowed() throws {
         switch speechAllowed {
         case .authorized: return
-        case .notDetermined: throw AIError(kind: .settings, message: "Lens may not turn speech into text yet. Open Lens, Settings, This phone.")
-        default: throw AIError(kind: .settings, message: "Speech recognition is off for Lens. Allow it in the phone's Settings > Privacy & Security > Speech Recognition.")
+        case .notDetermined: throw AIError(kind: .settings, message: "L'app non può ancora trasformare il parlato in testo. Apri l'app, Impostazioni, Questo telefono.")
+        default: throw AIError(kind: .settings, message: "Il riconoscimento vocale è spento per l'app. Consentilo nelle Impostazioni del telefono > Privacy e sicurezza > Riconoscimento vocale.")
         }
     }
 
@@ -74,7 +74,7 @@ final class PhoneBrain: LensBrain {
     }
 
     private static func read<T: Decodable>(_ made: JSONValue) throws -> T {
-        do { return try JSONDecoder().decode(T.self, from: made.data) } catch { throw AIError(kind: .garbled, message: "Lens could not read its own answer.") }
+        do { return try JSONDecoder().decode(T.self, from: made.data) } catch { throw AIError(kind: .garbled, message: "L'app non è riuscita a leggere la sua stessa risposta.") }
     }
 
     func transcribe(_ audio: Data, type: String) async throws -> String { try await mind.transcribe(Self.sentence(audio)) }
@@ -120,7 +120,7 @@ final class PhoneBrain: LensBrain {
 
     // MARK: Reminders
 
-    private static let notAdded = "Not added: allow Reminders for Lens in the phone's Settings."
+    private static let notAdded = "Non aggiunto: consenti Promemoria all'app nelle Impostazioni del telefono."
 
     private func add(_ items: [JSONValue]) async -> Bool {
         var all = true
@@ -133,7 +133,7 @@ final class PhoneBrain: LensBrain {
     }
 
     func todoDone(_ title: String) async throws {
-        guard await PhoneReminders.shared.done(title) else { throw AIError(kind: .request, message: "That is not in Reminders any more.") }
+        guard await PhoneReminders.shared.done(title) else { throw AIError(kind: .request, message: "Non è più in Promemoria.") }
     }
 }
 
@@ -204,9 +204,9 @@ enum BrainSwitch {
     static func to(_ mode: BrainMode) async -> String? {
         guard mode != BrainMode.saved() else { return nil }
         let recorder = MeetingRecorder.shared
-        if recorder.phase != .idle, !recorder.ambient { return "A meeting is being recorded or written up. Change this when it is done." }
-        guard mode == .relay || PhoneBrain.possible else { return "Lens can only work without a relay on iOS 26 or later." }
-        if PhoneMicrophone.shared.asked { return "The glasses are listening to a question or translating. Change this when they are done." }
+        if recorder.phase != .idle, !recorder.ambient { return "Si sta registrando o scrivendo una riunione. Cambia quando ha finito." }
+        guard mode == .relay || PhoneBrain.possible else { return "Senza il tuo computer l'app funziona solo su iOS 26 o successivo." }
+        if PhoneMicrophone.shared.asked { return "Gli occhiali stanno ascoltando una domanda o traducendo. Cambia quando hanno finito." }
         // The day's session at the relay is closed while there still is one to close it at.
         if recorder.phase == .recording {
             Task { await recorder.stop() }

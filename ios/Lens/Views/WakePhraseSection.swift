@@ -7,22 +7,22 @@ struct WakePhraseSection: View {
 
     var body: some View {
         Section {
-            TextField("Wake phrase", text: $typed, prompt: Text(wake.usual))
+            TextField("Frase per chiamare", text: $typed, prompt: Text(wake.usual))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit { save(typed) }
-            Button("Save wake phrase") { save(typed) }
+            Button("Salva la frase") { save(typed) }
                 .disabled(wake.saving)
             if wake.phrase != wake.usual {
-                Button("Use \(wake.usual)") { save("") }
+                Button("Usa \(wake.usual)") { save("") }
                     .disabled(wake.saving)
             }
             if !wake.status.isEmpty { Text(wake.status).font(.callout) }
         } header: {
-            Text("Wake phrase")
+            Text("Frase per chiamare")
         } footer: {
-            Text("What you say to ask something while Lens listens all day. 2 to 4 words, letters only, at least 3 syllables, at most 32 characters, and not only everyday words. Starting with \u{201C}Hey\u{201D} or \u{201C}Okay\u{201D} works best. It is only what wakes it: answers on the glasses still come from \(wake.assistant.name).")
+            Text("Quello che dici per chiedere qualcosa mentre l'app ascolta tutto il giorno. Da 2 a 4 parole, solo lettere, almeno 3 sillabe, al massimo 32 caratteri, e non solo parole di tutti i giorni. Funziona meglio se comincia con \u{201C}Hey\u{201D} o \u{201C}Okay\u{201D}. Serve solo a svegliarlo: sugli occhiali risponde sempre \(wake.assistant.name).")
         }
         .onAppear { show() }
         .onChange(of: wake.phrase) { show() }

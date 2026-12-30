@@ -50,13 +50,13 @@ struct PublishedRelease: Sendable, Equatable {
 
         var errorDescription: String? {
             switch self {
-            case .noKey: "This Lens has no key yet to check releases of io-local with, so it fetches none. A newer Lens will have one."
-            case .noRelease: "No release of io-local has been published yet."
-            case .badSignature: "The release on GitHub is not signed by the maker of io-local, or was changed. Lens does not use it."
-            case .unreadable: "The release on GitHub is signed, but its description does not fit together. Lens does not use it."
-            case .newerLens: "This release of io-local needs a newer Lens. Update Lens first."
-            case .otherVersion: "GitHub sent another version than the one asked for."
-            case .badPiece(let name): "\(name) from GitHub is not the one in the signed release, or it arrived damaged."
+            case .noKey: "Questa versione dell'app non ha ancora una chiave per controllare le versioni di io-local, quindi non ne scarica. Una versione più nuova l'avrà."
+            case .noRelease: "Non è ancora stata pubblicata nessuna versione di io-local."
+            case .badSignature: "La versione su GitHub non è firmata da chi ha fatto io-local, oppure è stata modificata. L'app non la usa."
+            case .unreadable: "La versione su GitHub è firmata, ma la sua descrizione non torna. L'app non la usa."
+            case .newerLens: "Questa versione di io-local richiede un'app più nuova. Prima aggiorna l'app."
+            case .otherVersion: "GitHub ha mandato una versione diversa da quella chiesta."
+            case .badPiece(let name): "\(name) da GitHub non è quello della versione firmata, oppure è arrivato danneggiato."
             }
         }
     }

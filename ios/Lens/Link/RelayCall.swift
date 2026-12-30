@@ -10,12 +10,12 @@ enum RelayError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .badURL: RelayAddress.missing
-        case .unreachable: "Can't reach your relay. Check that it is running and that this phone can reach it (Tailscale on, if you use it)."
-        case .server(403, _): "The relay refused this phone. With Tailscale it answers only the account that owns it."
+        case .unreachable: "Non raggiungo il tuo computer. Controlla che sia in funzione e che questo telefono possa raggiungerlo (Tailscale acceso, se lo usi)."
+        case .server(403, _): "Il tuo computer ha rifiutato questo telefono. Con Tailscale risponde solo all'account che lo possiede."
         case .server(502, let message), .server(503, let message), .server(504, let message):
-            message.isEmpty ? "Your computer was reached, but the relay on it is not answering." : message
-        case .server(_, let message): message.isEmpty ? "The relay returned an error." : message
-        case .decoding: "The relay sent a reply this app does not understand."
+            message.isEmpty ? "Il tuo computer è stato raggiunto, ma il programma non risponde." : message
+        case .server(_, let message): message.isEmpty ? "Il tuo computer ha dato un errore." : message
+        case .decoding: "Il tuo computer ha mandato una risposta che l'app non capisce."
         }
     }
 
@@ -52,6 +52,6 @@ enum RelayCall {
 
     /// For something the wearer asked for and has to hear about either way.
     static func words(_ error: any Error) -> String {
-        problem(error) ?? "It was stopped before it was finished. Try again."
+        problem(error) ?? "È stato fermato prima di finire. Riprova."
     }
 }

@@ -18,8 +18,8 @@ struct HostedPackage: Sendable, Equatable {
 
         var words: String {
             switch self {
-            case .none: "Not signed"
-            case .key(let id): "Signed by key \(id.prefix(12))"
+            case .none: "Non firmata"
+            case .key(let id): "Firmata con la chiave \(id.prefix(12))"
             }
         }
     }
@@ -58,13 +58,13 @@ struct HostedPackage: Sendable, Equatable {
 
     init(_ file: Data) throws {
         let zip = try HostedZip(file)
-        guard let raw = try zip.read("manifest.json", most: Self.maxManifestBytes) else { throw Problem(words: "There is no manifest.json in this file.") }
-        guard let manifest = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { throw Problem(words: "The app's manifest cannot be read.") }
+        guard let raw = try zip.read("manifest.json", most: Self.maxManifestBytes) else { throw Problem(words: "In questo file manca manifest.json.") }
+        guard let manifest = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { throw Problem(words: "Il manifest dell'app non si legge.") }
 
         guard let id = manifest["package"] as? String, (3...100).contains(id.utf8.count), id.contains("."),
               id.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ part in
                   !part.isEmpty && part.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45 }
-              }) else { throw Problem(words: "The app's manifest has no proper package name.") }
+              }) else { throw Problem(words: "Il manifest dell'app non ha un nome di pacchetto valido.") }
         self.id = id
         version = String((manifest["version"] as? String ?? "").prefix(32))
 
@@ -104,8 +104,8 @@ struct HostedPackage: Sendable, Equatable {
         let icon = manifest["iolocalIcon"] as? String ?? "apps"
         self.icon = HostedCanvas.iconID(icon) == nil ? "apps" : icon
 
-        guard let code = try zip.read("main.js", most: Self.maxScriptBytes) else { throw Problem(words: "There is no main.js in this file.") }
-        guard let script = String(data: code, encoding: .utf8) else { throw Problem(words: "The app's main.js is not text.") }
+        guard let code = try zip.read("main.js", most: Self.maxScriptBytes) else { throw Problem(words: "In questo file manca main.js.") }
+        guard let script = String(data: code, encoding: .utf8) else { throw Problem(words: "Il main.js dell'app non è testo.") }
         self.script = script
         signer = try Self.signer(zip, id: id)
     }
@@ -115,7 +115,7 @@ struct HostedPackage: Sendable, Equatable {
     /// changed after it was signed, and that is refused.
     private static func signer(_ zip: HostedZip, id: String) throws -> Signer {
         guard let raw = try zip.read("META-INF/rpk-signature.json", most: 256 * 1024) else { return .none }
-        let bad = Problem(words: "The app's signature does not fit its files: it was changed after it was signed, or damaged.")
+        let bad = Problem(words: "La firma dell'app non corrisponde ai suoi file: è stata modificata dopo la firma, o è danneggiata.")
         guard let outer = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
               let type = outer["payloadType"] as? String,
               let payload = (outer["payload"] as? String).flatMap({ Data(base64Encoded: $0) }),
@@ -154,14 +154,14 @@ struct HostedZip {
     var names: [String] { Array(entries.keys) }
 
     init(_ file: Data) throws {
-        guard file.count <= HostedPackage.maxFileBytes else { throw HostedPackage.Problem(words: "The file is over 4 MB, more than an app may be.") }
+        guard file.count <= HostedPackage.maxFileBytes else { throw HostedPackage.Problem(words: "Il file supera i 4 MB, troppo per un'app.") }
         bytes = [UInt8](file)
-        let broken = HostedPackage.Problem(words: "This is not an app file, or it is damaged.")
+        let broken = HostedPackage.Problem(words: "Questo non è un file di app, oppure è danneggiato.")
         guard let end = Self.end(bytes) else { throw broken }
         let count = Self.u16(bytes, end + 10)
         let length = Self.u32(bytes, end + 12), start = Self.u32(bytes, end + 16)
         guard Self.u16(bytes, end + 4) == 0, Self.u16(bytes, end + 8) == count, start + length <= end else { throw broken }
-        guard count <= HostedPackage.maxEntries else { throw HostedPackage.Problem(words: "There are too many files in this app.") }
+        guard count <= HostedPackage.maxEntries else { throw HostedPackage.Problem(words: "Ci sono troppi file in questa app.") }
         var at = start, total = 0
         var seen = Set<String>()
         for _ in 0..<count {
@@ -172,11 +172,11 @@ struct HostedZip {
             let mode = Self.u32(bytes, at + 38) >> 16, local = Self.u32(bytes, at + 42)
             guard at + 46 + nameLength <= start + length,
                   let name = String(bytes: bytes[(at + 46)..<(at + 46 + nameLength)], encoding: .utf8) else { throw broken }
-            guard Self.isPlain(name) else { throw HostedPackage.Problem(words: "A file in this app has a name that points outside it.") }
+            guard Self.isPlain(name) else { throw HostedPackage.Problem(words: "Un file di questa app ha un nome che punta fuori dall'app.") }
             guard flags & 0x41 == 0, mode & 0xF000 != 0xA000, method == 0 || method == 8, method == 8 || packed == size else { throw broken }
-            guard seen.insert(name.lowercased()).inserted else { throw HostedPackage.Problem(words: "A file is in this app twice.") }
+            guard seen.insert(name.lowercased()).inserted else { throw HostedPackage.Problem(words: "Un file compare due volte in questa app.") }
             total += size
-            guard total <= HostedPackage.maxUnpackedBytes else { throw HostedPackage.Problem(words: "This app unpacks to more than 8 MB.") }
+            guard total <= HostedPackage.maxUnpackedBytes else { throw HostedPackage.Problem(words: "Questa app scompattata supera gli 8 MB.") }
             // Where the data starts is only in the entry's own heading, which must agree.
             guard local + 30 <= start, Self.u32(bytes, local) == 0x0403_4B50, Self.u16(bytes, local + 8) == method,
                   Self.u16(bytes, local + 26) == nameLength,
@@ -191,9 +191,9 @@ struct HostedZip {
     /// A file's contents; `nil` if there is none of that name.
     func read(_ name: String, most: Int) throws -> Data? {
         guard let entry = entries[name] else { return nil }
-        guard entry.size <= most else { throw HostedPackage.Problem(words: "\(name) is larger than an app's may be.") }
+        guard entry.size <= most else { throw HostedPackage.Problem(words: "\(name) è più grande di quanto possa esserlo in un'app.") }
         let out = entry.method == 0 ? Array(bytes[entry.data]) : Self.inflate(bytes[entry.data], size: entry.size)
-        guard let out, Self.crc32(out) == entry.crc else { throw HostedPackage.Problem(words: "\(name) in this app is damaged.") }
+        guard let out, Self.crc32(out) == entry.crc else { throw HostedPackage.Problem(words: "\(name) in questa app è danneggiato.") }
         return Data(out)
     }
 

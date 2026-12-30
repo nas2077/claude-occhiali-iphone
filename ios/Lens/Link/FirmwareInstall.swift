@@ -19,15 +19,15 @@ struct FirmwarePackage: Sendable {
     /// and nothing else came along.
     init(version: String, manifest: Data, members: [String: Data]) throws {
         guard !version.isEmpty, let rows = try? JSONDecoder().decode([Row].self, from: manifest), !rows.isEmpty else {
-            throw RNLink.Failure("The firmware package has no usable file list.")
+            throw RNLink.Failure("Il pacchetto firmware non ha un elenco dei file utilizzabile.")
         }
         guard Set(rows.map(\.Name)).count == rows.count, Set(rows.map(\.Name)) == Set(members.keys) else {
-            throw RNLink.Failure("The firmware package's files do not match its list.")
+            throw RNLink.Failure("I file del pacchetto firmware non corrispondono al suo elenco.")
         }
         for row in rows {
             guard let data = members[row.Name], data.count == row.Size,
                   Insecure.MD5.hash(data: data).map({ String(format: "%02x", $0) }).joined() == row.Md5.lowercased() else {
-                throw RNLink.Failure("\(row.Name) in the firmware package is damaged.")
+                throw RNLink.Failure("\(row.Name) nel pacchetto firmware è danneggiato.")
             }
         }
         self.version = version
@@ -56,17 +56,17 @@ enum FirmwareInstall {
         /// other version it may start from: what the glasses run, when the wearer agreed to try that.
         func problems(for package: FirmwarePackage, trialFrom: String? = nil) -> [String] {
             var problems: [String] = []
-            if firmware != package.version, firmware != trialFrom { problems.append("The glasses run \(firmware); this package is for \(package.version).") }
+            if firmware != package.version, firmware != trialFrom { problems.append("Gli occhiali hanno \(firmware); questo pacchetto è per \(package.version).") }
             return problems + notNow
         }
 
         /// The part of it that has nothing to do with versions.
         var notNow: [String] {
             var problems: [String] = []
-            if battery < 50 { problems.append("The glasses are at \(battery)%. Charge them to 50% or more.") }
-            if !idle { problems.append("The glasses are busy with another update.") }
-            if !confirmed { problems.append("The glasses have not confirmed their current firmware.") }
-            if !room { problems.append("The glasses have no room for the package.") }
+            if battery < 50 { problems.append("Gli occhiali sono al \(battery)%. Caricali almeno al 50%.") }
+            if !idle { problems.append("Gli occhiali sono occupati con un altro aggiornamento.") }
+            if !confirmed { problems.append("Gli occhiali non hanno confermato il firmware attuale.") }
+            if !room { problems.append("Gli occhiali non hanno spazio per il pacchetto.") }
             return problems
         }
     }
@@ -90,10 +90,10 @@ enum FirmwareInstall {
         case 7:
             guard let name = message.json["Name"]?.string, let start = message.json["Start"]?.int,
                   let size = message.json["Size"]?.int, let member = package.members[name] else {
-                throw RNLink.Failure("The glasses asked for a file that is not in the package.")
+                throw RNLink.Failure("Gli occhiali hanno chiesto un file che non è nel pacchetto.")
             }
             guard start >= 0, size >= 0, size <= 1 << 20, start <= member.count, size <= member.count - start else {
-                throw RNLink.Failure("The glasses asked for a part of \(name) that does not exist.")
+                throw RNLink.Failure("Gli occhiali hanno chiesto una parte di \(name) che non esiste.")
             }
             let json = "{\"Name\":\(RNLink.quoted(name)),\"Start\":\(start),\"Size\":\(size)}"
             return (Data(json.utf8), member.subdata(in: (member.startIndex + start)..<(member.startIndex + start + size)))
@@ -110,7 +110,7 @@ enum FirmwareInstall {
         let idle = try await session.update(kind: 11)
         guard let firmware = version.json["OsVersion"]?.string, let level = battery.json["BatteryLevel"]?.int,
               let hasRoom = room.json["Result"]?.bool, let isIdle = idle.json["Result"]?.bool else {
-            throw RNLink.Failure("The glasses did not say whether they can be updated.")
+            throw RNLink.Failure("Gli occhiali non hanno detto se si possono aggiornare.")
         }
         return Readiness(
             firmware: firmware, battery: level,
@@ -128,7 +128,7 @@ enum FirmwareInstall {
         let ready = try await check(session, packageBytes: zipBytes)
         if let problem = ready.problems(for: package, trialFrom: trialFrom).first { throw RNLink.Failure(problem) }
         let started = try await session.update(kind: 4, json: "{\"Mode\":2}")
-        guard started.json["Result"]?.bool == true else { throw RNLink.Failure("The glasses would not start the update.") }
+        guard started.json["Result"]?.bool == true else { throw RNLink.Failure("Gli occhiali non hanno voluto iniziare l'aggiornamento.") }
         var sent: [String: Int] = [:]
         for await message in session.updateMessages {
             switch message.kind {
@@ -137,7 +137,7 @@ enum FirmwareInstall {
             case 9:
                 return progress(.installing)
             case 10:
-                throw RNLink.Failure("The glasses gave up on the update (code \(message.json["errcode"]?.int ?? -1)). Their firmware is unchanged.")
+                throw RNLink.Failure("Gli occhiali hanno rinunciato all'aggiornamento (codice \(message.json["errcode"]?.int ?? -1)). Il loro firmware è invariato.")
             default:
                 guard let answer = try answer(to: message, with: package) else { continue }
                 try await session.answerUpdate(kind: message.kind, json: answer.json, data: answer.data)
@@ -147,7 +147,7 @@ enum FirmwareInstall {
                 }
             }
         }
-        throw RNLink.Failure("The glasses disconnected during the update.")
+        throw RNLink.Failure("Gli occhiali si sono scollegati durante l'aggiornamento.")
     }
 
     private static func describe(_ value: RNLink.JSONValue?) -> String {

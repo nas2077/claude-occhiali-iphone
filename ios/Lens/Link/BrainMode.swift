@@ -16,5 +16,5 @@ enum BrainMode: String, Sendable, CaseIterable {
     static var isPhone: Bool { saved() == .phone }
 
     /// Said where something needs a relay and Lens is set to work without one.
-    static let needsRelay = "This needs your own relay. Lens is set to work on this phone alone."
+    static let needsRelay = "Per questo serve il tuo computer. L'app è impostata per lavorare solo con questo telefono."
 }

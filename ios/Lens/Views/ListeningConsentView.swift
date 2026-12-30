@@ -35,17 +35,17 @@ struct ListeningWords: View {
 
     var body: some View {
         Section {
-            point("eyeglasses", "Lens listens through the microphone of the glasses. It never uses the microphone of this iPhone, so iOS shows no microphone sign.")
-            point("person.2", "It hears you and the people around you. Tell them, or ask them, where the law says so.")
+            point("eyeglasses", "L'app ascolta dal microfono degli occhiali. Non usa mai il microfono di questo iPhone, quindi iOS non mostra il segnale del microfono.")
+            point("person.2", "Sente te e le persone intorno a te. Avvisale, o chiedi il permesso, dove la legge lo richiede.")
             if alone {
-                point("iphone", "The sound goes to this iPhone. It is turned into text here, by Apple's speech recognition on the phone itself. iOS asks if Lens may do that. Neither the sound nor the text is kept.")
-                point("arrow.up.forward", "Where the text goes: \(PhoneBrain.shared.setup.goes) \(alonePart)")
+                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. Non si conservano né l'audio né il testo.")
+                point("arrow.up.forward", "Dove va il testo: \(PhoneBrain.shared.setup.goes) \(alonePart)")
             } else {
-            point("desktopcomputer", "The sound goes to your own relay, the program on your own computer. It is turned into text there and is not kept. The text is kept there.")
+            point("desktopcomputer", "L'audio va al tuo computer, al tuo programma. Lì diventa testo e non viene conservato. Il testo resta lì.")
             point("arrow.up.forward", provider)
             }
-            point("hand.raised", "The developer of Lens gets nothing and keeps nothing.")
-            point("pause.circle", "It goes on, also with the phone locked, until you press Pause. Pause is in the Record tab and on the glasses. \u{201C}Listen all day\u{201D} in the Record tab turns it off.")
+            point("hand.raised", "Chi ha fatto l'app non riceve niente e non conserva niente.")
+            point("pause.circle", "Va avanti, anche col telefono bloccato, finché non premi Pausa. Pausa è nella scheda Registra e sugli occhiali. \u{201C}Ascolta tutto il giorno\u{201D} nella scheda Registra lo spegne.")
         }
         .task(id: relayAddress) {
             await WakePhrase.shared.learnName()
@@ -55,15 +55,15 @@ struct ListeningWords: View {
 
     private var alonePart: String {
         let setup = PhoneBrain.shared.setup
-        guard setup.usesAccount else { return "You can set another one in Settings." }
-        return setup.kept.cards ? "Cards are on, so everything that is heard is sent there."
-            : "Only what is said after \u{201C}\(WakePhrase.shared.phrase)\u{201D} is sent, and what you ask or have translated. Anything else that is heard is let go."
+        guard setup.usesAccount else { return "Puoi impostarne un'altra nelle Impostazioni." }
+        return setup.kept.cards ? "Le schede sono attive, quindi tutto quello che viene sentito va lì."
+            : "Viene mandato solo quello che si dice dopo \u{201C}\(WakePhrase.shared.phrase)\u{201D}, e quello che chiedi o fai tradurre. Tutto il resto che viene sentito si lascia andare."
     }
 
     private var provider: String {
         relayAddress.isEmpty
-            ? "Your relay sends the text to the AI provider that you choose when you set it up. That is Claude, from Anthropic, if you choose nothing else."
-            : "Your relay sends the text to the AI provider that it is set to use: \(assistant.provider)."
+            ? "Il tuo computer manda il testo al fornitore di IA che scegli quando lo configuri. È Claude, di Anthropic, se non scegli altro."
+            : "Il tuo computer manda il testo al fornitore di IA che è impostato a usare: \(assistant.provider)."
     }
 
     private func point(_ symbol: String, _ words: String) -> some View {
@@ -81,21 +81,21 @@ struct ListeningConsentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text("May Lens listen through your glasses?").font(Theme.heading) }
+                Section { Text("L'app può ascoltare attraverso gli occhiali?").font(Theme.heading) }
                 ListeningWords()
                 Section {
-                    NavigationLink("Privacy statement") { PrivacyView() }
+                    NavigationLink("Informativa sulla privacy") { PrivacyView() }
                 }
             }
             .onBackdrop()
-            .navigationTitle("Listening")
+            .navigationTitle("Ascolto")
             .navigationBarTitleDisplayMode(.inline)
             // Always in sight, however long the words are.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 10) {
-                    Button("Start listening") { ListeningAsk.shared.agree() }.buttonStyle(SignalButton())
-                    Button("Not now") { dismiss() }.buttonStyle(QuietButton())
-                    Text("Nothing is listened to until you agree. You can start it later in the Record tab.")
+                    Button("Inizia ad ascoltare") { ListeningAsk.shared.agree() }.buttonStyle(SignalButton())
+                    Button("Non ora") { dismiss() }.buttonStyle(QuietButton())
+                    Text("Non si ascolta niente finché non accetti. Puoi avviarlo più tardi nella scheda Registra.")
                         .font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 18).padding(.vertical, 12)
@@ -111,7 +111,7 @@ struct ListeningReadView: View {
     var body: some View {
         Form { ListeningWords() }
             .onBackdrop()
-            .navigationTitle("What listening does")
+            .navigationTitle("Cosa fa l'ascolto")
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -127,7 +127,7 @@ struct PrivacyView: View {
             VStack(alignment: .leading, spacing: 20) {
                 if let statement { SummaryText(markdown: statement) }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("The same statement on the web:").font(.footnote).foregroundStyle(Theme.dim)
+                    Text("La stessa informativa sul web:").font(.footnote).foregroundStyle(Theme.dim)
                     Text(verbatim: Self.address).font(.footnote).textSelection(.enabled)
                 }
             }

@@ -55,7 +55,7 @@ final class MeetingRecorder {
     private var paused = false
     private static let pausedNotice = "lens.paused"
     /// What is said when there are no glasses to record through.
-    private static let noGlasses = "Connect the glasses to record a meeting. Lens records only through the glasses' microphone."
+    private static let noGlasses = "Collega gli occhiali per registrare una riunione. Si registra solo dal microfono degli occhiali."
 
     private var folder: URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("pieces", isDirectory: true)
@@ -182,7 +182,7 @@ final class MeetingRecorder {
             if let words = RelayCall.problem(error) { problem = words }
         }
         if waitingUploads > 0 {
-            problem = "\(waitingUploads) piece(s) of audio could not be sent and are missing from the transcript."
+            problem = "\(waitingUploads) \(waitingUploads == 1 ? "pezzo di audio non è stato mandato e manca" : "pezzi di audio non sono stati mandati e mancano") nella trascrizione."
             discardQueue()
         }
         meetingID = nil
@@ -209,10 +209,10 @@ final class MeetingRecorder {
     private func pause() {
         guard !paused else { return }
         paused = true
-        problem = "Paused: the glasses are not connected. The meeting carries on when they are back."
+        problem = "In pausa: gli occhiali non sono collegati. La riunione riprende quando tornano."
         // If they are still away in a minute, say so; iOS delivers this even while Lens is frozen.
         let content = UNMutableNotificationContent()
-        content.body = "The meeting is not being recorded: the glasses are not connected."
+        content.body = "La riunione non viene registrata: gli occhiali non sono collegati."
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.pausedNotice, content: content, trigger: trigger))
     }

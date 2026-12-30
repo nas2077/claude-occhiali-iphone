@@ -135,14 +135,14 @@ struct HostedHome: Sendable, Hashable {
         func bad(_ words: String) -> HostedPackage.Problem { .init(words: words) }
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard typed.utf8.count <= 300, typed.utf8.allSatisfy({ (33...126).contains($0) }),
-              let parts = URLComponents(string: typed.contains("://") ? typed : "http://" + typed) else { throw bad("That is not an address. Type one like http://192.168.1.20:8123.") }
-        guard ["", "/"].contains(parts.percentEncodedPath), parts.query == nil, parts.fragment == nil else { throw bad("Only the address, with nothing after it. Type one like http://192.168.1.20:8123.") }
+              let parts = URLComponents(string: typed.contains("://") ? typed : "http://" + typed) else { throw bad("Non è un indirizzo. Scrivine uno come http://192.168.1.20:8123.") }
+        guard ["", "/"].contains(parts.percentEncodedPath), parts.query == nil, parts.fragment == nil else { throw bad("Solo l'indirizzo, senza niente dopo. Scrivine uno come http://192.168.1.20:8123.") }
         switch door(parts) {
         case .success(let home): return home
-        case .failure(.never(let host)): throw bad("Lens always refuses \(host).")
+        case .failure(.never(let host)): throw bad("\(host) è sempre rifiutato.")
         case .failure:
-            if let host = parts.host, let ip = HostedIP(host.trimmingCharacters(in: ["[", "]"])), !ip.isPrivate { throw bad("\(ip.text) is not an address on a home network.") }
-            throw bad("That is not an address. Type one like http://192.168.1.20:8123.")
+            if let host = parts.host, let ip = HostedIP(host.trimmingCharacters(in: ["[", "]"])), !ip.isPrivate { throw bad("\(ip.text) non è un indirizzo di una rete di casa.") }
+            throw bad("Non è un indirizzo. Scrivine uno come http://192.168.1.20:8123.")
         }
     }
 }
@@ -164,12 +164,12 @@ enum HostedHomeTrouble: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .away(let place): "\(place) does not answer"
-        case .iOSRefuses: "iOS does not let Lens onto your home network. Allow it in Settings, Privacy & Security, Local Network"
-        case .late: "the device took too long"
-        case .unreadable: "the device's answer cannot be read"
-        case .tooLarge: "the answer is over 1 MB"
-        case .untrusted: "this phone does not know the device's certificate. Switch the address off and on in Lens to look at it"
+        case .away(let place): "\(place) non risponde"
+        case .iOSRefuses: "iOS non lascia entrare l'app nella rete di casa. Consentilo in Impostazioni, Privacy e sicurezza, Rete locale"
+        case .late: "il dispositivo ci ha messo troppo"
+        case .unreadable: "la risposta del dispositivo non si legge"
+        case .tooLarge: "la risposta supera 1 MB"
+        case .untrusted: "questo telefono non conosce il certificato del dispositivo. Spegni e riaccendi l'indirizzo nell'app per vederlo"
         }
     }
 }

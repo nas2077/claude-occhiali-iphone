@@ -403,7 +403,7 @@ final class GlassesLink {
         }
         let hash = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
         guard payload.count == offer.size, hash == offer.sha256 else {
-            throw RNLink.Failure("The update changed on your relay while it was being fetched. Check again.")
+            throw RNLink.Failure("L'aggiornamento è cambiato sul tuo computer mentre lo scaricavo. Controlla di nuovo.")
         }
         LinkJournal.note("sending \(offer.version) to the glasses")
         try await session.install(payload, crc32: offer.crc32, sha256: offer.sha256, progress: progress)
@@ -411,7 +411,7 @@ final class GlassesLink {
     }
 
     private func live() throws -> GlassesSession {
-        guard let session else { throw RNLink.Failure("The glasses are not connected.") }
+        guard let session else { throw RNLink.Failure("Gli occhiali non sono collegati.") }
         return session
     }
 

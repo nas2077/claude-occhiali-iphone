@@ -91,20 +91,20 @@ final class WakePhrase {
                     }
                 }
                 phrase = Self.kept
-                status = "Saved. Say \u{201C}\(phrase)\u{201D}."
+                status = "Salvato. Di' \u{201C}\(phrase)\u{201D}."
                 return
             }
             guard let relay = Relay.current else { throw RelayError.badURL }
             keep(try await relay.saveWakePhrase(wanted.isEmpty ? usual : wanted), typed: !wanted.isEmpty)
-            status = "Saved. Say \u{201C}\(phrase)\u{201D}."
+            status = "Salvato. Di' \u{201C}\(phrase)\u{201D}."
         } catch where RelayCall.calledOff(error) {
         } catch {
             let why = if case RelayError.server(404, _) = error {
-                "Your relay is too old for this. Restart it and try again."
+                "Il programma sul tuo computer è troppo vecchio per questo. Riavvialo e riprova."
             } else {
                 error.localizedDescription
             }
-            status = "\(why) It is still \u{201C}\(phrase)\u{201D}."
+            status = "\(why) Resta \u{201C}\(phrase)\u{201D}."
         }
     }
 

@@ -35,6 +35,6 @@ enum WakeWords {
     static func check(_ given: String) -> Checked {
         let made = BrainRules.shared("checkPhrase", .string(given))
         if let phrase = made["phrase"]?.string { return .phrase(phrase) }
-        return .refused(made["reason"]?.string ?? "That phrase cannot be used.")
+        return .refused(made["reason"]?.string ?? "Questa frase non si può usare.")
     }
 }

@@ -37,8 +37,8 @@ actor PhoneMind {
         case ferma
     }
 
-    static let noPast = "Looking back needs your own relay."
-    static let pickLanguage = "Pick the language they speak in Lens first."
+    static let noPast = "Per rivedere il passato serve il tuo computer."
+    static let pickLanguage = "Prima scegli nell'app la lingua che parlano."
 
     private let parts: Parts
     private let rules: BrainRules
@@ -277,11 +277,11 @@ actor PhoneMind {
 
     /// Something said to be kept, unless it is on the list already. The app puts it into Reminders.
     private func kept(_ item: JSONValue, _ now: Date, _ open: [JSONValue], alarm: Bool = true) -> JSONValue {
-        guard let title = item["title"]?.string, !title.isEmpty else { return ["answer": "Nothing to add.", "from": "capture"] }
+        guard let title = item["title"]?.string, !title.isEmpty else { return ["answer": "Niente da aggiungere.", "from": "capture"] }
         if let same = open.compactMap({ $0["title"]?.string }).first(where: { $0.lowercased() == title.lowercased() }) {
-            return ["answer": .string(fit("Already on your list: \(same)")), "from": "capture"]
+            return ["answer": .string(fit("È già nella tua lista: \(same)")), "from": "capture"]
         }
-        let said = alarm ? rules.text("todoSaid", item, .time(now)) : fit("Added, with no alarm: \(title)")
+        let said = alarm ? rules.text("todoSaid", item, .time(now)) : fit("Aggiunto, senza sveglia: \(title)")
         return ["answer": .string(said), "from": "capture", "captured": item]
     }
 
@@ -426,7 +426,7 @@ actor PhoneMind {
                 made["english"] = .string(own)
                 return .object(made)
             }
-            let text = try await ask(both ? code : "", heard, needs: "Translating \(Self.name(code))")
+            let text = try await ask(both ? code : "", heard, needs: "La traduzione in \(Self.name(code))")
             made["english"] = .string(text)
             return .object(made)
         }
@@ -434,7 +434,7 @@ actor PhoneMind {
         let plain: JSONValue? = if say || !drawn { nil } else { (try? await onPhone(heard, "en", code)).map { ["heard": .string(heard), "english": .string($0)] } }
         if let plain { return plain }
         do {
-            guard say || !drawn else { return ["heard": .string(heard), "english": .string(try await ask(code, heard, needs: "Translating into \(Self.name(code))"))] }
+            guard say || !drawn else { return ["heard": .string(heard), "english": .string(try await ask(code, heard, needs: "La traduzione verso \(Self.name(code))"))] }
             return try await said(heard, code)
         } catch let error as AIError {
             // Without the account there is no telling how to say it, but the phone may still know what it is.
@@ -451,7 +451,7 @@ actor PhoneMind {
 
     private func put(_ system: String, _ heard: String, needs: String) async throws -> String {
         let ai = parts.ai()
-        guard ai.account != nil else { throw AIError(kind: .noKey, message: "\(needs) needs an AI key, or Apple's translation of it: see Settings, This phone.") }
+        guard ai.account != nil else { throw AIError(kind: .noKey, message: "\(needs) richiede una chiave IA, o la traduzione di Apple: vedi Impostazioni, Questo telefono.") }
         return try await ai.ask(AIRequest(purpose: .translate, tier: .smart, system: system, user: prompts.translate(line: heard, after: spoken.lines), maxTokens: 1500, timeout: .seconds(25), retries: 1)).words()
     }
 
@@ -465,7 +465,7 @@ actor PhoneMind {
         var reply = ""
         var made = JSONValue.null
         for turn in 0..<2 {
-            reply = try await put(prompts.say(code, parts.settings().terms, again: turn > 0), heard, needs: "How to say it in \(Self.name(code))")
+            reply = try await put(prompts.say(code, parts.settings().terms, again: turn > 0), heard, needs: "Sapere come si dice in \(Self.name(code))")
             made = rules("sayParsed", .string(reply), .string(code))
             // Asked once more, plainly, when Marathi came back as Hindi or Hindi as Marathi.
             guard made["spoken"]?.string == "en", rules("wrongTongue", made["translation"] ?? "", .string(code)).bool else { break }

@@ -22,7 +22,7 @@ struct RecordView: View {
                     cardsPanel
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !alone { RecordControl() } }
-                .navigationTitle("Record")
+                .navigationTitle("Registra")
             }
         } main: { open in
             NavigationStack {
@@ -37,10 +37,10 @@ struct RecordView: View {
                 }
                 .task { await VoiceBook.shared.load() }
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !open, !alone { RecordControl() } }
-                .navigationTitle(open ? "Heard" : "Record")
+                .navigationTitle(open ? "Sentito" : "Registra")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink { AskView() } label: { Label("Ask", systemImage: "sparkles") }
+                        NavigationLink { AskView() } label: { Label("Chiedi", systemImage: "sparkles") }
                     }
                 }
             }
@@ -58,21 +58,21 @@ struct RecordView: View {
         switch recorder.phase {
         case _ where alone:
             Panel {
-                way("iphone", "On this phone",
-                    "Say \u{201C}\(WakePhrase.shared.phrase)\u{201D} to ask something, set a timer or be reminded. The answer comes up on your glasses.")
+                way("iphone", "Su questo telefono",
+                    "Di\u{2019} \u{201C}\(WakePhrase.shared.phrase)\u{201D} per chiedere qualcosa, mettere un timer o farti ricordare una cosa. La risposta compare sugli occhiali.")
             }
-            Text("Sound is turned into text on this iPhone. Neither is kept. Where text goes: \(PhoneBrain.shared.setup.goes)")
+            Text("L’audio diventa testo su questo iPhone. Nessuno dei due viene conservato. Dove va il testo: \(PhoneBrain.shared.setup.goes)")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
         case .idle, .starting:
             if !open { finishedLink }
             Panel {
-                way("record.circle", "Meeting",
-                    "Recorded, transcribed on your own computer and written up with its decisions and action items.")
+                way("record.circle", "Riunione",
+                    "Registrata, trascritta sul tuo computer e riassunta con decisioni e cose da fare.")
                 Rule()
-                way("ear", "All day",
-                    "A useful line on your glasses now and then, and what you promise to do goes to Reminders. Say \u{201C}\(WakePhrase.shared.phrase)\u{201D} to ask something.")
+                way("ear", "Tutto il giorno",
+                    "Ogni tanto una riga utile sugli occhiali, e quello che prometti di fare finisce in Promemoria. Di’ \u{201C}\(WakePhrase.shared.phrase)\u{201D} per chiedere qualcosa.")
             }
-            Text("Audio is not kept. The text is kept on your own computer, which sends it to your AI provider.")
+            Text("L’audio non viene conservato. Il testo resta sul tuo computer, che lo manda al tuo fornitore di IA.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
         case .recording, .finishing:
             running(heardToo: !open)
@@ -86,7 +86,7 @@ struct RecordView: View {
             NavigationLink {
                 MeetingView(id: meeting.id, loaded: meeting)
             } label: {
-                Panel { RowLabel(symbol: "doc.text", title: meeting.title, detail: "The write-up is ready") }
+                Panel { RowLabel(symbol: "doc.text", title: meeting.title, detail: "Il riassunto è pronto") }
             }
             .buttonStyle(.plain)
         }
@@ -100,7 +100,7 @@ struct RecordView: View {
         if !live { finishedLink }
         if live, !recorder.heard.isEmpty {
             Panel {
-                Text("Heard so far").font(Theme.label).foregroundStyle(Theme.dim)
+                Text("Sentito finora").font(Theme.label).foregroundStyle(Theme.dim)
                 ForEach(Array(recorder.heard.enumerated().reversed()), id: \.offset) { index, line in
                     Text(line)
                         .font(.callout)
@@ -110,7 +110,7 @@ struct RecordView: View {
                 }
             }
             if !recorder.ambient, recorder.notes.count > 1 {
-                GroupName("Notes so far")
+                GroupName("Appunti finora")
                 Panel {
                     // The latest is beside the clock; these are the ones before it.
                     ForEach(Array(recorder.notes.dropLast().reversed().enumerated()), id: \.offset) { index, note in
@@ -121,9 +121,9 @@ struct RecordView: View {
             }
         } else {
             Panel {
-                Text("Heard so far").font(Theme.label).foregroundStyle(Theme.dim)
-                Text(live ? "Nothing yet. Words appear here as they are made out."
-                          : "What is said appears here while a meeting records or Lens listens.")
+                Text("Sentito finora").font(Theme.label).foregroundStyle(Theme.dim)
+                Text(live ? "Ancora niente. Le parole compaiono qui man mano che vengono riconosciute."
+                          : "Quello che viene detto compare qui mentre registri una riunione o l’app ascolta.")
                     .font(.callout).foregroundStyle(Theme.dim).padding(.top, 6)
             }
         }
@@ -145,7 +145,7 @@ struct RecordView: View {
     @ViewBuilder
     private var timersPanel: some View {
         if !timers.items.isEmpty {
-            GroupName("Timers")
+            GroupName("Timer")
             Panel {
                 ForEach(timers.items) { timer in
                     if timer.id != timers.items.first?.id { Rule() }
@@ -158,9 +158,9 @@ struct RecordView: View {
                             Text(timer.name).font(.footnote).foregroundStyle(Theme.dim)
                         }
                         Spacer()
-                        Button("Cancel") { timers.cancel(timer.id) }
+                        Button("Annulla") { timers.cancel(timer.id) }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Cancel the \(timer.name) timer")
+                            .accessibilityLabel("Annulla il timer \(timer.name)")
                     }
                 }
             }
@@ -171,11 +171,11 @@ struct RecordView: View {
     /// without the glasses on.
     @ViewBuilder
     private var cardsPanel: some View {
-        GroupName("Cards")
+        GroupName("Schede")
         Panel {
             Toggle(isOn: Binding(get: { cards.on }, set: { on in if on { cards.switchOn() } else { cards.on = false } })) {
-                RowLabel(symbol: "ear", title: "Listen all day",
-                         detail: alone ? "Your wake phrase is listened for, and what else is said is let go. On until you switch it off; Pause stops it for a while." : "What is said is kept for your memory, and an answer, a correction or something to do comes up on your glasses. On until you switch it off; Pause stops it for a while.", leads: false)
+                RowLabel(symbol: "ear", title: "Ascolta tutto il giorno",
+                         detail: alone ? "Ascolta solo la tua frase per chiamare e lascia andare tutto il resto. Resta acceso finché non lo spegni; la pausa lo ferma per un po’." : "Quello che viene detto resta nella tua memoria, e sugli occhiali compare una risposta, una correzione o una cosa da fare. Resta acceso finché non lo spegni; la pausa lo ferma per un po’.", leads: false)
             }
             Rule()
             if !alone {
@@ -194,27 +194,27 @@ struct RecordView: View {
                 if let card = cards.latest {
                     HStack(spacing: 6) {
                         Text(Self.name(card.kind))
-                        Text(card.at, format: .dateTime.hour().minute())
+                        Text(card.at, format: .dateTime.hour().minute().locale(Locale(identifier: "it_IT")))
                     }
                     .font(Theme.readout(.footnote))
                     .foregroundStyle(Theme.signal)
                     Text(card.text).padding(.top, 4)
                 } else {
-                    Text(alone && !PhoneBrain.shared.setup.kept.cards ? "Cards that come up by themselves are off. They are in Settings, This phone." : "No card yet. Most of what is said needs none.").font(.callout).foregroundStyle(Theme.dim)
+                    Text(alone && !PhoneBrain.shared.setup.kept.cards ? "Le schede che compaiono da sole sono spente. Le trovi in Impostazioni, Questo telefono." : "Ancora nessuna scheda. La maggior parte di quello che si dice non ne ha bisogno.").font(.callout).foregroundStyle(Theme.dim)
                 }
                 Group {
                     if pause.until != nil {
-                        Text("Paused. Nothing heard is kept.")
+                        Text("In pausa. Di quello che si sente non resta niente.")
                     } else if relayAddress.isEmpty, !alone {
-                        Text("Not listening. It needs the relay.")
+                        Text("Non ascolta. Serve il tuo computer.")
                     } else if !cards.listening {
                         Text(cards.problem != nil
-                             ? "Not listening."
-                             : "Waiting for the microphone. A question or translation on the glasses has it.")
+                             ? "Non ascolta."
+                             : "In attesa del microfono. Lo sta usando una domanda o una traduzione sugli occhiali.")
                     } else if let heard = cards.lastHeard {
-                        Text("Listening. Last heard something at \(heard, format: .dateTime.hour().minute().second()).")
+                        Text("In ascolto. Ultima cosa sentita alle \(heard, format: .dateTime.hour().minute().second().locale(Locale(identifier: "it_IT"))).")
                     } else {
-                        Text("Listening. Carries on with the phone locked.")
+                        Text("In ascolto. Continua anche col telefono bloccato.")
                     }
                 }
                 .font(.footnote)
@@ -229,15 +229,15 @@ struct RecordView: View {
     @ViewBuilder
     private var pauseRow: some View {
         if let until = pause.until {
-            RowLabel(symbol: "pause.circle", title: "Paused until \(until.formatted(date: .omitted, time: .shortened))",
-                     detail: "Nothing heard is kept or sent. A meeting you record yourself carries on.", leads: false)
-            Button("Resume now") { pause.resume() }
+            RowLabel(symbol: "pause.circle", title: "In pausa fino alle \(until.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT"))))",
+                     detail: "Niente di quello che si sente viene conservato o mandato. Una riunione che registri tu continua.", leads: false)
+            Button("Riprendi ora") { pause.resume() }
                 .buttonStyle(QuietButton())
                 .padding(.top, 12)
         } else {
-            RowLabel(symbol: "pause.circle", title: "A private moment",
-                     detail: "Nothing heard is kept or sent until the pause ends. A meeting you record yourself carries on.", leads: false)
-            Button("Pause for 30 minutes") { pause.pause(minutes: 30) }
+            RowLabel(symbol: "pause.circle", title: "Un momento privato",
+                     detail: "Niente di quello che si sente viene conservato o mandato fino alla fine della pausa. Una riunione che registri tu continua.", leads: false)
+            Button("Pausa di 30 minuti") { pause.pause(minutes: 30) }
                 .buttonStyle(QuietButton())
                 .padding(.top, 12)
         }
@@ -245,9 +245,9 @@ struct RecordView: View {
 
     private static func name(_ kind: GlassesWire.LiveKind) -> String {
         switch kind {
-        case .task: "To do"
-        case .reminder: "Remember"
-        case .card, .heard, .more: "Card"
+        case .task: "Da fare"
+        case .reminder: "Ricorda"
+        case .card, .heard, .more: "Scheda"
         }
     }
 
@@ -255,7 +255,7 @@ struct RecordView: View {
     @ViewBuilder
     private func running(heardToo: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(recorder.ambient ? "Listening" : "Recording", systemImage: "waveform")
+            Label(recorder.ambient ? "In ascolto" : "Registrazione", systemImage: "waveform")
                 .font(Theme.label)
                 .foregroundStyle(Theme.alarm)
             if let started = recorder.startedAt {
@@ -265,25 +265,25 @@ struct RecordView: View {
                     .lineLimit(1)
             }
             Text(recorder.ambient
-                 ? "Carries on with the phone locked. Quiet stretches are not sent."
-                 : "Recorded through the glasses' microphone. Carries on with the phone locked. Words appear about every 15 seconds.")
+                 ? "Continua anche col telefono bloccato. I silenzi non vengono mandati."
+                 : "Registra dal microfono degli occhiali. Continua anche col telefono bloccato. Le parole compaiono circa ogni 15 secondi.")
                 .font(.footnote)
                 .foregroundStyle(Theme.dim)
             if recorder.waitingUploads > 0 {
-                Text("\(recorder.waitingUploads) waiting to send").font(Theme.readout(.footnote)).foregroundStyle(Theme.dim)
+                Text("Da mandare: \(recorder.waitingUploads)").font(Theme.readout(.footnote)).foregroundStyle(Theme.dim)
             }
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
         if let note = recorder.notes.last {
             Panel {
-                Text(recorder.ambient ? "Latest line" : "Latest note").font(Theme.label).foregroundStyle(Theme.signal)
+                Text(recorder.ambient ? "Ultima riga" : "Ultimo appunto").font(Theme.label).foregroundStyle(Theme.signal)
                 Text(note.text).padding(.top, 6)
             }
         }
         if heardToo, !recorder.heard.isEmpty {
             Panel {
-                Text("Heard so far").font(Theme.label).foregroundStyle(Theme.dim)
+                Text("Sentito finora").font(Theme.label).foregroundStyle(Theme.dim)
                 Text(recorder.heard.suffix(6).joined(separator: "\n"))
                     .font(.callout)
                     .foregroundStyle(Theme.dim)
@@ -326,13 +326,13 @@ private struct RecordControl: View {
             }
             .buttonStyle(.plain)
             .disabled(busy)
-            .accessibilityLabel(on ? "Stop and write up" : "Start meeting")
-            Text(busy ? (recorder.phase == .starting ? "Starting" : (recorder.ambient ? "One moment" : "Writing up the meeting"))
-                      : (on ? "Stop and write up" : "Start meeting"))
+            .accessibilityLabel(on ? "Ferma e riassumi" : "Avvia riunione")
+            Text(busy ? (recorder.phase == .starting ? "Avvio" : (recorder.ambient ? "Un attimo" : "Riassumo la riunione"))
+                      : (on ? "Ferma e riassumi" : "Avvia riunione"))
                 .font(Theme.heading)
                 .accessibilityHidden(true)
-            Text(recorder.listeningID != nil ? "Listening all day"
-                 : (cards.on ? (on ? "Listening comes back after the meeting" : (relayAddress.isEmpty ? "Listening needs the relay" : "Listening is starting")) : "Listening is off"))
+            Text(recorder.listeningID != nil ? "In ascolto tutto il giorno"
+                 : (cards.on ? (on ? "L’ascolto riparte dopo la riunione" : (relayAddress.isEmpty ? "Per ascoltare serve il tuo computer" : "L’ascolto sta partendo")) : "Ascolto spento"))
                 .font(Theme.readout(.footnote))
                 .foregroundStyle(recorder.listeningID != nil ? Theme.signal : Theme.dim)
         }
@@ -372,25 +372,25 @@ struct AskView: View {
         Group {
             Form {
                 Section {
-                    TextField("Ask anything", text: $question, axis: .vertical)
+                    TextField("Chiedi quello che vuoi", text: $question, axis: .vertical)
                         .lineLimit(1...5)
                         .focused($focused)
                         .submitLabel(.send)
                         .onSubmit(send)
                     Button(action: send) {
-                        if busy { ProgressView().accessibilityLabel("Asking") } else { Text("Ask") }
+                        if busy { ProgressView().accessibilityLabel("Chiedo") } else { Text("Chiedi") }
                     }
                     .disabled(busy || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if !answer.isEmpty {
-                    Section("Answer") { Text(answer).textSelection(.enabled) }
+                    Section("Risposta") { Text(answer).textSelection(.enabled) }
                 }
                 if let problem {
                     Section { ProblemBanner(text: problem) }
                 }
             }
             .onBackdrop()
-            .navigationTitle("Ask")
+            .navigationTitle("Chiedi")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -433,17 +433,17 @@ struct MeetingsView: View {
                 }
                 if !listening.isEmpty {
                     // What all-day listening heard is kept apart, so the meetings are not lost among it.
-                    Section("All-day listening") { list(listening) }
+                    Section("Ascolto di tutto il giorno") { list(listening) }
                 }
             }
             .overlay {
                 if loaded, rows.isEmpty, problem == nil || problem == RelayAddress.missing {
-                    ContentUnavailableView("No meetings yet", systemImage: "list.bullet.rectangle",
-                                           description: Text("Meetings you record appear here, each with its write-up and what was said."))
+                    ContentUnavailableView("Ancora nessuna riunione", systemImage: "list.bullet.rectangle",
+                                           description: Text("Qui compaiono le riunioni che registri, ognuna col riassunto e quello che è stato detto."))
                 }
             }
             .onBackdrop()
-            .navigationTitle("Meetings")
+            .navigationTitle("Riunioni")
             .refreshable { await Task { await load() }.value }
             .task { await load() }
         }
@@ -455,7 +455,7 @@ struct MeetingsView: View {
                 MeetingView(id: row.id, loaded: nil)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.isListening ? (row.startedDate?.formatted(date: .complete, time: .omitted) ?? row.title) : row.title)
+                    Text(row.isListening ? (row.startedDate?.formatted(Date.FormatStyle(date: .complete, time: .omitted, locale: Locale(identifier: "it_IT"))) ?? row.title) : row.title)
                         .font(row.isListening ? .body : .body.weight(.semibold))
                     Text(subtitle(row)).font(Theme.readout(.caption)).foregroundStyle(Theme.dim)
                 }
@@ -468,11 +468,11 @@ struct MeetingsView: View {
 
     private func subtitle(_ row: MeetingRow) -> String {
         if row.isListening {
-            let time = row.startedDate?.formatted(date: .omitted, time: .shortened) ?? row.started
-            return row.ended == nil ? "From \(time), still listening" : "From \(time)"
+            let time = row.startedDate?.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT"))) ?? row.started
+            return row.ended == nil ? "Dalle \(time), ancora in ascolto" : "Dalle \(time)"
         }
-        let when = row.startedDate?.formatted(date: .abbreviated, time: .shortened) ?? row.started
-        return row.ended == nil ? "\(when), recording" : when
+        let when = row.startedDate?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: "it_IT"))) ?? row.started
+        return row.ended == nil ? "\(when), in registrazione" : when
     }
 
     private func load() async {
@@ -481,7 +481,7 @@ struct MeetingsView: View {
             guard let relay = Relay.current else { throw RelayError.badURL }
             rows = try await relay.meetings()
         } catch {
-            // Called off: nothing is known, so nothing is said, "No meetings yet" neither.
+            // Called off: nothing is known, so nothing is said, "Ancora nessuna riunione" neither.
             guard let words = RelayCall.problem(error) else { return }
             problem = words
         }
@@ -511,13 +511,13 @@ struct MeetingView: View {
                 }
                 if let meeting = loaded {
                     if meeting.summary.isEmpty {
-                        Text(meeting.segments.isEmpty ? "Nothing was heard in this meeting." : "No write-up yet.")
+                        Text(meeting.segments.isEmpty ? "In questa riunione non si è sentito niente." : "Ancora nessun riassunto.")
                             .foregroundStyle(.secondary)
                     } else {
                         SummaryText(markdown: meeting.summary)
                     }
                     if !meeting.segments.isEmpty {
-                        DisclosureGroup("Transcript", isExpanded: $showTranscript) {
+                        DisclosureGroup("Trascrizione", isExpanded: $showTranscript) {
                             TranscriptText(segments: meeting.segments)
                                 .padding(.top, 8)
                         }
@@ -529,7 +529,7 @@ struct MeetingView: View {
             .padding()
         }
         .background(Backdrop())
-        .navigationTitle(loaded?.title ?? "Meeting")
+        .navigationTitle(loaded?.title ?? "Riunione")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let meeting = loaded, !meeting.summary.isEmpty {
@@ -646,7 +646,7 @@ struct SettingsView: View {
                     dashboardSection
                 }
                 .onBackdrop()
-                .navigationTitle("Settings")
+                .navigationTitle("Impostazioni")
             }
         } main: { open in
             NavigationStack {
@@ -664,7 +664,7 @@ struct SettingsView: View {
                     privacySection
                 }
                 .onBackdrop()
-                .navigationTitle(open ? "Choices" : "Settings")
+                .navigationTitle(open ? "Scelte" : "Impostazioni")
                 .navigationDestination(isPresented: $showVoices) { VoicesView() }
                 // Again when Lens is set to work with the other: each has its own list.
                 .task(id: alone) {
@@ -677,10 +677,10 @@ struct SettingsView: View {
     @ViewBuilder
     private var desktopSection: some View {
         Section {
-            NavigationLink { BrainModeView() } label: { LabeledContent("What thinks for Lens", value: alone ? "This phone" : "My own relay") }
-            if alone { NavigationLink("This phone") { PhoneSetupView() } }
+            NavigationLink { BrainModeView() } label: { LabeledContent("Chi pensa per Occhiali", value: alone ? "Questo telefono" : "Il mio computer") }
+            if alone { NavigationLink("Questo telefono") { PhoneSetupView() } }
         } footer: {
-            if alone { Text("Your AI key, languages, cards and what it costs are under This phone.") }
+            if alone { Text("La tua chiave IA, le lingue, le schede e i costi sono in Questo telefono.") }
         }
         if !alone { relaySection }
     }
@@ -690,9 +690,9 @@ struct SettingsView: View {
         Section {
             RelayAddressFields()
         } header: {
-            Text("Relay")
+            Text("Il tuo computer")
         } footer: {
-            Text("The relay is the program on your own computer that Lens talks to. If you reach it over Tailscale, keep Tailscale on.")
+            Text("È il programma sul tuo computer con cui parla l’app. Se lo raggiungi con Tailscale, tieni Tailscale acceso.")
         }
     }
 
@@ -700,51 +700,51 @@ struct SettingsView: View {
     private var meetingsSection: some View {
         @Bindable var recorder = recorder
         Section {
-            Toggle("Live notes during meetings", isOn: $recorder.liveNotes)
-            Toggle("Send notes as notifications", isOn: $recorder.notifyNotes)
+            Toggle("Appunti in diretta durante le riunioni", isOn: $recorder.liveNotes)
+            Toggle("Manda gli appunti come notifiche", isOn: $recorder.notifyNotes)
         } header: {
-            Text("Meetings")
+            Text("Riunioni")
         } footer: {
-            Text("The glasses show phone notifications, so notes sent as notifications appear on them too if All other apps is on under Glasses > Phone notifications.")
+            Text("Gli occhiali mostrano le notifiche del telefono: gli appunti mandati come notifiche compaiono anche lì se Tutte le altre app è acceso in Occhiali > Notifiche del telefono.")
         }
     }
 
     @ViewBuilder
     private var dashboardSection: some View {
         Section {
-            Toggle("Show my calendar on the glasses", isOn: Binding(
+            Toggle("Mostra il calendario sugli occhiali", isOn: Binding(
                 get: { feed.calendarEnabled },
                 set: { on in Task { await feed.setCalendar(on) } }
             ))
-            Toggle("Show the weather on the glasses", isOn: Binding(
+            Toggle("Mostra il meteo sugli occhiali", isOn: Binding(
                 get: { feed.weatherEnabled },
                 set: { on in Task { await feed.setWeather(on) } }
             ))
-            Toggle("Show when to leave for the next event", isOn: Binding(
+            Toggle("Mostra quando partire per il prossimo impegno", isOn: Binding(
                 get: { feed.travelEnabled },
                 set: { on in Task { await feed.setTravel(on) } }
             ))
-            Button(alone ? "Bring up to date" : "Send now") { Task { await feed.send(force: true) } }
+            Button(alone ? "Aggiorna" : "Manda ora") { Task { await feed.send(force: true) } }
             Text(feed.status).font(.callout)
             Link("Meteo: Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
                 .font(.footnote)
         } header: {
-            Text("Dashboard")
+            Text("Schermata")
         } footer: {
-            Text(alone ? "Your calendar, your reminders and the weather go from this phone to the glasses. The name of your town and the weather go along with a question to your AI provider, if you set one. Your calendar and your reminders do not. Your location goes to Open-Meteo, rounded to a kilometre, and to Apple Maps. It updates while Lens is open or connected to the glasses." : "Lens sends your next calendar entries, reminders, the weather with the name of your town, and this phone's battery level to your relay, so the glasses can show them. Your relay can use them when it asks your AI provider something for you. Your location goes to Open-Meteo, rounded to a kilometre, and to Apple Maps, and during a route to your relay for the streets around you. It updates while Lens is open or recording.")
+            Text(alone ? "Calendario, promemoria e meteo vanno da questo telefono agli occhiali. Il nome della tua città e il meteo accompagnano le domande al tuo fornitore di IA, se ne hai impostato uno. Calendario e promemoria no. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe. Si aggiorna mentre l’app è aperta o collegata agli occhiali." : "L’app manda al tuo computer i prossimi impegni, i promemoria, il meteo col nome della tua città e la batteria di questo telefono, così gli occhiali possono mostrarli. Il tuo computer può usarli quando chiede qualcosa per te al tuo fornitore di IA. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe, e durante un percorso anche al tuo computer per le strade intorno a te. Si aggiorna mentre l’app è aperta o sta registrando.")
         }
     }
 
     @ViewBuilder
     private var broughtSection: some View {
         Section {
-            Toggle("Morning briefing", isOn: $ahead.briefingOn)
-            Toggle("A nudge about what is still open", isOn: $ahead.nudgesOn)
-            Toggle("A card before a meeting", isOn: $ahead.prepOn)
+            Toggle("Riepilogo del mattino", isOn: $ahead.briefingOn)
+            Toggle("Un promemoria su quello che è ancora aperto", isOn: $ahead.nudgesOn)
+            Toggle("Una scheda prima di una riunione", isOn: $ahead.prepOn)
         } header: {
-            Text("Brought up for you")
+            Text("Proposto per te")
         } footer: {
-            Text("The briefing is what is necessary today, shown once when the glasses first connect after 5 in the morning. The nudge is one thing a day you said you would do and have not ticked off. The card comes ten minutes before a calendar entry your relay has something kept about, and needs the calendar switched on above.")
+            Text("Il riepilogo è quello che serve oggi, mostrato una volta al primo collegamento degli occhiali dopo le 5 di mattina. Il promemoria è una cosa al giorno che hai detto di fare e non hai spuntato. La scheda arriva dieci minuti prima di un impegno di cui il tuo computer ha conservato qualcosa, e richiede il calendario acceso qui sopra.")
         }
     }
 
@@ -755,7 +755,7 @@ struct SettingsView: View {
                 showVoices = true
             } label: {
                 HStack {
-                    Text("Voices").foregroundStyle(.white)
+                    Text("Voci").foregroundStyle(.white)
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
                         .accessibilityHidden(true)
@@ -765,9 +765,9 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isLink)
         } header: {
-            Text("People")
+            Text("Persone")
         } footer: {
-            Text("Teach Lens your voice and name the people it hears, so transcripts say who spoke. Voiceprints stay on your own computer.")
+            Text("Insegna all’app la tua voce e dai un nome alle persone che sente, così le trascrizioni dicono chi ha parlato. Le impronte vocali restano sul tuo computer.")
         }
     }
 
@@ -777,19 +777,19 @@ struct SettingsView: View {
             TextEditor(text: $terms)
                 .frame(minHeight: 110)
                 .autocorrectionDisabled()
-            Button("Save names and terms") { Task { await saveTerms() } }
+            Button("Salva nomi e termini") { Task { await saveTerms() } }
             if !termsStatus.isEmpty { Text(termsStatus).font(.callout) }
         } header: {
-            Text("Names and terms")
+            Text("Nomi e termini")
         } footer: {
-            Text(alone ? "One per line: people, products, project names. Speech-to-text listens for them. They go along when something is translated by your AI provider, or a card is made." : "One per line: people, products, project names. Speech-to-text and the write-up use this list to spell them correctly.")
+            Text(alone ? "Uno per riga: persone, prodotti, nomi di progetti. La trascrizione vocale ci fa attenzione. Vengono inviati quando il tuo fornitore di IA traduce qualcosa o prepara una scheda." : "Uno per riga: persone, prodotti, nomi di progetti. La trascrizione e il riassunto usano questa lista per scriverli giusti.")
         }
     }
 
     @ViewBuilder
     private var shortcutsSection: some View {
-        Section("Shortcuts") {
-            Text("“Start Meeting Notes”, “Stop Meeting Notes”, “Drive To” and “Ask Lens” are in the Shortcuts app. Assign one to the Action button in Settings > Action Button > Shortcut.")
+        Section("Comandi rapidi") {
+            Text("“Avvia appunti riunione”, “Ferma appunti riunione”, “Guida verso” e “Chiedi a Occhiali” sono nell’app Comandi. Assegnane uno al tasto Azione in Impostazioni > Tasto Azione > Comando rapido.")
                 .font(.callout)
         }
     }
@@ -797,7 +797,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var privacySection: some View {
         Section("Privacy") {
-            NavigationLink("What listening does") { ListeningReadView() }
+            NavigationLink("Cosa fa l’ascolto") { ListeningReadView() }
             NavigationLink("Privacy") { PrivacyView() }
         }
     }
@@ -808,7 +808,7 @@ struct SettingsView: View {
             guard let brain = Brain.current else { throw RelayError.badURL }
             let saved = try await brain.saveVocabulary(list)
             terms = saved.joined(separator: "\n")
-            termsStatus = "Saved \(saved.count)."
+            termsStatus = "Salvati: \(saved.count)."
         } catch {
             termsStatus = RelayCall.problem(error) ?? ""
         }

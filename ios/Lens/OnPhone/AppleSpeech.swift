@@ -73,7 +73,7 @@ enum OnPhoneSpeech {
             for try await piece in session.results { if case .settled(let more) = piece { words += more } }
         } onCancel: { session.cancel() }
         try Task.checkCancellation()
-        if cutOff.withLock({ $0 }) { throw SpeechFailure.recogniser("no answer") }
+        if cutOff.withLock({ $0 }) { throw SpeechFailure.recogniser("nessuna risposta") }
         return HeardLine(words: words)
     }
 
@@ -194,7 +194,7 @@ struct AppleRecogniser: Recogniser {
         let module = model.module(locale)
         guard let format = await module.module.availableCompatibleAudioFormats.first(where: {
             $0.sampleRate == Double(SilenceGate.rate) && $0.channelCount == 1 && [.pcmFormatInt16, .pcmFormatFloat32].contains($0.commonFormat)
-        }) else { throw SpeechFailure.recogniser("no 16 kHz format") }
+        }) else { throw SpeechFailure.recogniser("manca il formato a 16 kHz") }
         // Kept in memory for a while after a sentence, so that the next one starts at once.
         let analyzer = SpeechAnalyzer(modules: [module.module], options: .init(priority: .userInitiated, modelRetention: .lingering))
         if !vocabulary.isEmpty {

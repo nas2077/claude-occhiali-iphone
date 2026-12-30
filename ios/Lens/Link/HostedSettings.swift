@@ -33,42 +33,42 @@ struct HostedField: Sendable, Equatable, Identifiable {
     /// is put in, and never left out in silence.
     static func list(_ raw: Any?) throws -> [HostedField] {
         guard let raw else { return [] }
-        guard let rows = raw as? [Any] else { throw problem("\"settings\" has to be a list") }
-        guard rows.count <= maxFields else { throw problem("there are \(rows.count) fields, and \(maxFields) is the most") }
+        guard let rows = raw as? [Any] else { throw problem("\"settings\" deve essere una lista") }
+        guard rows.count <= maxFields else { throw problem("i campi sono \(rows.count), e il massimo è \(maxFields)") }
         var fields: [HostedField] = []
         for (at, row) in rows.enumerated() {
-            guard let row = row as? [String: Any] else { throw problem("field \(at + 1) is not an object") }
-            let field = try one(row, "field \(at + 1)")
-            guard !fields.contains(where: { $0.key == field.key }) else { throw problem("two fields have the key \"\(field.key)\"") }
+            guard let row = row as? [String: Any] else { throw problem("il campo \(at + 1) non è un oggetto") }
+            let field = try one(row, "campo \(at + 1)")
+            guard !fields.contains(where: { $0.key == field.key }) else { throw problem("due campi hanno la chiave \"\(field.key)\"") }
             fields.append(field)
         }
         return fields
     }
 
-    private static func problem(_ words: String) -> HostedPackage.Problem { .init(words: "The app's settings cannot be used: \(words).") }
+    private static func problem(_ words: String) -> HostedPackage.Problem { .init(words: "Le impostazioni dell'app non si possono usare: \(words).") }
 
     private static func one(_ row: [String: Any], _ place: String) throws -> HostedField {
         guard let key = row["key"] as? String, isKey(key) else {
-            throw problem("\(place) needs a key: a small letter, then up to 31 letters, digits or _")
+            throw problem("\(place) ha bisogno di una chiave: una lettera minuscola, poi fino a 31 lettere, cifre o _")
         }
         let place = "\"\(key)\""
         func words(_ name: String, _ most: Int, in row: [String: Any], _ place: String) throws -> String {
             guard let value = row[name] else { return "" }
-            guard let text = value as? String, text.count <= most, isPlain(text) else { throw problem("the \(name) of \(place) has to be one line of at most \(most) characters") }
+            guard let text = value as? String, text.count <= most, isPlain(text) else { throw problem("il campo \(name) di \(place) deve stare su una riga di al massimo \(most) caratteri") }
             return text.trimmingCharacters(in: .whitespaces)
         }
         func flag(_ name: String) throws -> Bool {
             guard let value = row[name] else { return false }
-            guard let flag = Self.flag(value) else { throw problem("\(name) of \(place) has to be true or false") }
+            guard let flag = Self.flag(value) else { throw problem("\(name) di \(place) deve essere true o false") }
             return flag
         }
         func number(_ name: String) throws -> Double? {
             guard let value = row[name] else { return nil }
-            guard let number = Self.number(value) else { throw problem("\(name) of \(place) has to be a number") }
+            guard let number = Self.number(value) else { throw problem("\(name) di \(place) deve essere un numero") }
             return number
         }
         let label = try words("label", maxLabel, in: row, place)
-        guard !label.isEmpty else { throw problem("\(place) needs a label") }
+        guard !label.isEmpty else { throw problem("\(place) ha bisogno di un'etichetta") }
 
         var known: Set<String> = ["key", "label", "kind", "help", "required", "default"]
         let kind: Kind
@@ -80,33 +80,33 @@ struct HostedField: Sendable, Equatable, Identifiable {
         case "number":
             known.formUnion(["min", "max", "step"])
             let (min, max, step) = (try number("min"), try number("max"), try number("step"))
-            if let min, let max, min >= max { throw problem("min of \(place) has to be below its max") }
-            if let step, step <= 0 { throw problem("step of \(place) has to be above zero") }
+            if let min, let max, min >= max { throw problem("min di \(place) deve essere sotto il suo max") }
+            if let step, step <= 0 { throw problem("step di \(place) deve essere maggiore di zero") }
             kind = .number(min: min, max: max, step: step)
         case "choice":
             known.insert("options")
-            guard let rows = row["options"] as? [Any], (2...maxOptions).contains(rows.count) else { throw problem("\(place) needs 2 to \(maxOptions) options") }
+            guard let rows = row["options"] as? [Any], (2...maxOptions).contains(rows.count) else { throw problem("\(place) ha bisogno di 2 a \(maxOptions) opzioni") }
             var options: [Option] = []
             for item in rows {
                 let option: Option
                 if let text = item as? String {
                     option = Option(value: text, label: text)
                 } else if let item = item as? [String: Any], let value = item["value"] as? String, Set(item.keys).isSubset(of: ["value", "label"]) {
-                    let label = try words("label", maxLabel, in: item, "an option of \(place)")
+                    let label = try words("label", maxLabel, in: item, "un'opzione di \(place)")
                     option = Option(value: value, label: label.isEmpty ? value : label)
-                } else { throw problem("an option of \(place) is neither text nor { value, label }") }
-                guard !option.value.isEmpty, option.value.count <= maxLabel, isPlain(option.value) else { throw problem("an option of \(place) is empty or too long") }
-                guard !options.contains(where: { $0.value == option.value }) else { throw problem("two options of \(place) are the same") }
+                } else { throw problem("un'opzione di \(place) non è né testo né { value, label }") }
+                guard !option.value.isEmpty, option.value.count <= maxLabel, isPlain(option.value) else { throw problem("un'opzione di \(place) è vuota o troppo lunga") }
+                guard !options.contains(where: { $0.value == option.value }) else { throw problem("due opzioni di \(place) sono uguali") }
                 options.append(option)
             }
             kind = .choice(options)
-        default: throw problem("the kind of \(place) has to be text, secret, number, switch, choice or address")
+        default: throw problem("il tipo di \(place) deve essere text, secret, number, switch, choice o address")
         }
-        if let odd = row.keys.filter({ !known.contains($0) }).min() { throw problem("\(place) has \"\(odd.prefix(30))\", which Lens does not know") }
+        if let odd = row.keys.filter({ !known.contains($0) }).min() { throw problem("\(place) ha \"\(odd.prefix(30))\", che l'app non conosce") }
 
         var field = HostedField(key: key, label: label, kind: kind, help: try words("help", maxHelp, in: row, place), required: try flag("required"))
         if let raw = row["default"] {
-            guard kind != .secret else { throw problem("\(place) is a secret, and a secret has no default") }
+            guard kind != .secret else { throw problem("\(place) è un segreto, e un segreto non ha un valore predefinito") }
             var value: HostedValue?
             switch kind {
             case .toggle: value = Self.flag(raw).map { .flag($0) }
@@ -114,7 +114,7 @@ struct HostedField: Sendable, Equatable, Identifiable {
             case .address: value = (raw as? String).flatMap { try? HostedHome.read($0) }.map { .text($0.origin) }
             default: value = (raw as? String).map { .text($0) }
             }
-            guard let value, field.fits(value) else { throw problem("the default of \(place) does not fit it") }
+            guard let value, field.fits(value) else { throw problem("il valore predefinito di \(place) non va bene") }
             field.preset = value
         }
         return field
@@ -147,22 +147,22 @@ struct HostedField: Sendable, Equatable, Identifiable {
         if typed.isEmpty { return nil }
         switch kind {
         case .text:
-            guard typed.count <= Self.maxText else { throw bad("At most \(Self.maxText) characters.") }
-            guard Self.isPlain(typed) else { throw bad("Only one line of text.") }
+            guard typed.count <= Self.maxText else { throw bad("Al massimo \(Self.maxText) caratteri.") }
+            guard Self.isPlain(typed) else { throw bad("Solo una riga di testo.") }
             return .text(typed)
         case .secret:
-            guard typed.count <= Self.maxSecret else { throw bad("At most \(Self.maxSecret) characters.") }
-            guard Self.isPlain(typed) else { throw bad("Only one line of text.") }
+            guard typed.count <= Self.maxSecret else { throw bad("Al massimo \(Self.maxSecret) caratteri.") }
+            guard Self.isPlain(typed) else { throw bad("Solo una riga di testo.") }
             return .secret(typed)
         case .toggle: return .flag(typed == "true")
         case .address: return .text(try HostedHome.read(typed).origin)
         case .choice(let options):
-            guard options.contains(where: { $0.value == typed }) else { throw bad("Choose one of the options.") }
+            guard options.contains(where: { $0.value == typed }) else { throw bad("Scegli una delle opzioni.") }
             return .text(typed)
         case .number(let min, let max, let step):
-            guard var number = Double(typed.replacingOccurrences(of: ",", with: ".")), number.isFinite, abs(number) <= 1e12 else { throw bad("Type a number.") }
-            if let min, number < min { throw bad("At least \(HostedValue.words(min)).") }
-            if let max, number > max { throw bad("At most \(HostedValue.words(max)).") }
+            guard var number = Double(typed.replacingOccurrences(of: ",", with: ".")), number.isFinite, abs(number) <= 1e12 else { throw bad("Scrivi un numero.") }
+            if let min, number < min { throw bad("Almeno \(HostedValue.words(min)).") }
+            if let max, number > max { throw bad("Al massimo \(HostedValue.words(max)).") }
             if let step {
                 let base = min ?? 0
                 number = base + ((number - base) / step).rounded() * step
@@ -213,7 +213,7 @@ enum HostedValue: Sendable, Equatable, Codable, CustomStringConvertible, CustomD
         case .text(let text): try box.encode(text)
         case .number(let number): try box.encode(number)
         case .flag(let flag): try box.encode(flag)
-        case .secret: throw EncodingError.invalidValue("(secret)", .init(codingPath: encoder.codingPath, debugDescription: "a secret is kept in the keychain only"))
+        case .secret: throw EncodingError.invalidValue("(secret)", .init(codingPath: encoder.codingPath, debugDescription: "un segreto si tiene solo nel portachiavi"))
         }
     }
 
@@ -317,7 +317,7 @@ protocol HostedVault {
 struct HostedKeychain: HostedVault {
     struct Failure: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { "The keychain refused (\(status))." }
+        var errorDescription: String? { "Il portachiavi ha rifiutato (\(status))." }
     }
 
     var service = "hosted-apps"

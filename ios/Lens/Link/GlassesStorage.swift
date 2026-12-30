@@ -17,10 +17,10 @@ enum GlassesStorage {
         let got = try await session.storage([GlassesBackup.Ask(k: kind, j: json)])
         guard let answer = got.first(where: { $0.kind == kind }),
               let object = try? JSONSerialization.jsonObject(with: answer.json) as? [String: Any] else {
-            throw RNLink.Failure("The glasses did not answer. Update io-local, then try again.")
+            throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna io-local e riprova.")
         }
         guard (object["ok"] as? Int) == 1 else {
-            throw RNLink.Failure("The glasses cannot do that yet. Update io-local, then try again.")
+            throw RNLink.Failure("Gli occhiali non sanno ancora farlo. Aggiorna io-local e riprova.")
         }
         return object
     }
@@ -37,7 +37,7 @@ enum GlassesStorage {
                     eraseMicros: answer["eraseUs"] as? Int, programMicros: answer["programUs"] as? Int)
             }
         }
-        throw RNLink.Failure("The storage test did not finish.")
+        throw RNLink.Failure("La prova della memoria non è finita.")
     }
 
     /// Erases every block of sound the glasses are holding.
@@ -45,7 +45,7 @@ enum GlassesStorage {
         for _ in 0..<700 {
             if (try await ask(session, kind: 26, json: "{}")["done"] as? Int) == 1 { return }
         }
-        throw RNLink.Failure("The glasses did not finish forgetting.")
+        throw RNLink.Failure("Gli occhiali non hanno finito di dimenticare.")
     }
 
     // MARK: Keeping sound on the glasses
@@ -65,11 +65,11 @@ enum GlassesStorage {
         for _ in 0..<700 {
             let answer = try await ask(session, kind: 27, json: "{\"set\":\(on ? 1 : 0)}")
             if let why = answer["why"] as? String {
-                throw RNLink.Failure("The glasses did not: \(why).")
+                throw RNLink.Failure("Gli occhiali non l'hanno fatto: \(why).")
             }
             if (answer["done"] as? Int) == 1, ((answer["keep"] as? Int) == 1) == on { return }
         }
-        throw RNLink.Failure("The glasses did not finish.")
+        throw RNLink.Failure("Gli occhiali non hanno finito.")
     }
 
     // MARK: Keeping sound without being asked
@@ -112,7 +112,7 @@ enum GlassesStorage {
         if !now.tested {
             let test = try await test(session)
             guard test.passed else {
-                throw RNLink.Failure("The storage test did not pass: \(test.why ?? "no reason given"). Nothing is kept on the glasses.")
+                throw RNLink.Failure("La prova della memoria non è riuscita: \(test.why ?? "motivo non detto"). Sugli occhiali non si conserva niente.")
             }
         }
         try await keep(session, on: true)
@@ -143,7 +143,7 @@ enum GlassesStorage {
                 return .alreadyOn
             }
             guard mayTakeArea(in: defaults) else {
-                return now.chip ? .notAgreed : .notYet("the glasses cannot use their storage now")
+                return now.chip ? .notAgreed : .notYet("gli occhiali adesso non possono usare la memoria")
             }
             try await switchKeepOn(session)
             return .switchedOn

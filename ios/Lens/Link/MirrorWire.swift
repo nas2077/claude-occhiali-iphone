@@ -40,16 +40,16 @@ enum MirrorWire {
         /// Why it is off.
         var words: String {
             switch why {
-            case 1: "The time is up."
-            case 2: "Stopped."
-            case 3: "The glasses lost the phone."
-            case 4: "The glasses did not hear from Lens for a while."
-            case 5: "The glasses are folded."
-            case 6: "The battery of the glasses is under 15 percent."
-            case 7: "The glasses are too warm or too cold."
-            case 8: "The glasses have only just started. Try again in about a minute."
-            case 9: "The glasses are taking an update."
-            default: "The glasses ended it."
+            case 1: "Il tempo è scaduto."
+            case 2: "Fermato."
+            case 3: "Gli occhiali hanno perso il telefono."
+            case 4: "Gli occhiali non sentivano l'app da un po'."
+            case 5: "Gli occhiali sono chiusi."
+            case 6: "La batteria degli occhiali è sotto il 15 per cento."
+            case 7: "Gli occhiali sono troppo caldi o troppo freddi."
+            case 8: "Gli occhiali si sono appena accesi. Riprova tra circa un minuto."
+            case 9: "Gli occhiali stanno ricevendo un aggiornamento."
+            default: "Gli occhiali l'hanno chiuso."
             }
         }
     }

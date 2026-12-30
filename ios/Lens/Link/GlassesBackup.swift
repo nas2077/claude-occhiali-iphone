@@ -110,7 +110,7 @@ enum GlassesBackup {
     ) async throws -> Step {
         var id: String?
         var answers = Data()
-        var shown = Progress(line: "Asking the glasses what they are", fraction: 0)
+        var shown = Progress(line: "Chiedo agli occhiali cosa sono", fraction: 0)
         var waitingSince: ContinuousClock.Instant?
         var silent = 0
         let clock = ContinuousClock()
@@ -133,7 +133,7 @@ enum GlassesBackup {
                 throw CancellationError()
             } catch {
                 // The desktop is away. What was gathered is kept and offered again.
-                if waited() { throw RNLink.Failure("Your relay could not be reached. What was copied is kept; start again to carry on.") }
+                if waited() { throw RNLink.Failure("Non ho raggiunto il tuo computer. Quello che è stato copiato resta; ricomincia per andare avanti.") }
                 try await Task.sleep(for: pause)
                 continue
             }
@@ -173,7 +173,7 @@ enum GlassesBackup {
                 shown.waiting = false
                 report(shown)
             } catch is GlassesBackup.Silent {
-                throw RNLink.Failure("The glasses did not answer. Update io-local, then try again.")
+                throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna io-local e riprova.")
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -182,7 +182,7 @@ enum GlassesBackup {
                 if !answers.isEmpty { _ = try? await desk.next(id: id, answers: answers) }
                 answers = Data()
                 id = nil
-                if waited() { throw RNLink.Failure("The glasses stayed out of reach. What was copied is kept; start again to carry on.") }
+                if waited() { throw RNLink.Failure("Gli occhiali sono rimasti irraggiungibili. Quello che è stato copiato resta; ricomincia per andare avanti.") }
                 try await Task.sleep(for: pause)
             }
         }
@@ -210,17 +210,17 @@ struct HTTPBackupDesk: BackupDesk {
     }()
 
     func next(id: String?, answers: Data) async throws -> GlassesBackup.Step {
-        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { throw RNLink.Failure("Your relay's address is not usable.") }
+        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { throw RNLink.Failure("L'indirizzo del tuo computer non è utilizzabile.") }
         parts.path = "/api/glasses-backup/next"
         parts.queryItems = [URLQueryItem(name: "n", value: String(batch))] + (id.map { [URLQueryItem(name: "id", value: $0)] } ?? [])
-        guard let url = parts.url else { throw RNLink.Failure("Your relay's address is not usable.") }
+        guard let url = parts.url else { throw RNLink.Failure("L'indirizzo del tuo computer non è utilizzabile.") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await Self.session.upload(for: request, from: answers)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw RNLink.Failure("Your relay did not take the backup.")
+            throw RNLink.Failure("Il tuo computer non ha accettato il backup.")
         }
         return try JSONDecoder().decode(GlassesBackup.Step.self, from: data)
     }

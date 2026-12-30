@@ -23,7 +23,7 @@ enum Crumbs {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let trail = folder.appendingPathComponent("opening-trail.txt")
         if OpeningMarker(folder: folder).begin() {
-            lastRun = (try? String(contentsOf: trail, encoding: .utf8)) ?? "Nothing was written."
+            lastRun = (try? String(contentsOf: trail, encoding: .utf8)) ?? "Non è stato scritto niente."
             endedWhileOpening = true
         }
         file = open(trail.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
@@ -75,25 +75,25 @@ struct OpeningTroubleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Lens closed while opening").font(.title2.bold())
-                Text("This is what it was doing. Nothing has been started this time, so it stays open.")
+                Text("L'app si è chiusa mentre si apriva").font(.title2.bold())
+                Text("Ecco cosa stava facendo. Questa volta non è partito niente, quindi resta aperta.")
                     .foregroundStyle(.secondary)
-                Button("Send this to your relay") {
-                    sent = "Sending"
+                Button("Manda al tuo computer") {
+                    sent = "Invio"
                     Task {
                         do {
                             guard let relay = Relay.current else { throw RelayError.badURL }
                             // The desktop keeps it where it keeps the glasses' log.
                             _ = try await relay.saveGlassesLog(Data(("LENS CLOSED WHILE OPENING\n" + Crumbs.lastRun).utf8))
-                            sent = "Sent"
+                            sent = "Mandato"
                         } catch {
-                            sent = Relay.current == nil ? "There is no relay address yet. A screenshot of this page works too." : "Could not reach your relay. A screenshot of this page works too."
+                            sent = Relay.current == nil ? "Non c'è ancora l'indirizzo del tuo computer. Va bene anche uno screenshot di questa pagina." : "Non riesco a raggiungere il tuo computer. Va bene anche uno screenshot di questa pagina."
                         }
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 if !sent.isEmpty { Text(sent).font(.footnote) }
-                Button("Open Lens normally", action: normally).buttonStyle(.bordered)
+                Button("Apri l'app normalmente", action: normally).buttonStyle(.bordered)
                 Text(Crumbs.lastRun)
                     .font(.system(size: 11, design: .monospaced))
                     .textSelection(.enabled)

@@ -9,7 +9,7 @@ struct RelayAddressFields: View {
     @State private var checking = false
 
     var body: some View {
-        TextField("Relay address", text: $typed, prompt: Text("computer.example.ts.net:8460"))
+        TextField("Indirizzo del tuo computer", text: $typed, prompt: Text("computer.example.ts.net:8460"))
             .keyboardType(.URL)
             .textContentType(.URL)
             .textInputAutocapitalization(.never)
@@ -17,9 +17,9 @@ struct RelayAddressFields: View {
             .submitLabel(.done)
             .onAppear { if typed.isEmpty { typed = address } }
             .onChange(of: typed) { if typed != address { says = "" } }
-        Button(checking ? "Checking" : "Check") { Task { await check() } }
+        Button(checking ? "Controllo" : "Controlla") { Task { await check() } }
             .disabled(checking || blank)
-        Button("Save") { save() }
+        Button("Salva") { save() }
             .disabled(blank || typed == address)
         if !says.isEmpty { Text(says).font(.callout) }
     }
@@ -47,7 +47,7 @@ struct RelayAddressFields: View {
         ListeningConsent.addressComing()
         address = url.absoluteString
         typed = address
-        says = "Saved."
+        says = "Salvato."
         Task { await LensApp.relaySet() }
         saved()
     }
@@ -62,25 +62,25 @@ struct RelayPromptView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Lens needs the address of your own relay.").font(Theme.heading)
-                    Text("The relay is the program on your own computer that Lens talks to; it holds your AI key and your data.")
+                    Text("Serve l'indirizzo del tuo computer.").font(Theme.heading)
+                    Text("È il programma sul tuo computer con cui parla l'app; tiene la tua chiave IA e i tuoi dati.")
                         .foregroundStyle(Theme.dim)
                 }
                 Section {
                     RelayAddressFields { dismiss() }
                 } footer: {
-                    Text("Type the computer's name (its full Tailscale name, if you use Tailscale), with the port if it has one. No relay yet? Follow \u{201C}Start the relay\u{201D} in the project's README.")
+                    Text("Scrivi il nome del computer (il nome Tailscale completo, se usi Tailscale), con la porta se ce l'ha. Non l'hai ancora avviato? Segui \u{201C}Start the relay\u{201D} nel README del progetto.")
                 }
                 Section {
-                    Button("Not now") { dismiss() }
+                    Button("Non ora") { dismiss() }
                 } footer: {
-                    Text("The glasses still connect over Bluetooth without a relay. You can set the address later in Settings.")
+                    Text("Gli occhiali si collegano via Bluetooth anche senza il tuo computer. Puoi mettere l'indirizzo più tardi nelle Impostazioni.")
                 }
             }
             .onBackdrop()
-            .navigationTitle("Welcome to Lens")
+            .navigationTitle("Benvenuto in Occhiali")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if let back { ToolbarItem(placement: .topBarLeading) { Button("Back", action: back) } } }
+            .toolbar { if let back { ToolbarItem(placement: .topBarLeading) { Button("Indietro", action: back) } } }
         }
     }
 }

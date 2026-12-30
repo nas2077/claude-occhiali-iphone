@@ -24,8 +24,8 @@ final class TranslateSaid {
     }
 
     /// The pair as the glasses can draw it, and what they show before there is one.
-    static func lens(_ pair: String) -> String { pair.isEmpty ? "Listening for a language" : "\(pair) <> English" }
-    static let nameIt = "Or say: in German"
+    static func lens(_ pair: String) -> String { pair.isEmpty ? "In ascolto di una lingua" : "\(pair) <> inglese" }
+    static let nameIt = "O di': in German"
 
     /// How long one screen of it stays on the glasses before the next, or before a sentence
     /// still being said may take its place: long enough to read aloud.

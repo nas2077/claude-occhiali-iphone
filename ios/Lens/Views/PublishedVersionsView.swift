@@ -24,33 +24,33 @@ struct PublishedVersionsView: View {
                     .disabled(part != nil || !link.connected || ![.newer, .older].contains(version.standing(on: link.firmware)))
                 }
             } footer: {
-                Text("An older version can lack settings or fixes that you have now. The glasses keep their saved settings only as far as the older version knows them.")
+                Text("A una versione più vecchia possono mancare impostazioni o correzioni che hai adesso. Gli occhiali tengono le impostazioni salvate solo fin dove la versione vecchia le conosce.")
             }
             if let part {
-                Section { ProgressView(value: part) { Text("Sending, \(Int(part * 100))%") } } footer: { Text("Keep Lens open and the glasses nearby.") }
+                Section { ProgressView(value: part) { Text("Invio, \(Int(part * 100))%") } } footer: { Text("Tieni l'app aperta e gli occhiali vicini.") }
             } else if let sent {
                 Section {
-                    if link.firmware == sent { Label("The glasses run \(sent)", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal) } else {
-                        Text("The glasses are writing it and will restart.")
+                    if link.firmware == sent { Label("Gli occhiali hanno \(sent)", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal) } else {
+                        Text("Gli occhiali la stanno scrivendo e si riavvieranno.")
                     }
                 }
             }
             if let problem { Section { ProblemBanner(text: problem) } }
         }
         .onBackdrop()
-        .navigationTitle("Other versions")
+        .navigationTitle("Altre versioni")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(part != nil)
-        .confirmationDialog("Put \(chosen?.name ?? "") on the glasses?", isPresented: $asking, titleVisibility: .visible) {
-            Button("Install this version", role: .destructive) { if let chosen { send(chosen) } }
+        .confirmationDialog("Mettere \(chosen?.name ?? "") sugli occhiali?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Installa questa versione", role: .destructive) { if let chosen { send(chosen) } }
         }
     }
 
     private func words(_ version: ReleaseVersion) -> String {
         switch version.standing(on: link.firmware) {
-        case .current: "On the glasses"
-        case .older: "Older"
-        case .newer: "Newer"
+        case .current: "Sugli occhiali"
+        case .older: "Più vecchia"
+        case .newer: "Più nuova"
         case .notOurs, .unknown: ""
         }
     }

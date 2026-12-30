@@ -17,24 +17,24 @@ struct HostedAppsView: View {
                 Section { Text(message) }
             }
             if !HostedSandbox.canStopRunaways {
-                Section { Text("This iOS gives Lens no way to stop an app that hangs, so apps are not run.").foregroundStyle(Theme.alarm) }
+                Section { Text("Questo iOS non permette di fermare un'app bloccata, quindi le app non vengono avviate.").foregroundStyle(Theme.alarm) }
             }
 
             Section {
-                Button("Choose a file on this phone", systemImage: "folder") { choosing = true }
-                Button("Look on my computer", systemImage: "desktopcomputer") { Task { await look() } }.disabled(asking)
+                Button("Scegli un file su questo telefono", systemImage: "folder") { choosing = true }
+                Button("Cerca sul mio computer", systemImage: "desktopcomputer") { Task { await look() } }.disabled(asking)
                 if let desktopSays { Text(desktopSays).font(.footnote).foregroundStyle(Theme.dim) }
                 ForEach(desktop ?? [], id: \.name) { app in
-                    Button("Add \(app.name)", systemImage: "plus") { Task { await store.fetch(app) } }
+                    Button("Aggiungi \(app.name)", systemImage: "plus") { Task { await store.fetch(app) } }
                 }
-            } header: { Text("Add an app") } footer: {
-                Text("An app is an .rpk file. Its script runs here in Lens, and the glasses only draw what it sends. It has no network unless you allow an address below. It can never use the microphone, contacts, photos or your location. Hosts in China and hosts of RayNeo or TCL are always refused.")
+            } header: { Text("Aggiungi un'app") } footer: {
+                Text("Un'app è un file .rpk. Il suo codice gira qui sul telefono, e gli occhiali disegnano solo quello che manda. Non ha rete, a meno che tu non consenta un indirizzo qui sotto. Non può mai usare microfono, contatti, foto o posizione. Gli indirizzi in Cina e quelli di RayNeo o TCL sono sempre rifiutati.")
             }
 
             ForEach(store.apps) { app in section(app) }
         }
         .onBackdrop()
-        .navigationTitle("Apps")
+        .navigationTitle("App")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [HostedApps.fileType, .zip]) { result in
             switch result {
             case .success(let url): store.open(url)
@@ -42,11 +42,11 @@ struct HostedAppsView: View {
             }
         }
         .sheet(item: $filling) { HostedSetupView(app: $0) }
-        .alert("A certificate this phone does not know", isPresented: Binding(get: { store.question != nil }, set: { if !$0 { store.question = nil } }), presenting: store.question) { question in
-            Button("Accept only this one") { store.agree(question) }
-            Button("Cancel", role: .cancel) {}
+        .alert("Un certificato che questo telefono non conosce", isPresented: Binding(get: { store.question != nil }, set: { if !$0 { store.question = nil } }), presenting: store.question) { question in
+            Button("Accetta solo questo") { store.agree(question) }
+            Button("Annulla", role: .cancel) {}
         } message: { question in
-            Text("\(question.home.origin) made its certificate itself. If you can, compare this SHA-256 fingerprint with the one on the device:\n\n\(question.fingerprint.uppercased())")
+            Text("\(question.home.origin) si è fatto il certificato da solo. Se puoi, confronta questa impronta SHA-256 con quella sul dispositivo:\n\n\(question.fingerprint.uppercased())")
         }
         .onDisappear { store.message = nil }
     }
@@ -56,60 +56,60 @@ struct HostedAppsView: View {
         let package = app.package
         Section {
             LabeledContent(package.name, value: status(app.id))
-            LabeledContent("Version", value: package.version)
+            LabeledContent("Versione", value: package.version)
             VStack(alignment: .leading, spacing: 2) {
                 Text(package.signer.words)
                 Text(package.id).font(.footnote).foregroundStyle(Theme.dim)
             }
             if let trouble = store.trouble[app.id] { Text(trouble).font(.footnote).foregroundStyle(Theme.alarm) }
             if !package.fields.isEmpty {
-                Button("Set up", systemImage: "slider.horizontal.3") { filling = app }
+                Button("Configura", systemImage: "slider.horizontal.3") { filling = app }
                 if !app.settings.missing.isEmpty {
-                    Text("Still to fill in: \(app.settings.missing.joined(separator: ", "))").font(.footnote).foregroundStyle(Theme.alarm)
+                    Text("Ancora da compilare: \(app.settings.missing.joined(separator: ", "))").font(.footnote).foregroundStyle(Theme.alarm)
                 }
             }
             if package.wantsCalendar {
-                Toggle("See my next calendar entries", isOn: Binding(get: { app.allowed.calendar }, set: { store.allowCalendar(app.id, $0) }))
+                Toggle("Vede i miei prossimi appuntamenti", isOn: Binding(get: { app.allowed.calendar }, set: { store.allowCalendar(app.id, $0) }))
                 if app.allowed.calendar, !feed.calendarEnabled {
-                    Text("The calendar is off in Lens's Settings, so the app gets no entries.").font(.footnote).foregroundStyle(Theme.dim)
+                    Text("Il calendario è spento nelle impostazioni dell'app, quindi non riceve appuntamenti.").font(.footnote).foregroundStyle(Theme.dim)
                 }
             }
             ForEach(package.hosts, id: \.self) { host in
-                Toggle("Reach \(host)", isOn: Binding(get: { app.allowed.hosts.contains(host) }, set: { store.allow(app.id, host: host, $0) }))
+                Toggle("Contatta \(host)", isOn: Binding(get: { app.allowed.hosts.contains(host) }, set: { store.allow(app.id, host: host, $0) }))
             }
             ForEach(package.named(app.settings).sorted { $0.origin < $1.origin }, id: \.self) { home in
                 Toggle(isOn: Binding(get: { app.allowed.home[home.origin] != nil }, set: { store.allowHome(app.id, home, $0) })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Talk to \(home.origin)")
-                        Text("This app can talk to this device on your home network.\(home.secure ? "" : " Nothing sent there is encrypted.")").font(.footnote).foregroundStyle(Theme.dim)
+                        Text("Parla con \(home.origin)")
+                        Text("Questa app può parlare con questo dispositivo sulla rete di casa.\(home.secure ? "" : " Quello che viene mandato lì non è cifrato.")").font(.footnote).foregroundStyle(Theme.dim)
                         if let says = store.homeSays[app.id + " " + home.origin] { Text(says).font(.footnote).foregroundStyle(Theme.dim) }
                     }
                 }
             }
             if app.settings.holdsSecret, !package.hosts.isEmpty || !package.named(app.settings).isEmpty {
-                Text("It holds a secret you typed, and can send it to any address you switch on here.").font(.footnote).foregroundStyle(Theme.dim)
+                Text("Custodisce un segreto che hai scritto, e può mandarlo a qualsiasi indirizzo che attivi qui.").font(.footnote).foregroundStyle(Theme.dim)
             }
             if !package.refusedHosts.isEmpty {
-                Text("It asks for \(package.refusedHosts.joined(separator: ", ")), which Lens always refuses.").font(.footnote).foregroundStyle(Theme.dim)
+                Text("Chiede \(package.refusedHosts.joined(separator: ", ")), che vengono sempre rifiutati.").font(.footnote).foregroundStyle(Theme.dim)
             }
             if !package.notOffered.isEmpty {
-                Text("It asks for \(package.notOffered.joined(separator: ", ")), which Lens does not give to apps.").font(.footnote).foregroundStyle(Theme.dim)
+                Text("Chiede \(package.notOffered.joined(separator: ", ")), che non viene dato alle app.").font(.footnote).foregroundStyle(Theme.dim)
             }
             if let printed = store.printed[app.id], !printed.isEmpty {
-                DisclosureGroup("What it printed") {
+                DisclosureGroup("Cosa ha scritto") {
                     Text(printed.joined(separator: "\n")).font(Theme.readout(.caption)).textSelection(.enabled)
-                    Text("Not in Lens's log, because the app holds a secret.").font(.footnote).foregroundStyle(Theme.dim)
+                    Text("Non è nel registro dell'app, perché contiene un segreto.").font(.footnote).foregroundStyle(Theme.dim)
                 }
             }
             SavedRow(id: app.id, running: status(app.id))
-            Button("Remove \(package.name)", role: .destructive) { store.remove(app.id) }
+            Button("Rimuovi \(package.name)", role: .destructive) { store.remove(app.id) }
         }
     }
 
     private func status(_ id: String) -> String {
         switch store.state {
-        case .running(id): "On the glasses"
-        case .waiting(id): "Paused"
+        case .running(id): "Sugli occhiali"
+        case .waiting(id): "In pausa"
         default: ""
         }
     }
@@ -120,7 +120,7 @@ struct HostedAppsView: View {
         defer { asking = false }
         do {
             desktop = try await store.onDesktop()
-            desktopSays = desktop?.isEmpty == true ? "Your computer has none. They go into build/hosted there." : nil
+            desktopSays = desktop?.isEmpty == true ? "Sul tuo computer non ce ne sono. Vanno messe in build/hosted." : nil
         } catch { (desktop, desktopSays) = (nil, RelayCall.problem(error)) }
     }
 }
@@ -133,10 +133,10 @@ private struct SavedRow: View {
     @State private var bytes = 0
 
     var body: some View {
-        LabeledContent("Saved by the app", value: bytes == 0 ? "Nothing" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory))
+        LabeledContent("Salvato dall'app", value: bytes == 0 ? "Niente" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory))
             .task(id: running) { bytes = HostedApps.shared.saved(id) }
         if bytes > 0 {
-            Button("Clear saved data", role: .destructive) {
+            Button("Cancella i dati salvati", role: .destructive) {
                 HostedApps.shared.clearSaved(id)
                 bytes = HostedApps.shared.saved(id)
             }

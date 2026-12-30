@@ -8,8 +8,8 @@ enum RelayAddress {
     static let askedKey = "relayAddressAsked"
 
     /// Shown wherever something needs the relay and there is no address yet.
-    static var missing: String { BrainMode.isPhone ? BrainMode.needsRelay : "Set the relay address in Settings." }
-    static let unusable = "That is not an address Lens can use. It looks like computer.example.ts.net or computer.example.ts.net:8460."
+    static var missing: String { BrainMode.isPhone ? BrainMode.needsRelay : "Metti l'indirizzo del tuo computer nelle Impostazioni." }
+    static let unusable = "Non è un indirizzo utilizzabile. Deve essere tipo computer.example.ts.net o computer.example.ts.net:8460."
 
     /// What was typed as the address the relay is called at, or nil when it is not one. Takes a
     /// host, a host with a port, or a whole https address, of which only host and port are kept.
@@ -74,10 +74,10 @@ enum RelayAddress {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { return Answer(reached: false, words: why(status: code)) }
             guard let health = try? JSONDecoder().decode(Health.self, from: data), health.ok else {
-                return Answer(reached: false, words: "Not reached: something answers at this address, but it is not a relay. Check the port.")
+                return Answer(reached: false, words: "Non raggiunto: a questo indirizzo risponde qualcosa, ma non è il programma giusto. Controlla la porta.")
             }
-            return Answer(reached: true, words: health.whisper ? "Reached. The relay answers and speech-to-text is running."
-                                                               : "Reached. The relay answers, but speech-to-text on that computer is off.")
+            return Answer(reached: true, words: health.whisper ? "Raggiunto. Il computer risponde e la trascrizione del parlato funziona."
+                                                               : "Raggiunto. Il computer risponde, ma lì la trascrizione del parlato è spenta.")
         } catch {
             return Answer(reached: false, words: why((error as? URLError)?.code ?? .unknown))
         }
@@ -85,27 +85,27 @@ enum RelayAddress {
 
     static func why(status: Int) -> String {
         switch status {
-        case 401, 403: "Not reached: the relay refused this phone. With Tailscale it answers only the account that owns it."
-        case 502, 503, 504: "Not reached: the computer answers, but the relay on it is not running."
-        default: "Not reached: something answers at this address, but it is not a relay. Check the port."
+        case 401, 403: "Non raggiunto: il computer ha rifiutato questo telefono. Con Tailscale risponde solo all'account che lo possiede."
+        case 502, 503, 504: "Non raggiunto: il computer risponde, ma il programma non è in funzione."
+        default: "Non raggiunto: a questo indirizzo risponde qualcosa, ma non è il programma giusto. Controlla la porta."
         }
     }
 
     static func why(_ code: URLError.Code) -> String {
         switch code {
         case .notConnectedToInternet, .dataNotAllowed, .networkConnectionLost:
-            "Not reached: this phone has no network connection."
+            "Non raggiunto: questo telefono non ha connessione."
         case .cannotFindHost, .dnsLookupFailed:
-            "Not reached: no computer has this name. Check the spelling, and that Tailscale is on, if you use it."
+            "Non raggiunto: nessun computer ha questo nome. Controlla come è scritto, e che Tailscale sia acceso, se lo usi."
         case .cannotConnectToHost:
-            "Not reached: nothing answers there. Check the port, and that the relay is running."
+            "Non raggiunto: lì non risponde niente. Controlla la porta e che il programma sia in funzione."
         case .timedOut:
-            "Not reached: no answer in 10 seconds. Check that the computer is awake, and that Tailscale is on, if you use it."
+            "Non raggiunto: nessuna risposta in 10 secondi. Controlla che il computer sia acceso, e che Tailscale sia attivo, se lo usi."
         case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
              .serverCertificateHasUnknownRoot, .appTransportSecurityRequiresSecureConnection:
-            "Not reached: there is no secure connection at this address. Use the computer's full Tailscale name, not its number."
+            "Non raggiunto: a questo indirizzo non c'è una connessione sicura. Usa il nome Tailscale completo del computer, non il numero."
         default:
-            "Not reached. Check the address, that the computer is awake, and that Tailscale is on, if you use it."
+            "Non raggiunto. Controlla l'indirizzo, che il computer sia acceso, e che Tailscale sia attivo, se lo usi."
         }
     }
 }

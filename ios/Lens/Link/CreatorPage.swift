@@ -29,7 +29,7 @@ final class CreatorPage: NSObject {
     init(html: String, answer: @escaping Answer) async throws {
         guard let store = WKContentRuleListStore.default(),
               let rules = try await store.compileContentRuleList(forIdentifier: "creator-blocks-all", encodedContentRuleList: Self.blockAll)
-        else { throw DashboardFiles.Problem(words: "The page could not be closed off from the network, so it was not opened.") }
+        else { throw DashboardFiles.Problem(words: "Non si è potuto isolare la pagina dalla rete, quindi non è stata aperta.") }
         let setup = WKWebViewConfiguration()
         setup.websiteDataStore = .nonPersistent()
         setup.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -75,7 +75,7 @@ final class CreatorPage: NSObject {
     }
 
     fileprivate func asked(_ message: WKScriptMessage) async -> (Any?, String?) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], body["do"] is String else { return (nil, "Not understood.") }
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], body["do"] is String else { return (nil, "Non ho capito.") }
         do { return (try await answer(body) ?? NSNull(), nil) } catch { return (nil, error.localizedDescription) }
     }
 }
@@ -86,7 +86,7 @@ private final class Weakly: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         Task { @MainActor in
-            guard let page else { return replyHandler(nil, "The page is closed.") }
+            guard let page else { return replyHandler(nil, "La pagina è chiusa.") }
             let (value, problem) = await page.asked(message)
             replyHandler(value, problem)
         }

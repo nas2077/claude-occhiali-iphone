@@ -181,10 +181,10 @@ final class HostedSandbox: @unchecked Sendable {
             "id": package.id, "name": package.name, "version": package.version,
             "network": network != nil, "calendar": grants.calendar != nil, "settings": grants.settings.forApp,
         ]
-        guard let json = Self.json(meta) else { return end("Lens could not set the app up.") }
+        guard let json = Self.json(meta) else { return end("Non sono riuscito a preparare l'app.") }
         let files = ["/worker.js": HostedPrelude.worker(meta: json), "/main.js": HostedPrelude.withoutImports(package.script)]
         turn += 1
-        watch(turn, seconds: Self.openSeconds) { $0.end("Lens could not set the app up: iOS did not open a place for it to run.") }
+        watch(turn, seconds: Self.openSeconds) { $0.end("Non sono riuscito a preparare l'app: iOS non le ha aperto un posto dove girare.") }
         Task { [weak self] in
             do {
                 let rules = try await HostedRoom.rules()
@@ -193,7 +193,7 @@ final class HostedSandbox: @unchecked Sendable {
                     guard let self else { return reply("!The app is over.") }
                     answer(kind, text, number, reply)
                 }
-            } catch { self?.end("Lens could not set the app up: it could not be closed off from the network.") }
+            } catch { self?.end("Non sono riuscito a preparare l'app: non si è potuto isolarla dalla rete.") }
         }
     }
 
@@ -206,7 +206,7 @@ final class HostedSandbox: @unchecked Sendable {
     }
 
     /// iOS ended the process, which it does when one takes too much memory.
-    @MainActor private func gone() { end("The app was stopped: iOS ended it, most often for taking too much memory.") }
+    @MainActor private func gone() { end("L'app è stata fermata: l'ha chiusa iOS, quasi sempre perché usava troppa memoria.") }
 
     @MainActor private func ask(_ call: Call) {
         guard !ended else { return }
@@ -237,7 +237,7 @@ final class HostedSandbox: @unchecked Sendable {
         guard let done else { return gone() }
         if done.work > call.limit { return end(Self.tooLong) }
         if let trouble = trouble ?? done.trouble {
-            let parts = missing.isEmpty ? "" : " It uses parts of rapp that Lens does not have: \(missing.prefix(6).joined(separator: ", "))\(missing.count > 6 ? " and more" : "")."
+            let parts = missing.isEmpty ? "" : " Usa parti di rapp che qui non ci sono: \(missing.prefix(6).joined(separator: ", "))\(missing.count > 6 ? " e altre" : "")."
             return end("\(Self.failed)\(trouble).\(parts)")
         }
         if closing || call.name == "stop" { return end(nil) }
@@ -245,14 +245,14 @@ final class HostedSandbox: @unchecked Sendable {
         spent.append((now, done.work, done.asking))
         spent.removeAll { $0.at < now - Self.shareWindow }
         if spent.reduce(0, { $0 + $1.work }) > Self.shareSeconds || spent.reduce(0, { $0 + $1.asking }) > Self.askingSeconds {
-            return end("The app was stopped: it kept the phone too busy.")
+            return end("L'app è stata fermata: teneva il telefono troppo occupato.")
         }
         next()
     }
 
     /// What follows this is in the app's own words.
-    static let failed = "The app failed: "
-    private static let tooLong = "The app was stopped: it did not come to an end."
+    static let failed = "L'app ha avuto un errore: "
+    private static let tooLong = "L'app è stata fermata: non finiva mai."
 
     /// Say when something has been waited for too long. Quarter seconds are counted, not the clock,
     /// so that Lens being put to sleep meanwhile does not count against the app; and those in which
@@ -270,7 +270,7 @@ final class HostedSandbox: @unchecked Sendable {
     /// The call does not come back. If the page around the app answers, it is the app that hangs;
     /// if not, iOS is not running either of them.
     @MainActor private func stuck() {
-        watch(turn, seconds: 2) { $0.end("The app was stopped: iOS does not let it run now. Open Lens and start it again.") }
+        watch(turn, seconds: 2) { $0.end("L'app è stata fermata: adesso iOS non la lascia girare. Apri Occhiali e riavviala.") }
         let mine = turn
         room?.isThere { [weak self] in
             guard let self, turn == mine else { return }

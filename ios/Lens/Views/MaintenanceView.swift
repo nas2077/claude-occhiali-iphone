@@ -40,48 +40,48 @@ struct MaintenanceView: View {
         Form {
             Section {
                 if link.connected, let version = link.firmware {
-                    LabeledContent("On the glasses", value: version)
+                    LabeledContent("Sugli occhiali", value: version)
                 }
                 if let offer {
-                    LabeledContent(published == nil ? "On your relay" : "Newest release", value: offer.version)
+                    LabeledContent(published == nil ? "Sul tuo computer" : "Ultima versione", value: offer.version)
                 }
                 switch update {
                 case .unknown, .checking:
-                    HStack { ProgressView(); Text(Relay.current == nil ? "Looking for a release" : "Asking your relay") }
+                    HStack { ProgressView(); Text(Relay.current == nil ? "Cerco una versione" : "Chiedo al tuo computer") }
                 case .current:
-                    Label("The glasses are up to date", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal)
+                    Label("Gli occhiali sono aggiornati", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal)
                 case .ready:
                     Button {
                         send()
                     } label: {
-                        Label("Update the glasses", systemImage: "arrow.down.circle.fill").font(.headline)
+                        Label("Aggiorna gli occhiali", systemImage: "arrow.down.circle.fill").font(.headline)
                     }
                     .disabled(!link.connected)
                 case .sending(let part):
-                    ProgressView(value: part) { Text("Sending, \(Int(part * 100))%") }
+                    ProgressView(value: part) { Text("Invio, \(Int(part * 100))%") }
                 case .restarting:
-                    HStack { ProgressView(); Text("The glasses are writing it and will restart") }
+                    HStack { ProgressView(); Text("Gli occhiali lo stanno scrivendo e si riavvieranno") }
                 case .done:
-                    Label("Updated", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal)
+                    Label("Aggiornati", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.signal)
                 case .failed(let why):
                     ProblemBanner(text: why) { Task { await check() } }
                 }
                 if let published {
-                    NavigationLink("Other versions") { PublishedVersionsView(newest: published) }
+                    NavigationLink("Altre versioni") { PublishedVersionsView(newest: published) }
                 }
             } header: {
                 Text("Firmware")
             } footer: {
                 switch update {
                 case .ready where !link.connected:
-                    Text("Connect the glasses to update them.")
+                    Text("Collega gli occhiali per aggiornarli.")
                 case .ready, .sending:
-                    Text("Takes a minute or two. Keep Lens open and the glasses nearby. The glasses check every byte before writing anything, and the stock firmware beside it is not touched.")
+                    Text("Ci vuole un minuto o due. Tieni l’app aperta e gli occhiali vicini. Gli occhiali controllano ogni byte prima di scrivere, e il firmware originale lì accanto non viene toccato.")
                 case .restarting:
-                    Text("The display goes dark for up to a minute. Lens finds the glasses again by itself.")
+                    Text("Il display resta spento fino a un minuto. L’app ritrova gli occhiali da sola.")
                 default:
-                    Text(Relay.current == nil ? "Lens gets io-local from the project's page on GitHub and checks its signature. No Roll Back is needed."
-                        : "The build on your relay is sent straight to the glasses. No Roll Back is needed.")
+                    Text(Relay.current == nil ? "L’app scarica io-local dalla pagina del progetto su GitHub e ne controlla la firma. Non serve il Roll Back."
+                        : "La versione sul tuo computer va dritta agli occhiali. Non serve il Roll Back.")
                 }
             }
 
@@ -89,20 +89,20 @@ struct MaintenanceView: View {
                 switch backup.state {
                 case .running(let progress):
                     ProgressView(value: progress.fraction) {
-                        Text(progress.waiting ? "Waiting for the glasses and your relay" : progress.line)
+                        Text(progress.waiting ? "Aspetto gli occhiali e il tuo computer" : progress.line)
                     } currentValueLabel: {
                         Text(["\(Int(progress.fraction * 100))%", BackupRun.remaining(progress.eta)].compactMap { $0 }.joined(separator: ", "))
                     }
-                    Button("Stop", role: .cancel) { backup.stop() }
+                    Button("Ferma", role: .cancel) { backup.stop() }
                 case .idle, .done, .failed:
                     Button {
                         backup.start(link: link)
                     } label: {
-                        Label("Back up the glasses", systemImage: "externaldrive.badge.checkmark")
+                        Label("Fai il backup degli occhiali", systemImage: "externaldrive.badge.checkmark")
                     }
                     .disabled(!link.connected)
                     if case .done(let complete, _) = backup.state {
-                        Label(complete ? "Backed up and checked" : "Finished, with gaps",
+                        Label(complete ? "Backup fatto e controllato" : "Finito, con parti mancanti",
                               systemImage: complete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(complete ? Theme.signal : .orange)
                     }
@@ -113,15 +113,15 @@ struct MaintenanceView: View {
             } footer: {
                 switch backup.state {
                 case .running:
-                    Text("Keep Lens open and the glasses nearby. If the link drops or you stop, what was copied is kept on your computer and it carries on from there.")
+                    Text("Tieni l’app aperta e gli occhiali vicini. Se cade il collegamento o lo fermi, la parte copiata resta sul tuo computer e si riparte da lì.")
                 case .done(let complete, _):
                     Text(complete
-                        ? "The copy is on your computer, in glasses-relay/backup. It holds the glasses' pairing keys, so it stays there."
-                        : "Something could not be read. On your computer, run relay/tools/verify-backup.mjs to see what.")
+                        ? "La copia è sul tuo computer, in glasses-relay/backup. Contiene le chiavi di abbinamento degli occhiali, quindi resta lì."
+                        : "Qualcosa non si è potuto leggere. Sul tuo computer avvia relay/tools/verify-backup.mjs per vedere cosa.")
                 default:
                     Text(link.connected
-                        ? "Copies what only these glasses have to your computer (their Bluetooth address, calibration and keys in the first couple of minutes, then the boot code and the font) and checks the rest. It only reads: nothing on the glasses is changed. Half an hour to an hour in all; you can keep using the glasses."
-                        : "Connect the glasses to back them up.")
+                        ? "Copia sul tuo computer quello che hanno solo questi occhiali (indirizzo Bluetooth, calibrazione e chiavi nei primi due minuti, poi il codice di avvio e il carattere) e controlla il resto. Legge soltanto: sugli occhiali non cambia niente. In tutto da mezz’ora a un’ora; intanto puoi continuare a usarli."
+                        : "Collega gli occhiali per fare il backup.")
                 }
             }
 
@@ -133,7 +133,7 @@ struct MaintenanceView: View {
                         Button {
                             compass.checkingUntil == nil ? compass.checkWhileWalking() : compass.stopChecking()
                         } label: {
-                            Label(compass.checkingUntil == nil ? "Check while I walk, for 15 minutes" : "Stop checking",
+                            Label(compass.checkingUntil == nil ? "Controlla mentre cammino, per 15 minuti" : "Ferma il controllo",
                                   systemImage: "figure.walk")
                         }
                         .disabled(!link.connected)
@@ -145,13 +145,13 @@ struct MaintenanceView: View {
                 Button(role: .destructive) {
                     confirmCompass = true
                 } label: {
-                    Label(compass.setUp ? "Set up again" : "Set up", systemImage: "location.north.line")
+                    Label(compass.setUp ? "Configura di nuovo" : "Configura", systemImage: "location.north.line")
                 }
                 .disabled(!link.connected)
                 .confirmationDialog(
-                    compass.setUp ? "Set up the compass again?" : "Set up the compass?", isPresented: $confirmCompass, titleVisibility: .visible
+                    compass.setUp ? "Configurare di nuovo la bussola?" : "Configurare la bussola?", isPresented: $confirmCompass, titleVisibility: .visible
                 ) {
-                    Button(compass.setUp ? "Forget it and set up again" : "Set up", role: compass.setUp ? .destructive : nil) {
+                    Button(compass.setUp ? "Dimentica e configura di nuovo" : "Configura", role: compass.setUp ? .destructive : nil) {
                         Task {
                             if compass.setUp { try? await compass.forget() }
                             settingUpCompass = true
@@ -159,19 +159,19 @@ struct MaintenanceView: View {
                     }
                 } message: {
                     Text(compass.setUp
-                        ? "The glasses and Lens forget which way your head faces, the walks checked so far and the correction. The set-up takes about two minutes, with the phone's Compass app beside you."
-                        : "About two minutes, with the phone's Compass app beside you.")
+                        ? "Gli occhiali e l’app dimenticano dove guarda la tua testa, le camminate controllate finora e la correzione. La configurazione dura circa due minuti, con l’app Bussola del telefono accanto."
+                        : "Circa due minuti, con l’app Bussola del telefono accanto.")
                 }
             } header: {
-                Text("Compass")
+                Text("Bussola")
             } footer: {
-                Text("The glasses save their compass set-up and keep it through a restart; Lens holds a copy and gives it back if they lose it. Lens tells them how far magnetic north is from true north here, and while you walk a route it checks their heading against the way you are going: sums of angles only, never where you are.")
+                Text("Gli occhiali salvano la configurazione della bussola e la tengono anche dopo un riavvio; l’app ne conserva una copia e la ridà se la perdono. L’app dice loro quanto il nord magnetico qui si scosta da quello vero e, mentre fai un percorso a piedi, confronta la loro direzione con quella in cui vai: solo somme di angoli, mai dove sei.")
             }
             .task(id: link.connected) { await compass.sync() }
 
             Section {
                 if storageBusy {
-                    HStack { ProgressView(); Text("Working on the glasses' storage") }
+                    HStack { ProgressView(); Text("Lavoro sulla memoria degli occhiali") }
                 }
                 Toggle(isOn: Binding(
                     get: { keepsSound },
@@ -179,35 +179,35 @@ struct MaintenanceView: View {
                         if !on { confirmStopKeeping = true } else if GlassesStorage.mayTakeArea() { keepSound(true) } else { confirmArea = true }
                     }
                 )) {
-                    Label("Keep sound on the glasses while the phone is away", systemImage: "waveform.badge.plus")
+                    Label("Conserva l’audio sugli occhiali quando il telefono è lontano", systemImage: "waveform.badge.plus")
                 }
                 .disabled(storageBusy || !link.connected)
                 Button(role: .destructive) {
                     confirmForget = true
                 } label: {
-                    Label("Forget what the glasses are holding", systemImage: "trash")
+                    Label("Cancella quello che gli occhiali conservano", systemImage: "trash")
                 }
                 .disabled(storageBusy || !link.connected)
                 if let storageNote {
                     Text(storageNote).font(.footnote).foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Lens asks once, when glasses that never did this first connect, and the glasses remember it. Sound heard while the phone is away is kept on the glasses' own storage, for hours, and fetched when the phone is back; their settings and compass are saved there too. Off means sound heard away from the phone is lost after a few minutes. The storage was the stock firmware's: its saved data is erased the first time this is on, after the glasses have tested one unused block.")
+                Text("L’app lo chiede una volta, al primo collegamento di occhiali che non l’hanno mai fatto, e gli occhiali se lo ricordano. L’audio sentito quando il telefono è lontano resta nella memoria degli occhiali, per ore, e viene scaricato quando il telefono torna; lì si salvano anche impostazioni e bussola. Da spento, l’audio sentito lontano dal telefono si perde dopo pochi minuti. Quella memoria era del firmware originale: i suoi dati salvati vengono cancellati la prima volta che accendi questa opzione, dopo che gli occhiali hanno provato un blocco non usato.")
             }
             .alert(AreaQuestion.title, isPresented: $confirmArea) {
-                Button("Yes") {
+                Button("Sì") {
                     GlassesStorage.answerArea(true)
                     keepSound(true)
                 }
-                Button("Not now", role: .cancel) {}
+                Button("Non ora", role: .cancel) {}
             } message: {
                 Text(AreaQuestion.words)
             }
-            .confirmationDialog("Erase the sound the glasses are holding? What the phone has not fetched is lost.", isPresented: $confirmForget, titleVisibility: .visible) {
-                Button("Forget it", role: .destructive) { forgetStored() }
+            .confirmationDialog("Cancellare l’audio che gli occhiali conservano? Quello che il telefono non ha scaricato va perso.", isPresented: $confirmForget, titleVisibility: .visible) {
+                Button("Cancella", role: .destructive) { forgetStored() }
             }
-            .confirmationDialog("Stop keeping sound on the glasses? Sound heard while the phone is away will then be lost after a few minutes, and what the glasses hold now and the phone has not fetched is erased. Lens will not switch this back on by itself.", isPresented: $confirmStopKeeping, titleVisibility: .visible) {
-                Button("Stop and erase", role: .destructive) { keepSound(false) }
+            .confirmationDialog("Smettere di conservare l’audio sugli occhiali? Quello sentito quando il telefono è lontano andrà perso dopo pochi minuti, e quello che gli occhiali hanno ora e il telefono non ha scaricato viene cancellato. L’app non lo riaccende da sola.", isPresented: $confirmStopKeeping, titleVisibility: .visible) {
+                Button("Smetti e cancella", role: .destructive) { keepSound(false) }
             }
             .task(id: link.connected) {
                 guard link.connected else { return }
@@ -215,63 +215,63 @@ struct MaintenanceView: View {
             }
 
             Section {
-                Toggle("Slower processor while the display is off", isOn: $slowClock)
-                Text("What can go wrong: listening may stutter or lose a little sound. The glasses notice and go back to full speed by themselves.")
+                Toggle("Processore più lento a display spento", isOn: $slowClock)
+                Text("Cosa può succedere: l’ascolto può andare a scatti o perdere un po’ di audio. Gli occhiali se ne accorgono e tornano da soli a piena velocità.")
                     .font(.footnote).foregroundStyle(Theme.dim)
-                Toggle("Deeper rest while folded", isOn: $deeperRest)
-                Text("Folded for twenty seconds, the radio sleeps between its events, the processor goes at half pace and the phone is asked to wait up to a second and a half for the glasses. What can go wrong: the link may drop while they are folded; opening them puts everything back.")
+                Toggle("Riposo più profondo da chiusi", isOn: $deeperRest)
+                Text("Dopo venti secondi da chiusi, la radio dorme tra un evento e l’altro, il processore va a metà ritmo e al telefono si chiede di aspettare gli occhiali fino a un secondo e mezzo. Cosa può succedere: il collegamento può cadere mentre sono chiusi; aprendoli torna tutto come prima.")
                     .font(.footnote).foregroundStyle(Theme.dim)
-                Toggle("Deep sleep after \(LensDefaults.deepSleepMinutes) minutes folded", isOn: $deepSleep)
-                Text("The glasses end the link and stop advertising, as the maker's firmware does, until they are opened or put on a charger; Lens finds them again a few seconds after. Nothing reaches them meanwhile.")
+                Toggle("Sonno profondo dopo \(LensDefaults.deepSleepMinutes) minuti da chiusi", isOn: $deepSleep)
+                Text("Gli occhiali chiudono il collegamento e smettono di farsi trovare, come fa il firmware del produttore, finché non li apri o li metti in carica; l’app li ritrova pochi secondi dopo. Nel frattempo non gli arriva niente.")
                     .font(.footnote).foregroundStyle(Theme.dim)
                 if let power = ears.status?.power {
                     if slowClock {
-                        Text(power & 4 != 0 ? "The glasses went back to full pace: half was too slow for what they were doing."
-                            : power & 2 != 0 ? "At half pace now." : power & 1 != 0 ? "Allowed; at full pace now." : "Not taken up yet.")
+                        Text(power & 4 != 0 ? "Gli occhiali sono tornati a pieno ritmo: a metà erano troppo lenti per quello che stavano facendo."
+                            : power & 2 != 0 ? "Ora a metà ritmo." : power & 1 != 0 ? "Permesso; ora a pieno ritmo." : "Non ancora applicato.")
                             .font(.footnote).foregroundStyle(Theme.dim)
                     }
                     if deeperRest || deepSleep {
-                        Text(power & 256 != 0 ? "The glasses restarted while resting folded in one of these ways."
-                            : power & 96 != 0 ? "Resting folded in these ways is allowed." : "Resting folded in these ways is not taken up yet.")
+                        Text(power & 256 != 0 ? "Gli occhiali si sono riavviati mentre riposavano chiusi in uno di questi modi."
+                            : power & 96 != 0 ? "Il riposo da chiusi in questi modi è permesso." : "Il riposo da chiusi in questi modi non è ancora applicato.")
                             .font(.footnote).foregroundStyle(Theme.dim)
                     }
                 } else if (slowClock || deeperRest || deepSleep) && link.connected {
-                    Text("These glasses' firmware does not have these, or has not answered yet.")
+                    Text("Il firmware di questi occhiali non ha queste opzioni, oppure non ha ancora risposto.")
                         .font(.footnote).foregroundStyle(Theme.dim)
                 }
                 if let note = ears.trialNote {
                     ProblemBanner(text: note)
                 }
             } header: {
-                Text("Battery")
+                Text("Batteria")
             } footer: {
-                Text("Ways to make the batteries last longer. All are off whenever the glasses start, and are taken up within ten seconds while Lens is listening. If the glasses restart, Lens switches all of them off here.")
+                Text("Modi per far durare di più le batterie. A ogni avvio degli occhiali sono tutti spenti, e si applicano entro dieci secondi mentre l’app è in ascolto. Se gli occhiali si riavviano, l’app li spegne tutti qui.")
             }
 
             Section {
                 NavigationLink {
                     FirmwareUpdateView()
                 } label: {
-                    Label("Install from the stock firmware", systemImage: "arrow.uturn.backward.circle")
+                    Label("Installa dal firmware originale", systemImage: "arrow.uturn.backward.circle")
                 }
             } footer: {
-                Text("Only for a first install, or after a Roll Back: sends the whole package to glasses that are on the stock firmware.")
+                Text("Solo per la prima installazione o dopo un Roll Back: manda tutto il pacchetto a occhiali che hanno il firmware originale.")
             }
 
             Section {
                 NavigationLink {
                     OnPhoneSpeechTrial()
                 } label: {
-                    Label("Speech trial", systemImage: "waveform.and.mic")
+                    Label("Prova della voce", systemImage: "waveform.and.mic")
                 }
             } footer: {
-                Text("Tests whether this iPhone can turn what the glasses hear into text by itself, also while it is locked.")
+                Text("Prova se questo iPhone riesce da solo a trasformare in testo quello che sentono gli occhiali, anche da bloccato.")
             }
 
             Section {
                 ForEach(ExtraMemory.Step.allCases, id: \.self) { step in
                     if step == .retain {
-                        Picker("Clock off for", selection: $memoryOff) {
+                        Picker("Clock fermo per", selection: $memoryOff) {
                             ForEach(ExtraMemory.OffTime.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         .disabled(memoryBusy)
@@ -283,18 +283,18 @@ struct MaintenanceView: View {
                         Text(words).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Button("Check the pattern now") { checkMemoryPattern() }
+                Button("Controlla ora lo schema") { checkMemoryPattern() }
                     .disabled(memoryBusy || !link.connected || memory?.waiting != true)
-                Button("Let the clock go again") { releaseMemory() }
+                Button("Fai ripartire il clock") { releaseMemory() }
                     .disabled(memoryBusy || !link.connected)
-                Text("Ends step 2, as a restart of the glasses does. The Extra memory switch under On the glasses holds the clock by itself.").font(.footnote).foregroundStyle(Theme.dim)
+                Text("Chiude il passo 2, come fa un riavvio degli occhiali. L’interruttore Memoria extra in Sugli occhiali tiene il clock da solo.").font(.footnote).foregroundStyle(Theme.dim)
                 if let memoryNote {
                     Text(memoryNote).font(.footnote).foregroundStyle(.orange)
                 }
             } header: {
-                Text("Extra memory")
+                Text("Memoria extra")
             } footer: {
-                Text("A test of memory the glasses have and do not use yet. Do the steps in order, by hand; each needs the one before it to have passed since the glasses last started. Step 5 needs only step 3, or the Extra memory switch on and ready. After each step a copy of the glasses' log goes to your relay.")
+                Text("Una prova della memoria che gli occhiali hanno e ancora non usano. Fai i passi in ordine, a mano; ognuno richiede che il precedente sia riuscito dall’ultimo avvio degli occhiali. Al passo 5 basta il passo 3, oppure l’interruttore Memoria extra acceso e pronto. Dopo ogni passo una copia del registro degli occhiali va al tuo computer.")
             }
             .task(id: link.connected) {
                 if !memoryBusy { memory = link.connected ? try? await link.memoryState() : nil }
@@ -313,26 +313,26 @@ struct MaintenanceView: View {
                 Button {
                     ears.askShipTest()
                 } label: {
-                    Label("Test ship mode (on the charger)", systemImage: "powersleep")
+                    Label("Prova la modalità spedizione (in carica)", systemImage: "powersleep")
                 }
                 // TODO: enable again, and take the line out, once the firmware that fixes this is on the glasses.
                 .disabled(true)
-                Text("Do not use yet: after this test the displays stayed off. A fix is being made.")
+                Text("Non usarla ancora: dopo questa prova i display sono rimasti spenti. La correzione è in lavorazione.")
                     .font(.footnote).foregroundStyle(.orange)
                 if let power = ears.status?.power, power & 7168 != 0 {
-                    Text(power & 1024 != 0 ? "Refused: the glasses are not on a charger. Nothing was written."
-                        : power & 2048 != 0 ? "Both batteries were asked. Take the glasses off the charger: if they go off, ship mode works; put them back on it to start them. If they are still running a minute later the glasses take the setting back out."
-                        : "Over: the glasses kept running, so the setting was taken back out. Their log says what each battery answered.")
+                    Text(power & 1024 != 0 ? "Rifiutata: gli occhiali non sono in carica. Non è stato scritto niente."
+                        : power & 2048 != 0 ? "La richiesta è arrivata a entrambe le batterie. Togli gli occhiali dalla carica: se si spengono, la modalità spedizione funziona; rimettili in carica per accenderli. Se dopo un minuto sono ancora accesi, gli occhiali annullano l’impostazione."
+                        : "Finita: gli occhiali sono rimasti accesi, quindi l’impostazione è stata annullata. Il loro registro dice cosa ha risposto ogni batteria.")
                         .font(.footnote).foregroundStyle(Theme.dim)
                 }
             } header: {
-                Text("Ship mode")
+                Text("Modalità spedizione")
             } footer: {
-                Text("Ship mode is each battery cutting itself off, for when the glasses are empty, so that it is not drained further; only a charger brings them back, and they then start as from cold. It is not switched on for an empty battery yet. This tries it once with the charger connected, where it cannot leave the glasses dead, and is taken up within ten seconds while Lens is listening.")
+                Text("In modalità spedizione ogni batteria si stacca da sola quando gli occhiali sono scarichi, per non consumarsi ancora; li riaccende solo il caricatore, e ripartono come da freddi. Per ora non si attiva con la batteria scarica. Qui la provi una volta col caricatore collegato, dove non può lasciare gli occhiali morti, e si applica entro dieci secondi mentre l’app è in ascolto.")
             }
         }
         .onBackdrop()
-        .navigationTitle("Maintenance")
+        .navigationTitle("Manutenzione")
         .navigationDestination(isPresented: $settingUpCompass) { CompassSetupView() }
         .navigationBarTitleDisplayMode(.inline)
         .task { await check() }
@@ -370,12 +370,12 @@ struct MaintenanceView: View {
         case .done: return
         default:
             guard let published, link.connected else { update = same ? .current : .ready; break }
-            // A release is offered only when it is newer; an older one is under "Other versions".
+            // A release is offered only when it is newer; an older one is under "Altre versioni".
             switch published.version.standing(on: link.firmware) {
             case .newer: update = .ready
             case .current, .older: update = .current
             case .unknown: update = .checking
-            case .notOurs: update = .failed("The glasses run RayNeo's firmware. Use \"Install from the stock firmware\" below.")
+            case .notOurs: update = .failed("Gli occhiali hanno il firmware RayNeo. Usa \"Installa dal firmware originale\" qui sotto.")
             }
         }
     }
@@ -396,7 +396,7 @@ struct MaintenanceView: View {
                 // If they have not come back as the new build in three minutes, say so.
                 try? await Task.sleep(for: .seconds(180))
                 if update == .restarting {
-                    update = .failed("The glasses have not come back on the new build. If they show the stock firmware, the update was not written whole and they fell back safely: install from the stock firmware below.")
+                    update = .failed("Gli occhiali non sono tornati con la nuova versione. Se mostrano il firmware originale, l’aggiornamento non è stato scritto per intero e sono tornati indietro senza danni: installa dal firmware originale qui sotto.")
                 }
             } catch {
                 update = .failed(message(error))
@@ -413,8 +413,8 @@ struct MaintenanceView: View {
                 try await link.keepSound(on)
                 keepsSound = on
                 storageNote = on
-                    ? "The glasses now keep what they hear on their own storage while the phone is away."
-                    : "The glasses keep no sound on their storage now. Sound heard while the phone is away is lost after a few minutes."
+                    ? "Ora gli occhiali conservano nella loro memoria quello che sentono quando il telefono è lontano."
+                    : "Ora gli occhiali non conservano audio in memoria. Quello sentito quando il telefono è lontano si perde dopo pochi minuti."
             } catch {
                 storageNote = error.localizedDescription
                 if let keeps = try? await link.keepsSound() { keepsSound = keeps }
@@ -429,7 +429,7 @@ struct MaintenanceView: View {
             defer { storageBusy = false }
             do {
                 try await link.forgetStoredSound()
-                storageNote = "The glasses hold no sound now."
+                storageNote = "Ora gli occhiali non conservano audio."
             } catch {
                 storageNote = error.localizedDescription
             }

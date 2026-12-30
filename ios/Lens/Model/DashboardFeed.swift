@@ -50,7 +50,7 @@ final class DashboardFeed {
     static let shared = DashboardFeed()
 
     /// One line for Settings: when the feed last went out, or why it did not.
-    private(set) var status = "Not sent yet."
+    private(set) var status = "Non ancora mandato."
     /// What was last put together for the glasses, for showing here too.
     private(set) var shown: DashboardFeedBody?
 
@@ -134,7 +134,7 @@ final class DashboardFeed {
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
-        if !locationAllowed { status = "Location access is off. Allow it in Settings > Privacy > Location Services > Lens." }
+        if !locationAllowed { status = "L'accesso alla posizione è spento. Consentilo in Impostazioni > Privacy e sicurezza > Localizzazione > Occhiali." }
         return locationAllowed
     }
 
@@ -165,7 +165,7 @@ final class DashboardFeed {
             default: granted = false
             }
             calendarEnabled = granted
-            if !granted { status = "Calendar access is off. Allow it in Settings > Privacy > Calendars > Lens." }
+            if !granted { status = "L'accesso al calendario è spento. Consentilo in Impostazioni > Privacy e sicurezza > Calendari > Occhiali." }
         } else {
             calendarEnabled = false
         }
@@ -217,8 +217,8 @@ final class DashboardFeed {
         if BrainMode.isPhone {
             await refreshWeather()
             shown = DashboardFeedBody(events: await withTravel(upcomingEvents()), weather: weather, phoneBattery: batteryPercent(), phoneCharging: charging())
-            let missing = weatherEnabled && weather == nil ? " The weather is not there: \(weatherProblem.isEmpty ? "location access is off" : weatherProblem)." : ""
-            status = "Brought up to date at \(Date().formatted(date: .omitted, time: .shortened)), on this phone.\(missing)"
+            let missing = weatherEnabled && weather == nil ? " Il meteo non c'è: \(weatherProblem.isEmpty ? "l'accesso alla posizione è spento" : weatherProblem)." : ""
+            status = "Aggiornato alle \(Date().formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT")))), su questo telefono.\(missing)"
             lastBody = nil
             return
         }
@@ -238,9 +238,9 @@ final class DashboardFeed {
             lastBody = body
             lastSent = Date()
             let time = Date().formatted(date: .omitted, time: .shortened)
-            let calendarPart = calendarEnabled ? "\(count) calendar \(count == 1 ? "entry" : "entries")" : "no calendar"
-            let weatherPart = !weatherEnabled ? "no weather" : (weather == nil ? "weather unavailable: \(weatherProblem.isEmpty ? "location access is off" : weatherProblem)" : "weather")
-            status = "Sent at \(time): \(calendarPart), \(weatherPart)."
+            let calendarPart = calendarEnabled ? "\(count) \(count == 1 ? "appuntamento" : "appuntamenti") in calendario" : "niente calendario"
+            let weatherPart = !weatherEnabled ? "niente meteo" : (weather == nil ? "meteo non disponibile: \(weatherProblem.isEmpty ? "l'accesso alla posizione è spento" : weatherProblem)" : "weather")
+            status = "Mandato alle \(time): \(calendarPart), \(weatherPart)."
             await RemindersBridge.shared.sync()
         } catch {
             if let words = RelayCall.problem(error) { status = words }
@@ -290,7 +290,7 @@ final class DashboardFeed {
         }
         guard Date().timeIntervalSince(weatherFetched) >= Self.weatherInterval else { return }
         guard let place = await currentCoordinate() else {
-            weatherProblem = "the phone could not find where it is"
+            weatherProblem = "il telefono non ha trovato dove si trova"
             return
         }
         do {

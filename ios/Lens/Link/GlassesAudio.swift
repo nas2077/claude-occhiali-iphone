@@ -500,7 +500,7 @@ enum GlassesAudio {
     }
 
     /// Thrown when the glasses' firmware has no stream to read.
-    static let unsupported = RNLink.Failure("The firmware on the glasses does not send what its microphone hears.")
+    static let unsupported = RNLink.Failure("Il firmware degli occhiali non manda quello che sente il microfono.")
 
     /// Reads the stream until the link drops (which throws) or the task is cancelled.
     ///
@@ -541,7 +541,7 @@ enum GlassesAudio {
                     on: told == want ? nil : want, push: push, have: have,
                     slowClock: await listener.slowClock(), folded: await listener.folded())
                 untold = 0
-            } catch let failure as RNLink.Failure where failure.message == "The glasses did not answer." && boot == nil {
+            } catch let failure as RNLink.Failure where failure.message == "Gli occhiali non hanno risposto." && boot == nil {
                 // Never an answer about the stream: a firmware from before there was one.
                 throw unsupported
             }

@@ -112,27 +112,27 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             RecordView()
-                .tabItem { Label("Record", systemImage: "record.circle") }
+                .tabItem { Label("Registra", systemImage: "record.circle") }
                 .tag(Tab.record)
             NavigateView()
-                .tabItem { Label("Drive", systemImage: "car") }
+                .tabItem { Label("Naviga", systemImage: "car") }
                 .tag(Tab.drive)
             // Made afresh when the first relay address is saved, so that they load.
             Group {
                 if alone {
-                    NeedsRelayView(title: "Memory", symbol: "calendar", words: "On this phone alone Lens keeps nothing of what is said, so there is nothing to look back at. With your own relay each day and each meeting is written up here.")
+                    NeedsRelayView(title: "Memoria", symbol: "calendar", words: "Con il solo telefono non si conserva niente di quello che si dice, quindi non c'è niente da rivedere. Con il tuo computer ogni giorno e ogni riunione vengono scritti qui.")
                 } else {
                     MemoryView().id(relayAddress.isEmpty)
                 }
             }
-                .tabItem { Label("Memory", systemImage: "calendar") }
+                .tabItem { Label("Memoria", systemImage: "calendar") }
                 .tag(Tab.meetings)
             GlassesView()
                 .id("\(relayAddress.isEmpty) \(alone)")
-                .tabItem { Label("Glasses", systemImage: "eyeglasses") }
+                .tabItem { Label("Occhiali", systemImage: "eyeglasses") }
                 .tag(Tab.glasses)
             SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tabItem { Label("Impostazioni", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -187,7 +187,7 @@ struct RootView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "location.north.line.fill").foregroundStyle(Theme.signal)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Driving to \(navigator.destination)").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text("Verso \(navigator.destination)").font(.subheadline.weight(.semibold)).lineLimit(1)
                         if !navigator.toTurn.isEmpty {
                             Text("\(navigator.toTurn), \(navigator.instruction)").font(Theme.readout(.caption)).lineLimit(1)
                         }
@@ -197,8 +197,8 @@ struct RootView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows the route")
-            Button("End") { navigator.stop() }
+            .accessibilityHint("Mostra il percorso")
+            Button("Fine") { navigator.stop() }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.alarm)
                 .padding(.horizontal, 14)

@@ -53,7 +53,7 @@ struct PhoneFirst: AIProvider {
                                 case .done(let reply): return reply
                                 }
                             }
-                            throw AIError(kind: .cut, message: "The answer stopped in the middle.")
+                            throw AIError(kind: .cut, message: "La risposta si è fermata a metà.")
                         } catch let error as AIError where begun {
                             // Part of it is on the lens: another answer cannot follow it.
                             throw Begun(error: error)
@@ -87,8 +87,8 @@ struct PhoneFirst: AIProvider {
         }
         guard let account else {
             if order != .phone, order != .accountOnly, let local { return try await ask(local, request) }
-            throw AIError(kind: .noKey, message: phone.map { $0.missing?.message ?? "The model on the phone cannot do this." }.map { "\($0) Add an AI key in Settings for this." }
-                ?? "There is no AI key yet. Add one in Settings.")
+            throw AIError(kind: .noKey, message: phone.map { $0.missing?.message ?? "Il modello sul telefono non può farlo." }.map { "\($0) Per questo aggiungi una chiave IA nelle Impostazioni." }
+                ?? "Manca la chiave IA. Aggiungila nelle Impostazioni.")
         }
         do {
             return try await ask(account, request)

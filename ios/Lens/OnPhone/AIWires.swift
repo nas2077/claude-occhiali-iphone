@@ -69,23 +69,23 @@ struct WireFailure: Error {
         let about = "\(param) \(code) \(message)"
         func made(_ kind: AIError.Kind, _ words: String) -> WireFailure { WireFailure(error: AIError(kind: kind, message: words), about: about) }
 
-        if fits(code, blocked) { return made(.blocked, "\(label) declined that request.") }
+        if fits(code, blocked) { return made(.blocked, "\(label) ha rifiutato la richiesta.") }
         if status == 402 || fits(code, noCredit) || fits(type, noCredit) || (status == 400 && fits(message, "credit balance")) {
-            return made(.credit, "\(label): your account has no credit left or has reached its limit.")
+            return made(.credit, "\(label): il tuo account ha finito il credito o ha raggiunto il limite.")
         }
         if status == 401 || status == 403 || code == "authentication" || ["authentication_error", "permission_error"].contains(type) {
-            return made(.key, "\(label) did not accept your key. Check it in Settings.")
+            return made(.key, "\(label) non ha accettato la tua chiave. Controllala nelle Impostazioni.")
         }
         if status == 429 || code == "rate_limit_exceeded" || type == "rate_limit_error" {
-            return made(.rate, "\(label) is getting too many requests. Try again in a moment.")
+            return made(.rate, "\(label) sta ricevendo troppe richieste. Riprova tra poco.")
         }
-        if status == 404 { return made(.model, "\(label) does not know the model \u{201C}\(model)\u{201D}, or the address is wrong.") }
+        if status == 404 { return made(.model, "\(label) non conosce il modello \u{201C}\(model)\u{201D}, oppure l'indirizzo è sbagliato.") }
         if status == 413 || (status == 400 && fits("\(code) \(param) \(message)", "context.{0,20}(length|window|size)|max(imum)?[_ ](\\w+[_ ])?(tokens|context)|too many tokens|too long")) {
-            return made(.length, "\(label): that was too much text for the model \u{201C}\(model)\u{201D}.")
+            return made(.length, "\(label): testo troppo lungo per il modello \u{201C}\(model)\u{201D}.")
         }
-        if (300..<400).contains(status) { return made(.request, "\(label) sent the request on to another address. Lens does not follow it.") }
-        if [400, 422, 501].contains(status) { return made(.request, "\(label) did not accept the request.") }
-        return made(.server, "\(label) has a problem right now\(status > 0 ? " (\(status))" : ""). Try again in a moment.")
+        if (300..<400).contains(status) { return made(.request, "\(label) ha girato la richiesta a un altro indirizzo. L'app non lo segue.") }
+        if [400, 422, 501].contains(status) { return made(.request, "\(label) non ha accettato la richiesta.") }
+        return made(.server, "\(label) ha un problema in questo momento\(status > 0 ? " (\(status))" : ""). Riprova tra poco.")
     }
 }
 

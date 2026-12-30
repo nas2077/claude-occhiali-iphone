@@ -92,19 +92,19 @@ struct PhoneDay: Sendable, Equatable {
         let minutes = { (date: Date) in max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up))) }
         let degrees = "\(weather.temperature)\u{B0}\(weather.unit)"
         // Rain on the way matters more than the day's range, so it takes that place on the line.
-        if let start = weather.rainStart, start > now, start.timeIntervalSince(now) <= 3600 { return "Rain in \(minutes(start)) min \u{B7} \(degrees)" }
-        if let start = weather.rainStart, start <= now, let end = weather.rainEnd, end > now { return "Rain stops in \(minutes(end)) min \u{B7} \(degrees)" }
+        if let start = weather.rainStart, start > now, start.timeIntervalSince(now) <= 3600 { return "Pioggia tra \(minutes(start)) min \u{B7} \(degrees)" }
+        if let start = weather.rainStart, start <= now, let end = weather.rainEnd, end > now { return "Smette di piovere tra \(minutes(end)) min \u{B7} \(degrees)" }
         var range = ""
         if let high = weather.high, let low = weather.low { range = " \u{B7} H \(high)\u{B0} L \(low)\u{B0}" }
         return degrees + (weather.condition.isEmpty ? "" : " " + weather.condition) + range
     }
 
     private static func next(_ event: Event, _ now: Date) -> String {
-        if event.start <= now { return "Now: \(event.title) until \(clock(event.end))" }
+        if event.start <= now { return "Ora: \(event.title) fino alle \(clock(event.end))" }
         if let travel = event.travelMinutes {
             let leave = Int(((event.start.timeIntervalSince(now) - Double(travel) * 60 - margin) / 60).rounded(.up))
-            if leave <= 0 { return "Leave now \u{B7} \(event.title) at \(clock(event.start))" }
-            if leave <= 60 { return "Leave in \(leave) min \u{B7} \(event.title)" }
+            if leave <= 0 { return "Parti ora \u{B7} \(event.title) alle \(clock(event.start))" }
+            if leave <= 60 { return "Parti tra \(leave) min \u{B7} \(event.title)" }
         }
         return "Next: \(event.title) \u{B7} \(Calendar.current.isDate(event.start, inSameDayAs: now) ? clock(event.start) : dayTime(event.start))"
     }

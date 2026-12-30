@@ -35,7 +35,7 @@ struct AssistantName: Equatable, Sendable {
     /// Who gets the text, for the page that asks before listening.
     var provider: String {
         if isClaude { return "Claude, from Anthropic" }
-        return model.isEmpty ? "it goes by the name \(name) there" : "the model there is \(model)"
+        return model.isEmpty ? "lì si chiama \(name)" : "lì il modello è \(model)"
     }
 
     // MARK: Kept on the phone

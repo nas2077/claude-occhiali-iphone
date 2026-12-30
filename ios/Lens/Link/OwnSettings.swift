@@ -51,11 +51,11 @@ struct OwnSettings: Sendable, Equatable {
     var memoryWords: String? {
         switch memory {
         case .off: nil
-        case .ready: "Ready: checked since the glasses started."
-        case .notNow: "Not ready now. The glasses check it once, 75 seconds or more after they start, with a battery of 20% or more. They let it go while they are folded, resting, updating, too hot or cold, or below 10%."
-        case .testing: "In use by the test in Maintenance. Ready again once its pattern has been read back."
-        case .cutShort: "Off: the last check did not finish, so the glasses switched it off. Turn it on to try once more."
-        case .notAvailable(let why): "Not available until the glasses next start. " + ExtraMemory.refusal(why)
+        case .ready: "Pronta: controllata dall'accensione degli occhiali."
+        case .notNow: "Ora non è pronta. Gli occhiali la controllano una volta, 75 secondi o più dopo l'accensione, con almeno il 20% di batteria. La lasciano andare quando sono chiusi, a riposo, in aggiornamento, troppo caldi o freddi, o sotto il 10%."
+        case .testing: "In uso dalla prova in Manutenzione. Torna pronta quando il suo modello è stato riletto."
+        case .cutShort: "Spenta: l'ultimo controllo non è finito, quindi gli occhiali l'hanno spenta. Accendila per riprovare."
+        case .notAvailable(let why): "Non disponibile fino alla prossima accensione degli occhiali. " + ExtraMemory.refusal(why)
         }
     }
 

@@ -3,21 +3,21 @@ import Foundation
 /// Why no install package was made: the step that stopped it, in plain words.
 struct InstallProblem: LocalizedError, Equatable {
     enum Step: String, Sendable, CaseIterable {
-        case release = "Reading the release description"
-        case space = "Looking for free space"
-        case pieces = "Checking the io-local files"
-        case stock = "Checking RayNeo's file"
-        case image = "Building the firmware"
-        case list = "Writing the file list"
-        case packing = "Packing"
-        case audit = "Auditing the package"
-        case result = "Comparing with the published package"
-        case saving = "Saving the package"
+        case release = "Leggo la descrizione della versione"
+        case space = "Controllo lo spazio libero"
+        case pieces = "Controllo i file di io-local"
+        case stock = "Controllo il file di RayNeo"
+        case image = "Costruisco il firmware"
+        case list = "Scrivo l'elenco dei file"
+        case packing = "Comprimo"
+        case audit = "Verifico il pacchetto"
+        case result = "Confronto con il pacchetto pubblicato"
+        case saving = "Salvo il pacchetto"
     }
 
     let step: Step
     let words: String
-    var errorDescription: String? { "\(step.rawValue): \(words) No package was made, and nothing was sent to the glasses." }
+    var errorDescription: String? { "\(step.rawValue): \(words) Nessun pacchetto creato, e agli occhiali non è stato mandato niente." }
 }
 
 /// What the project publishes about one release, beside its own two files: how the parts are joined,

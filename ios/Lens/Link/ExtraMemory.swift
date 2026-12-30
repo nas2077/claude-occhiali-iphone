@@ -13,21 +13,21 @@ enum ExtraMemory {
 
         var title: String {
             switch self {
-            case .read: "1 Read the clock and memory values"
-            case .hold: "2 Keep the memory's clock on"
-            case .words: "3 Try six words"
-            case .all: "4 Test all 64 MB"
-            case .retain: "5 Does the memory keep its contents with the clock off?"
+            case .read: "1 Leggi orologio e valori della memoria"
+            case .hold: "2 Tieni acceso l'orologio della memoria"
+            case .words: "3 Prova sei parole"
+            case .all: "4 Controlla tutti i 64 MB"
+            case .retain: "5 La memoria tiene il contenuto con l'orologio spento?"
             }
         }
 
         var explained: String {
             switch self {
-            case .read: "Only reads: the display shows a message, and then the glasses wait up to half a minute for it to stand still."
-            case .hold: "Nothing touches the memory yet; leave it on for ten minutes to see what it costs the batteries."
-            case .words: "This is the first real touch of the memory. If the glasses stop responding, hold the crown for 10 seconds."
-            case .retain: "Writes a pattern to 1 MB, lets the clock go for the time chosen, then reads it back. Meanwhile use the glasses, fold them or close Lens as you like: they count only the time the clock is off, and keep the result until they restart. Choose Until I ask to leave it for a night, folded. 30 seconds is weak proof. If the glasses stop responding, hold the crown for 10 seconds."
-            case .all: "Takes a few minutes with the glasses open beside the phone. If they stop responding, hold the crown for 10 seconds."
+            case .read: "Solo lettura: lo schermo mostra un messaggio, poi gli occhiali aspettano fino a mezzo minuto che resti fermo."
+            case .hold: "Ancora niente tocca la memoria; lascialo acceso dieci minuti per vedere quanto costa alle batterie."
+            case .words: "Questo è il primo vero contatto con la memoria. Se gli occhiali non rispondono più, tieni premuta la rotella per 10 secondi."
+            case .retain: "Scrive un modello su 1 MB, spegne l'orologio per il tempo scelto, poi lo rilegge. Intanto usa gli occhiali, chiudili o chiudi l'app come vuoi: contano solo il tempo con l'orologio spento, e tengono il risultato finché non si riavviano. Scegli Finché non chiedo per lasciarlo una notte, chiusi. 30 secondi è una prova debole. Se gli occhiali non rispondono più, tieni premuta la rotella per 10 secondi."
+            case .all: "Dura qualche minuto con gli occhiali aperti accanto al telefono. Se non rispondono più, tieni premuta la rotella per 10 secondi."
             }
         }
     }
@@ -41,7 +41,7 @@ enum ExtraMemory {
             case .halfMinute: "30 s"
             case .tenMinutes: "10 min"
             case .hour: "1 h"
-            case .untilAsked: "Until I ask"
+            case .untilAsked: "Finché non chiedo"
             }
         }
     }
@@ -99,7 +99,7 @@ enum ExtraMemory {
     static func ask(_ session: GlassesSession, _ json: String = "{}", patience: Duration = .seconds(4), kind: Int = kind) async throws -> State {
         let got = try await session.storage([GlassesBackup.Ask(k: kind, j: json)], patience: patience)
         guard let answer = got.first(where: { $0.kind == kind }), let state = state(json: answer.json) else {
-            throw RNLink.Failure("The glasses did not answer. Their firmware may not have this: update the glasses, then try again.")
+            throw RNLink.Failure("Gli occhiali non hanno risposto. Forse il loro firmware non ha questa funzione: aggiorna gli occhiali e riprova.")
         }
         return state
     }
@@ -128,7 +128,7 @@ enum ExtraMemory {
         var state = try await ask(session, "{\"step\":\(number)}")
         if let word = state.refused {
             note("extra memory: step \(step.rawValue) refused (\(word))")
-            throw RNLink.Failure(number == checkNumber && word == "order" ? "No pattern is waiting in the glasses. They may have restarted; do step 5 again." : refusal(word))
+            throw RNLink.Failure(number == checkNumber && word == "order" ? "Negli occhiali non c'è nessun modello in attesa. Forse si sono riavviati; rifai il passo 5." : refusal(word))
         }
         // Asked to check, the glasses may take some seconds to begin; folded meanwhile, they go on waiting.
         var looks = 0
@@ -142,12 +142,12 @@ enum ExtraMemory {
                 throw CancellationError()
             } catch {
                 note("extra memory: no answer during step \(step.rawValue)")
-                throw RNLink.Failure("The glasses stopped answering during step \(step.rawValue). If the display is dead too, hold the crown for 10 seconds. Once they are back, read their log: the lines that begin [LAST] say how far it got.")
+                throw RNLink.Failure("Gli occhiali hanno smesso di rispondere durante il passo \(step.rawValue). Se anche lo schermo è morto, tieni premuta la rotella per 10 secondi. Quando tornano, leggi il loro registro: le righe che iniziano con [LAST] dicono dove è arrivato.")
             }
         }
         guard let words = words(state, step) else {
             note("extra memory: the glasses restarted during step \(step.rawValue)")
-            throw RNLink.Failure("The glasses restarted during step \(step.rawValue). Read their log: the lines that begin [LAST] say how far it got.")
+            throw RNLink.Failure("Gli occhiali si sono riavviati durante il passo \(step.rawValue). Leggi il loro registro: le righe che iniziano con [LAST] dicono dove è arrivato.")
         }
         note("extra memory: step \(step.rawValue): \(words)")
         return state
@@ -167,28 +167,28 @@ enum ExtraMemory {
         case .notMade: return nil
         case .going:
             switch step {
-            case .all: return "Under way: \(state.percent)%."
+            case .all: return "In corso: \(state.percent)%."
             case .retain:
-                guard state.waiting else { return "Under way." }
-                let soFar = "The pattern is in the memory. The clock has been off for \(time(state.offSeconds))"
-                return state.wantSeconds == 0 ? soFar + "; check it whenever you like."
-                    : soFar + " of \(time(state.wantSeconds)). The glasses then check it by themselves, once they are open."
+                guard state.waiting else { return "In corso." }
+                let soFar = "Il modello è in memoria. L'orologio è spento da \(time(state.offSeconds))"
+                return state.wantSeconds == 0 ? soFar + "; controllalo quando vuoi."
+                    : soFar + " su \(time(state.wantSeconds)). Poi gli occhiali lo controllano da soli, quando sono aperti."
 
-            default: return "Under way."
+            default: return "In corso."
             }
-        case .failed: return "Did not pass: " + reason(state, step)
-        case .stopped: return "Stopped before the end: " + reason(state, step)
+        case .failed: return "Non superato: " + reason(state, step)
+        case .stopped: return "Fermato prima della fine: " + reason(state, step)
         case .passed:
             switch step {
-            case .read: return "Passed: the memory is set up, and its clock goes on and off with the display."
-            case .hold: return state.held ? "Passed: the clock is kept on." : "Passed; the clock has been let go since."
-            case .words: return "Passed: six words were written, read back and put back."
+            case .read: return "Superato: la memoria è configurata, e il suo orologio si accende e spegne con lo schermo."
+            case .hold: return state.held ? "Superato: l'orologio resta acceso." : "Superato; da allora l'orologio è stato lasciato andare."
+            case .words: return "Superato: sei parole scritte, rilette e rimesse a posto."
             case .retain:
-                return state.changed == 0 ? "Passed: all of 1 MB was still as written after \(time(state.offSeconds)) with the clock off."
-                    : "Not kept: \(state.changed) of 262144 words (\(state.flipped) bits) changed in \(time(state.offSeconds)) with the clock off."
+                return state.changed == 0 ? "Superato: tutto 1 MB era ancora com'era scritto dopo \(time(state.offSeconds)) con l'orologio spento."
+                    : "Non conservato: \(state.changed) parole su 262144 (\(state.flipped) bit) cambiate in \(time(state.offSeconds)) con l'orologio spento."
             case .all:
-                let speeds = "\(state.wrote / 1024) MB a second written, \(state.read / 1024) read."
-                return "Passed: \(state.kilobytes / 1024) MB, all of it written and read back. \(speeds)"
+                let speeds = "\(state.wrote / 1024) MB al secondo in scrittura, \(state.read / 1024) in lettura."
+                return "Superato: \(state.kilobytes / 1024) MB, tutti scritti e riletti. \(speeds)"
             }
         }
     }
@@ -202,33 +202,33 @@ enum ExtraMemory {
     }
 
     private static func reason(_ state: State, _ step: Step) -> String {
-        guard let why = step == .retain ? state.retainWhy : state.why else { return "the glasses did not say why." }
-        if why == "word", let address = state.address { return "the word at \(address) did not read back." }
+        guard let why = step == .retain ? state.retainWhy : state.why else { return "gli occhiali non hanno detto perché." }
+        if why == "word", let address = state.address { return "la parola a \(address) non è tornata uguale." }
         return refusal(why)
     }
 
     /// The glasses' word for why not, in plain words.
     static func refusal(_ word: String) -> String {
         switch word {
-        case "early": "The glasses started less than 75 seconds ago. Try again in a minute."
-        case "latch": "A restart now would start the glasses' original software, so nothing is tried."
-        case "update": "The glasses are being updated. Try again when that is done."
-        case "folded": "The glasses are folded or at rest. Open them and try again."
-        case "battery": "A battery is below 20%, or not read yet. Charge the glasses first."
-        case "warm": "The batteries are too warm, or have not been read yet. Try again later."
-        case "busy": "A step is still under way."
-        case "order": "The step before this one has to pass first, since the glasses last started."
-        case "held": "The clock is being kept on. Let it go first."
-        case "nothold": "The memory's clock is not being kept on. Do step 2 first."
-        case "silent": "One of the values could not be read."
-        case "unclocked": "The memory's controller has no clock, so nothing more is tried."
-        case "setup": "The memory is not set up as expected, so nothing more is tried."
-        case "plloff": "The memory's clock was off when it had to be on, so the memory was not touched further."
-        case "pllon": "The memory's clock stays on with the display still, which was not expected. Nothing more is tried."
-        case "unseen": "The display did not draw, or did not come to rest, in time. Try again on the home screen."
-        case "nomark": "The glasses could not save a note first, so the memory was not touched."
-        case "word": "A word did not read back."
-        default: "The glasses would not (\(word))."
+        case "early": "Gli occhiali si sono accesi da meno di 75 secondi. Riprova tra un minuto."
+        case "latch": "Un riavvio adesso farebbe partire il software originale degli occhiali, quindi non si prova niente."
+        case "update": "Gli occhiali si stanno aggiornando. Riprova quando hanno finito."
+        case "folded": "Gli occhiali sono chiusi o a riposo. Aprili e riprova."
+        case "battery": "Una batteria è sotto il 20%, o non è ancora stata letta. Prima carica gli occhiali."
+        case "warm": "Le batterie sono troppo calde, o non sono ancora state lette. Riprova più tardi."
+        case "busy": "C'è ancora un passo in corso."
+        case "order": "Prima deve riuscire il passo precedente, dall'ultima accensione degli occhiali."
+        case "held": "L'orologio viene tenuto acceso. Prima lascialo andare."
+        case "nothold": "L'orologio della memoria non è tenuto acceso. Prima fai il passo 2."
+        case "silent": "Non si è potuto leggere uno dei valori."
+        case "unclocked": "Il controller della memoria non ha orologio, quindi non si prova altro."
+        case "setup": "La memoria non è configurata come previsto, quindi non si prova altro."
+        case "plloff": "L'orologio della memoria era spento quando doveva essere acceso, quindi la memoria non è stata più toccata."
+        case "pllon": "L'orologio della memoria resta acceso con lo schermo fermo, e non era previsto. Non si prova altro."
+        case "unseen": "Lo schermo non ha disegnato, o non si è fermato, in tempo. Riprova dalla schermata principale."
+        case "nomark": "Gli occhiali non sono riusciti a salvare prima un appunto, quindi la memoria non è stata toccata."
+        case "word": "Una parola non è tornata uguale."
+        default: "Gli occhiali hanno detto no (\(word))."
         }
     }
 }

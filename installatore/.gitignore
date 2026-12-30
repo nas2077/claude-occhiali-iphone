@@ -1,0 +1,5 @@
+# Qui restano solo sul PC: programma, account e app con la chiave dentro.
+*
+!.gitignore
+!prepara.py
+!LEGGIMI.md

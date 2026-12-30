@@ -73,7 +73,7 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
                 if let ways = one["supportedGenerationMethods"]?.array, !ways.contains("generateContent") { return nil }
                 return (one["id"] ?? one["name"])?.string.map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 }
             }
-            guard !names.isEmpty else { throw AIError(kind: .garbled, message: "\(settings.provider.label) gave no list of models. Type the name instead.") }
+            guard !names.isEmpty else { throw AIError(kind: .garbled, message: "\(settings.provider.label) non ha dato l'elenco dei modelli. Scrivi tu il nome.") }
             return names
         } catch let failure as WireFailure {
             throw failure.error
@@ -88,7 +88,7 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
     }
 
     private static func noKey(_ settings: AISettings) -> AIError {
-        AIError(kind: .noKey, message: "There is no key for \(settings.provider.label) yet. Add it in Settings.")
+        AIError(kind: .noKey, message: "Manca la chiave per \(settings.provider.label). Aggiungila nelle Impostazioni.")
     }
 
     // MARK: Asking
@@ -110,7 +110,7 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
         if key == nil, settings.provider != .compatible {
             throw Self.noKey(settings)
         }
-        if asked.webSearches > 0, !can.contains(.web) { throw AIError(kind: .noWeb, message: "\(settings.provider.label) cannot search the web with these settings.") }
+        if asked.webSearches > 0, !can.contains(.web) { throw AIError(kind: .noWeb, message: "Con queste impostazioni \(settings.provider.label) non può cercare sul web.") }
         if settings.provider == .anthropic { return try await claude(asked, ClaudeWire(base: settings.base, key: key), stream, told) }
 
         let wire: any AIWire = switch settings.provider {
@@ -168,7 +168,7 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
             let strict = asked.schema != nil && !without.contains(.schema)
             let loose = ((asked.schema != nil && !strict) || inWords) && !without.contains(.json)
             if asked.webSearches > 0, without.contains(.web) {
-                throw AIError(kind: .noWeb, message: "\(settings.provider.label) cannot search the web with this model.")
+                throw AIError(kind: .noWeb, message: "Con questo modello \(settings.provider.label) non può cercare sul web.")
             }
             // The names for how hard to think differ from server to server, so one of one's own is told only what is set for it.
             let effort = without.contains(.effort) ? "" : asked.quickly ? settings.leastEffort : own ? "" : "low"
@@ -255,9 +255,9 @@ extension AIReply {
     }
 
     /// The words, or why there are none.
-    func words(from label: String = "The model") throws -> String {
-        if stop == .refusal { throw AIError(kind: .blocked, message: "\(label) declined that request.") }
-        if stop == .max, text.isEmpty { throw AIError(kind: .cut, message: "\(label) ran out of room before answering.") }
+    func words(from label: String = "Il modello") throws -> String {
+        if stop == .refusal { throw AIError(kind: .blocked, message: "\(label) ha rifiutato la richiesta.") }
+        if stop == .max, text.isEmpty { throw AIError(kind: .cut, message: "\(label) ha finito lo spazio prima di rispondere.") }
         return text
     }
 }
@@ -292,7 +292,7 @@ final class AITransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// Something the provider tells for nothing: it is not counted.
     func get(_ address: String, _ headers: [String: String], label: String) async throws -> JSONValue {
-        guard let url = URL(string: address) else { throw AIError(kind: .settings, message: "The address of \(label) is not right.") }
+        guard let url = URL(string: address) else { throw AIError(kind: .settings, message: "L'indirizzo di \(label) non è giusto.") }
         var http = URLRequest(url: url, timeoutInterval: 20)
         for (name, value) in headers { http.setValue(value, forHTTPHeaderField: name) }
         do {
@@ -302,13 +302,13 @@ final class AITransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             guard (200..<300).contains(status) else { throw WireFailure.from(label, "", status: status, said: (value[0] ?? value)["error"] ?? .null) }
             return value
         } catch let error as URLError {
-            throw try Self.lost(error, label, WireFailure(error: AIError(kind: .timeout, message: "\(label) took too long to answer.")))
+            throw try Self.lost(error, label, WireFailure(error: AIError(kind: .timeout, message: "\(label) ci ha messo troppo a rispondere.")))
         }
     }
 
     func post(_ asked: WireAsk, _ wire: any AIWire, label: String, _ request: AIRequest, _ told: @escaping @Sendable (String) -> Void) async throws -> WireRead {
         let call = wire.build(asked)
-        guard let url = URL(string: call.url) else { throw AIError(kind: .settings, message: "The address of \(label) is not right.") }
+        guard let url = URL(string: call.url) else { throw AIError(kind: .settings, message: "L'indirizzo di \(label) non è giusto.") }
         let seconds = Double(request.timeout.components.seconds) + Double(request.timeout.components.attoseconds) / 1e18
         let body = call.body.data
         var http = URLRequest(url: url, timeoutInterval: seconds)
@@ -351,7 +351,7 @@ final class AITransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     /// One try, within its time.
     private func once(_ request: URLRequest, _ asked: WireAsk, _ wire: any AIWire, _ label: String, _ seconds: Double, _ used: Used,
                       _ told: @escaping @Sendable (String) -> Void) async throws -> WireRead {
-        let late = WireFailure(error: AIError(kind: .timeout, message: "\(label) took too long to answer."))
+        let late = WireFailure(error: AIError(kind: .timeout, message: "\(label) ci ha messo troppo a rispondere."))
         return try await withThrowingTaskGroup(of: WireRead.self) { group in
             group.addTask { try await self.exchange(request, asked, wire, label, late, used, told) }
             group.addTask {
@@ -365,8 +365,8 @@ final class AITransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     private func exchange(_ request: URLRequest, _ asked: WireAsk, _ wire: any AIWire, _ label: String, _ late: WireFailure, _ used: Used,
                           _ told: @escaping @Sendable (String) -> Void) async throws -> WireRead {
-        let garbled = WireFailure(error: AIError(kind: .garbled, message: "\(label) sent something Lens could not read."))
-        let cut = WireFailure(error: AIError(kind: .cut, message: "\(label) stopped in the middle of an answer."))
+        let garbled = WireFailure(error: AIError(kind: .garbled, message: "\(label) ha mandato qualcosa che non riesco a leggere."))
+        let cut = WireFailure(error: AIError(kind: .cut, message: "\(label) si è fermato a metà di una risposta."))
         let bytes: URLSession.AsyncBytes
         let response: HTTPURLResponse
         do {
@@ -426,11 +426,11 @@ final class AITransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         case .cancelled: throw CancellationError()
         case .timedOut: return late
         case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
-            return WireFailure(error: AIError(kind: .reach, message: "The phone has no internet connection."), again: -1)
+            return WireFailure(error: AIError(kind: .reach, message: "Il telefono non ha connessione a internet."), again: -1)
         case .appTransportSecurityRequiresSecureConnection:
-            return WireFailure(error: AIError(kind: .reach, message: "iOS does not allow http:// to that address. Use the computer's number or its .local name, or https://."))
+            return WireFailure(error: AIError(kind: .reach, message: "iOS non permette http:// verso quell'indirizzo. Usa il numero del computer o il suo nome .local, oppure https://."))
         default:
-            return WireFailure(error: AIError(kind: .reach, message: "Lens can't reach \(label == "The AI server" ? "the AI server" : label)."), again: -1)
+            return WireFailure(error: AIError(kind: .reach, message: "Non riesco a raggiungere \(label == "Il server IA" ? "il server IA" : label)."), again: -1)
         }
     }
 

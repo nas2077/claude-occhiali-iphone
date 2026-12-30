@@ -57,22 +57,22 @@ enum DashboardWire {
 
         var words: String {
             switch outcome {
-            case .done: "Done."
+            case .done: "Fatto."
             case .refused:
-                "The glasses did not take it: " + (Answer.whys.indices.contains(why - 1) ? Answer.whys[why - 1] : "reason \(why)")
-                    + (widget.map { " (widget \($0 + 1))" } ?? "") + "."
-            case .busy: "The glasses are still storing something. Try again in a moment."
-            case .again: "It did not arrive whole. Try again."
-            case .noSuch: "There is no such dashboard on the glasses."
+                "Gli occhiali non l'hanno accettata: " + (Answer.whys.indices.contains(why - 1) ? Answer.whys[why - 1] : "motivo \(why)")
+                    + (widget.map { " (riquadro \($0 + 1))" } ?? "") + "."
+            case .busy: "Gli occhiali stanno ancora salvando qualcosa. Riprova tra poco."
+            case .again: "Non è arrivata intera. Riprova."
+            case .noSuch: "Questa schermata non c'è sugli occhiali."
             }
         }
 
         /// `Why::words` in the firmware's `io-local-layout/src/lib.rs`, in its order.
         private static let whys = [
-            "it is too large", "it is not a dashboard", "it is from another version", "its parts do not fit together", "its name is not one",
-            "it has too many parts", "a text is not one", "a condition is not one", "a page is not one", "it has no home page",
-            "a kind of widget is not known", "a style is not one", "a widget has what it cannot have", "a widget cannot show that field",
-            "a number is out of its range", "a widget is out of place", "a widget covers the signs",
+            "è troppo grande", "non è una schermata", "è di un'altra versione", "le sue parti non combaciano", "il nome non è valido",
+            "ha troppe parti", "un testo non è valido", "una condizione non è valida", "una pagina non è valida", "manca la pagina iniziale",
+            "un tipo di riquadro è sconosciuto", "uno stile non è valido", "un riquadro ha qualcosa che non può avere", "un riquadro non può mostrare quel campo",
+            "un numero è fuori dai limiti", "un riquadro è fuori posto", "un riquadro copre i segnali",
         ]
     }
 
@@ -178,7 +178,7 @@ actor DashboardDesk: DashboardGlasses {
 
     func use(_ layout: Data, name: String) async throws {
         let free = try await known().slots.map(\.id)
-        guard let slot = (1...DashboardWire.slots).first(where: { !free.contains($0) }) else { throw DashboardFiles.Problem(words: "The glasses hold \(DashboardWire.slots) dashboards. Choose one to replace.") }
+        guard let slot = (1...DashboardWire.slots).first(where: { !free.contains($0) }) else { throw DashboardFiles.Problem(words: "Gli occhiali tengono \(DashboardWire.slots) schermate. Scegline una da sostituire.") }
         try await store(layout, in: slot)
         try await use(slot)
     }
@@ -190,8 +190,8 @@ actor DashboardDesk: DashboardGlasses {
         let state = try await settled(slot)
         guard !state.storeFailed, state.slot(slot)?.crc == HostedZip.crc32([UInt8](layout)) else {
             throw DashboardFiles.Problem(words: state.oldSound
-                ? "The glasses still have sound in the place where dashboards go. Let Lens fetch it, then try again."
-                : "The glasses could not store it. They can only once sound has been kept on them: see Maintenance.")
+                ? "Gli occhiali hanno ancora audio nel posto delle schermate. Lascia che l'app lo scarichi, poi riprova."
+                : "Gli occhiali non sono riusciti a salvarla. Possono farlo solo dopo aver tenuto dell'audio: vedi Manutenzione.")
         }
         progress(1)
     }
@@ -201,13 +201,13 @@ actor DashboardDesk: DashboardGlasses {
 
     func delete(_ slot: Int) async throws {
         try await plain(.delete, [UInt8(clamping: slot)])
-        guard try await settled(slot).slot(slot) == nil else { throw DashboardFiles.Problem(words: "The glasses could not delete it.") }
+        guard try await settled(slot).slot(slot) == nil else { throw DashboardFiles.Problem(words: "Gli occhiali non sono riusciti a eliminarla.") }
     }
 
     func rename(_ slot: Int, to name: String) async throws {
-        guard DashboardFiles.isName(name) else { throw DashboardFiles.Problem(words: "A name has 1 to \(DashboardFiles.maxName) plain letters.") }
+        guard DashboardFiles.isName(name) else { throw DashboardFiles.Problem(words: "Un nome ha da 1 a \(DashboardFiles.maxName) lettere semplici.") }
         try await plain(.rename, [UInt8(clamping: slot), UInt8(name.utf8.count)] + Array(name.utf8))
-        guard try await settled(slot).slot(slot)?.name == name else { throw DashboardFiles.Problem(words: "The glasses could not rename it.") }
+        guard try await settled(slot).slot(slot)?.name == name else { throw DashboardFiles.Problem(words: "Gli occhiali non sono riusciti a rinominarla.") }
     }
 
     private func known() async throws -> DashboardWire.State {
@@ -223,7 +223,7 @@ actor DashboardDesk: DashboardGlasses {
             if state.busy == 0 { return state }
             try await Task.sleep(for: .milliseconds(250))
         }
-        throw DashboardFiles.Problem(words: "The glasses are not ready to store it yet. Try again in a minute.")
+        throw DashboardFiles.Problem(words: "Gli occhiali non sono ancora pronti a salvarla. Riprova tra un minuto.")
     }
 
     private func plain(_ ask: DashboardWire.Ask, _ rest: [UInt8]) async throws {
@@ -253,6 +253,6 @@ actor DashboardDesk: DashboardGlasses {
             guard answer.outcome == .busy || answer.outcome == .again else { break }
             try await Task.sleep(for: .milliseconds(250))
         }
-        throw DashboardFiles.Problem(words: last?.words ?? "The glasses did not answer.")
+        throw DashboardFiles.Problem(words: last?.words ?? "Gli occhiali non hanno risposto.")
     }
 }

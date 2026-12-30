@@ -28,6 +28,21 @@ enum HostedNet {
             }
         }
 
+        /// Quello che legge la persona; `words` va al codice dell'app.
+        var detta: String {
+            switch self {
+            case .notAnAddress: "non è un indirizzo che un'app può usare"
+            case .notSecure: "è consentito solo https sulla porta solita"
+            case .never(let host): "\(host) è nella lista di quelli sempre rifiutati"
+            case .notInManifest(let host): "\(host) non è nel manifest dell'app"
+            case .notApproved(let host): "\(host) non è stato approvato nell'app"
+            case .notNamed(let place): "\(place) non è né nel manifest dell'app né tra le sue impostazioni"
+            case .leadsAway(let host): "\(host) non è sulla tua rete di casa"
+            case .leadsHome(let host): "\(host) porta in una rete di casa, e lì non è approvato come indirizzo"
+            case .crossing: "un rinvio non può portare da internet dentro la tua rete di casa"
+            }
+        }
+
         /// The same without a name the app may have made up: an app could write a secret into it.
         var plainWords: String {
             switch self {

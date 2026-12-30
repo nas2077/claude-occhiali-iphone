@@ -59,7 +59,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
         upcoming = events.sorted { $0.startDate < $1.startDate }.compactMap { event in
             guard !event.isAllDay, let place = Self.address(event), seen.insert(place).inserted else { return nil }
             let when = event.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-            return Suggestion(title: event.title ?? "Calendar entry", detail: "\(when) - \(place)", query: place)
+            return Suggestion(title: event.title ?? "Appuntamento in calendario", detail: "\(when) - \(place)", query: place)
         }.prefix(4).map { $0 }
     }
 

@@ -13,7 +13,7 @@ struct AISettings: Codable, Sendable, Equatable {
             case .anthropic: "Claude"
             case .openai: "OpenAI"
             case .gemini: "Gemini"
-            case .compatible: "The AI server"
+            case .compatible: "Il server IA"
             }
         }
     }
@@ -73,11 +73,11 @@ struct AISettings: Codable, Sendable, Equatable {
     /// What has to be put right before anything can be asked, or nil.
     var problem: String? {
         if provider == .compatible, Self.address(baseURL) == nil {
-            return "That is not an address Lens can use. It looks like http://192.168.1.20:11434/v1, and one that is not on your own network must start with https://."
+            return "Non è un indirizzo utilizzabile. Deve essere tipo http://192.168.1.20:11434/v1, e uno fuori dalla tua rete deve iniziare con https://."
         }
-        if model(.smart).isEmpty { return "Type the name of the \(provider == .compatible ? "" : provider.label + " ")model to use." }
+        if model(.smart).isEmpty { return "Scrivi il nome del modello \(provider == .compatible ? "" : provider.label + " ")da usare." }
         for tier in AIRequest.Tier.allCases where model(tier).contains(where: { $0.isWhitespace || $0 == "<" || $0 == ">" }) {
-            return "The \(tier.rawValue) model is not a model name."
+            return "Il nome del modello \(tier.rawValue) non è valido."
         }
         return nil
     }

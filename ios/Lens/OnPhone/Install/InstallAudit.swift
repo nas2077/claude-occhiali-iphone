@@ -7,32 +7,32 @@ import Foundation
 /// before and after it do.
 struct InstallAudit: Sendable {
     enum Check: String, CaseIterable, Sendable {
-        case stockFile = "RayNeo's file is the original 1.0.8.22"
-        case wholeMembers = "Every file in the package is whole"
-        case sameMembers = "The package has the same files in the same order"
-        case changedMembers = "Only the main firmware and the file list changed"
-        case listLength = "The file list has as many rows"
-        case mainRow = "The main firmware's row has only its new size and MD5"
-        case otherRows = "No other row changed"
-        case imageSize = "The main firmware has the right size"
-        case stockFits = "RayNeo's firmware ends before the boot switcher"
-        case stockBytes = "RayNeo's firmware changed only at the three places"
-        case stockEntry = "RayNeo's start address was the expected one"
-        case newEntry = "The start address leads to the boot switcher"
-        case stockCalls = "The two calls were the expected ones"
-        case newCalls = "The two calls lead to the boot switcher"
-        case stockPadding = "The space after RayNeo's firmware is blank"
-        case payloadMark = "io-local is in its place"
-        case payloadLength = "io-local has a proper length"
-        case payloadSum = "io-local matches its checksum"
-        case payloadLayout = "io-local was built for this place"
-        case payloadPadding = "The space after io-local is blank"
-        case radioHeading = "The radio part has the right heading"
-        case radioSum = "The radio part matches its checksum"
-        case radioSame = "The radio part is RayNeo's own from the same file"
-        case latch = "The trial start is armed"
-        case footer = "The closing mark is right"
-        case footerPadding = "The space before the closing mark is blank"
+        case stockFile = "Il file di RayNeo è la 1.0.8.22 originale"
+        case wholeMembers = "Tutti i file del pacchetto sono interi"
+        case sameMembers = "Il pacchetto ha gli stessi file nello stesso ordine"
+        case changedMembers = "Sono cambiati solo il firmware principale e l'elenco dei file"
+        case listLength = "L'elenco dei file ha altrettante righe"
+        case mainRow = "La riga del firmware principale ha solo nuova dimensione e MD5"
+        case otherRows = "Nessun'altra riga è cambiata"
+        case imageSize = "Il firmware principale ha la dimensione giusta"
+        case stockFits = "Il firmware di RayNeo finisce prima del selettore di avvio"
+        case stockBytes = "Il firmware di RayNeo è cambiato solo nei tre punti previsti"
+        case stockEntry = "L'indirizzo di partenza di RayNeo era quello atteso"
+        case newEntry = "L'indirizzo di partenza porta al selettore di avvio"
+        case stockCalls = "Le due chiamate erano quelle attese"
+        case newCalls = "Le due chiamate portano al selettore di avvio"
+        case stockPadding = "Lo spazio dopo il firmware di RayNeo è vuoto"
+        case payloadMark = "io-local è al suo posto"
+        case payloadLength = "io-local ha una lunghezza giusta"
+        case payloadSum = "io-local corrisponde al suo checksum"
+        case payloadLayout = "io-local è stato compilato per questo posto"
+        case payloadPadding = "Lo spazio dopo io-local è vuoto"
+        case radioHeading = "La parte radio ha l'intestazione giusta"
+        case radioSum = "La parte radio corrisponde al suo checksum"
+        case radioSame = "La parte radio è quella di RayNeo dallo stesso file"
+        case latch = "L'avvio di prova è armato"
+        case footer = "Il segno di chiusura è giusto"
+        case footerPadding = "Lo spazio prima del segno di chiusura è vuoto"
     }
 
     struct Finding: Sendable, Equatable {
@@ -54,15 +54,15 @@ struct InstallAudit: Sendable {
                 let passed = try holds()
                 findings[check] = Finding(check: check, passed: passed, reason: passed ? "" : reason)
             } catch {
-                findings[check] = Finding(check: check, passed: false, reason: (error as? InstallFault)?.words ?? "It could not be checked.")
+                findings[check] = Finding(check: check, passed: false, reason: (error as? InstallFault)?.words ?? "Non si è potuto controllare.")
             }
         }
         look(stock, candidate, folder, check)
-        return Check.allCases.map { findings[$0] ?? Finding(check: $0, passed: false, reason: "It could not be checked.") }
+        return Check.allCases.map { findings[$0] ?? Finding(check: $0, passed: false, reason: "Non si è potuto controllare.") }
     }
 
     private func look(_ stockURL: URL, _ candidateURL: URL, _ folder: URL, _ check: (Check, String, () throws -> Bool) -> Void) {
-        check(.stockFile, "RayNeo's file is another one, or damaged.") {
+        check(.stockFile, "Il file di RayNeo è un altro, o è danneggiato.") {
             InstallBytes.sha256(try InstallBytes.mapped(stockURL)) == layout.stockSHA256
         }
         let stockCopy = folder.appendingPathComponent("audit-stock.bin"), imageCopy = folder.appendingPathComponent("audit-image.bin")
@@ -70,7 +70,7 @@ struct InstallAudit: Sendable {
 
         // Both are walked once, side by side. The main images are too large to hold; they go to files.
         guard let stock = try? InstallZip(stockURL), let candidate = try? InstallZip(candidateURL) else {
-            return check(.wholeMembers, "The package or RayNeo's file cannot be opened.") { false }
+            return check(.wholeMembers, "Il pacchetto o il file di RayNeo non si apre.") { false }
         }
         var damaged: [String] = [], changed: [String] = []
         for member in candidate.members {
@@ -86,20 +86,20 @@ struct InstallAudit: Sendable {
                 damaged.append(member.name)
             }
         }
-        check(.wholeMembers, "Damaged: \(damaged.joined(separator: ", ")).") { damaged.isEmpty }
-        check(.sameMembers, "Files are missing, added or in another order.") { stock.members.map(\.name) == candidate.members.map(\.name) }
+        check(.wholeMembers, "Danneggiati: \(damaged.joined(separator: ", ")).") { damaged.isEmpty }
+        check(.sameMembers, "Mancano file, ce ne sono in più o sono in un altro ordine.") { stock.members.map(\.name) == candidate.members.map(\.name) }
 
         guard let before = try? InstallImage(unpacking: layout.mainMember, of: stock, to: stockCopy),
               let after = try? InstallImage(imageCopy) else { return }
         if before.data != after.data { changed.append(layout.mainMember) }
-        check(.changedMembers, "Changed: \(changed.sorted().joined(separator: ", ")).") {
+        check(.changedMembers, "Cambiati: \(changed.sorted().joined(separator: ", ")).") {
             changed.sorted() == [layout.listMember, layout.mainMember].sorted()
         }
 
         if let old = rows(stock), let new = rows(candidate) {
-            check(.listLength, "It has \(new.count) rows instead of \(old.count).") { old.count == new.count }
+            check(.listLength, "Ha \(new.count) righe invece di \(old.count).") { old.count == new.count }
             let pairs = zip(old, new).map { (name: $0["Name"] as? String, old: $0, new: $1) }
-            check(.mainRow, "The row says something else.") {
+            check(.mainRow, "La riga dice un'altra cosa.") {
                 let main = pairs.filter { $0.name == layout.mainMember }
                 return !main.isEmpty && main.allSatisfy { pair in
                     var wanted = pair.old
@@ -109,55 +109,55 @@ struct InstallAudit: Sendable {
                 }
             }
             let others = pairs.filter { $0.name != layout.mainMember && !NSDictionary(dictionary: $0.old).isEqual(to: $0.new) }
-            check(.otherRows, "Changed: \(others.map { $0.name ?? "a row without a name" }.joined(separator: ", ")).") { others.isEmpty }
+            check(.otherRows, "Cambiati: \(others.map { $0.name ?? "una riga senza nome" }.joined(separator: ", ")).") { others.isEmpty }
         }
 
-        check(.imageSize, "It is \(after.data.count) bytes instead of \(layout.total).") { after.data.count == layout.total }
-        check(.stockFits, "RayNeo's firmware is too long.") { before.data.count <= layout.mux }
-        check(.stockBytes, "Other bytes of RayNeo's firmware changed.") {
+        check(.imageSize, "È di \(after.data.count) byte invece di \(layout.total).") { after.data.count == layout.total }
+        check(.stockFits, "Il firmware di RayNeo è troppo lungo.") { before.data.count <= layout.mux }
+        check(.stockBytes, "Sono cambiati altri byte del firmware di RayNeo.") {
             let allowed = Set(layout.patchPlaces.flatMap { $0..<($0 + 4) })
             return try before.differences(from: after).allSatisfy(allowed.contains)
         }
-        check(.stockEntry, "It is another address.") { try before.word(layout.entryAt) == layout.stockEntry }
-        check(.newEntry, "It leads somewhere else.") { try after.word(layout.entryAt) == layout.muxEntry }
-        check(.stockCalls, "A call goes somewhere else in RayNeo's firmware.") {
+        check(.stockEntry, "È un altro indirizzo.") { try before.word(layout.entryAt) == layout.stockEntry }
+        check(.newEntry, "Porta altrove.") { try after.word(layout.entryAt) == layout.muxEntry }
+        check(.stockCalls, "Una chiamata va altrove nel firmware di RayNeo.") {
             try layout.hooks.allSatisfy { try before.call(at: $0.at, base: layout.base) == $0.before }
         }
-        check(.newCalls, "A call does not reach the boot switcher.") {
+        check(.newCalls, "Una chiamata non arriva al selettore di avvio.") {
             try layout.hooks.allSatisfy { try after.call(at: $0.at, base: layout.base) == $0.after }
         }
-        check(.stockPadding, "There is something in it.") { try after.blank(before.data.count, layout.mux) }
+        check(.stockPadding, "C'è dentro qualcosa.") { try after.blank(before.data.count, layout.mux) }
 
-        check(.payloadMark, "Its mark is missing.") { try after.word(layout.payload) == layout.payloadMagic }
+        check(.payloadMark, "Manca il suo segno.") { try after.word(layout.payload) == layout.payloadMagic }
         let length = (try? after.word(layout.payload + 8)).map(Int.init) ?? 0
         let proper = (4096...layout.payloadMost).contains(length) && length % 4 == 0
-        check(.payloadLength, "It says \(length) bytes.") { proper }
+        check(.payloadLength, "Dice \(length) byte.") { proper }
         if proper {
-            check(.payloadSum, "It is damaged.") {
+            check(.payloadSum, "È danneggiato.") {
                 let start = layout.payload
                 return try after.sum([start..<(start + 0x20), (start + 0x24)..<(start + length)]) == after.word(start + 0x20)
             }
-            check(.payloadPadding, "There is something in it.") { try after.blank(layout.payload + length, layout.radio) }
+            check(.payloadPadding, "C'è dentro qualcosa.") { try after.blank(layout.payload + length, layout.radio) }
         }
-        check(.payloadLayout, "It was built for another place.") {
+        check(.payloadLayout, "È stato compilato per un altro posto.") {
             try after.word(layout.payload + 0x64) == layout.base + UInt32(layout.payload) + 0x15
         }
 
         let radio = (layout.radio + 16)..<(layout.radio + 16 + layout.radioSize)
-        check(.radioHeading, "Its mark or length is wrong.") {
+        check(.radioHeading, "Segno o lunghezza sbagliati.") {
             try after.word(layout.radio) == layout.radioMagic && after.word(layout.radio + 4) == UInt32(layout.radioSize)
         }
-        check(.radioSum, "It is damaged.") { try after.sum([radio]) == after.word(layout.radio + 8) }
-        check(.radioSame, "It is not the one in RayNeo's file.") {
+        check(.radioSum, "È danneggiato.") { try after.sum([radio]) == after.word(layout.radio + 8) }
+        check(.radioSame, "Non è quello del file di RayNeo.") {
             let ours = try after.bytes(radio)
             return try ours == stock.read(layout.radioMember) && InstallBytes.sha256(ours) == layout.radioSHA256
         }
 
-        check(.latch, "Its place is not blank.") { try after.blank(layout.latch, layout.footer) }
-        check(.footer, "It is missing or wrong.") {
+        check(.latch, "Il suo posto non è vuoto.") { try after.blank(layout.latch, layout.footer) }
+        check(.footer, "Manca o è sbagliato.") {
             try [after.word(layout.total - 8), after.word(layout.total - 4)] == layout.footerWords
         }
-        check(.footerPadding, "There is something in it.") { try after.blank(layout.footer, layout.total - 8) }
+        check(.footerPadding, "C'è dentro qualcosa.") { try after.blank(layout.footer, layout.total - 8) }
     }
 
     private func rows(_ zip: InstallZip) -> [[String: Any]]? {
@@ -178,18 +178,18 @@ struct InstallImage {
     }
 
     func bytes(_ range: Range<Int>) throws -> Data {
-        guard range.lowerBound >= 0, range.upperBound <= data.count else { throw InstallFault.damaged("The firmware is too short.") }
+        guard range.lowerBound >= 0, range.upperBound <= data.count else { throw InstallFault.damaged("Il firmware è troppo corto.") }
         return data.subdata(in: range)
     }
 
     func word(_ at: Int) throws -> UInt32 {
-        guard at >= 0, at + 4 <= data.count else { throw InstallFault.damaged("The firmware is too short.") }
+        guard at >= 0, at + 4 <= data.count else { throw InstallFault.damaged("Il firmware è troppo corto.") }
         return data.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
     }
 
     /// Whether everything from `start` up to `end` is 0xFF, as flash is after it was erased.
     func blank(_ start: Int, _ end: Int) throws -> Bool {
-        guard start >= 0, start <= end, end <= data.count else { throw InstallFault.damaged("The firmware is too short.") }
+        guard start >= 0, start <= end, end <= data.count else { throw InstallFault.damaged("Il firmware è troppo corto.") }
         guard start < end else { return true }
         return data.withUnsafeBytes { all in
             let first = all.baseAddress! + start
@@ -199,13 +199,13 @@ struct InstallImage {
 
     /// The CRC-32 over these ranges, one after the other.
     func sum(_ ranges: [Range<Int>]) throws -> UInt32 {
-        guard ranges.allSatisfy({ $0.lowerBound >= 0 && $0.upperBound <= data.count }) else { throw InstallFault.damaged("The firmware is too short.") }
+        guard ranges.allSatisfy({ $0.lowerBound >= 0 && $0.upperBound <= data.count }) else { throw InstallFault.damaged("Il firmware è troppo corto.") }
         return data.withUnsafeBytes { all in ranges.reduce(0) { InstallBytes.crc32(UnsafeRawBufferPointer(rebasing: all[$1]), from: $0) } }
     }
 
     /// Where `other` has another byte than this one, over the length of this one.
     func differences(from other: InstallImage) throws -> [Int] {
-        guard other.data.count >= data.count else { throw InstallFault.damaged("The firmware is too short.") }
+        guard other.data.count >= data.count else { throw InstallFault.damaged("Il firmware è troppo corto.") }
         return data.withUnsafeBytes { mine in
             other.data.withUnsafeBytes { theirs in
                 var found: [Int] = []

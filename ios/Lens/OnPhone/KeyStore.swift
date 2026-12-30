@@ -34,7 +34,7 @@ protocol KeyStore: Sendable {
 struct KeychainKeyStore: KeyStore {
     struct Failure: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { "The keychain refused (\(status))." }
+        var errorDescription: String? { "Il portachiavi ha rifiutato (\(status))." }
     }
 
     var service = "ai-keys"

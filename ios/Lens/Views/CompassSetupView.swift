@@ -20,35 +20,35 @@ struct CompassSetupView: View {
             }
 
             Section {
-                Text("Take the glasses off and turn them slowly through every direction: over and over, upside down too, for about half a minute.")
+                Text("Togli gli occhiali e girali piano in ogni direzione, più volte, anche sottosopra, per circa mezzo minuto.")
                 if turning {
                     Button {
                         run(.tumbleEnd)
                     } label: {
-                        Label("Done", systemImage: "checkmark.circle")
+                        Label("Fine", systemImage: "checkmark.circle")
                     }
                     .disabled(busy != nil)
                 } else {
                     Button {
                         run(.tumbleStart)
                     } label: {
-                        Label(turned ? "Start again" : "Start", systemImage: "arrow.triangle.2.circlepath")
+                        Label(turned ? "Ricomincia" : "Inizia", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .disabled(busy != nil || !link.connected)
                 }
                 if busy == .tumbleEnd {
-                    ProgressView("Working it out")
+                    ProgressView("Sto calcolando")
                 } else if turned, !turning, let state {
                     Text(CompassSetup.fitWords(state)).font(.footnote)
                 }
             } header: {
-                Text("1. In your hand")
+                Text("1. In mano")
             } footer: {
-                Text("Stay away from the phone, a laptop, a metal table or a car while you do this.")
+                Text("Stai lontano da telefono, computer portatile, tavoli di metallo e auto mentre lo fai.")
             }
 
             Section {
-                Text("Wear the glasses. Open the phone's Compass app to see where north is, and hold the phone away from the glasses when you press.")
+                Text("Indossa gli occhiali. Apri la Bussola del telefono per vedere dov'è il nord, e tieni il telefono lontano dagli occhiali quando premi.")
                 ForEach(CompassSetup.Step.poses, id: \.self) { pose in
                     Button {
                         run(pose)
@@ -59,30 +59,30 @@ struct CompassSetupView: View {
                             if busy == pose {
                                 ProgressView()
                             } else if let words = said[pose] {
-                                Text(words).font(.footnote).foregroundStyle(words == "Saved" ? Color.green : Color.orange)
+                                Text(words).font(.footnote).foregroundStyle(words == "Salvato" ? Color.green : Color.orange)
                             }
                         }
                     }
                     .disabled(busy != nil || turning || !link.connected)
                 }
             } header: {
-                Text("2. On your head")
+                Text("2. Sulla testa")
             } footer: {
-                Text("Each press takes two seconds. The last two are checks that looking down or leaning does not change the reading.")
+                Text("Ogni pressione dura due secondi. Le ultime due controllano che guardare in basso o piegarti non cambi la lettura.")
             }
 
             if let state, let words = CompassSetup.resultWords(state) {
                 Section {
                     Text(words).font(.headline)
                     if let map = state.map {
-                        Text(String(format: "North %.0f°, east %.0f°, south %.0f°, west %.0f° off. The earth's field points %.0f° below level here.",
+                        Text(String(format: "Scarto: nord %.0f°, est %.0f°, sud %.0f°, ovest %.0f°. Il campo terrestre qui punta %.0f° sotto il piano.",
                                     map.residuals[0], map.residuals[1], map.residuals[2], map.residuals[3], map.dip))
                             .font(.footnote).foregroundStyle(Theme.dim)
                     }
                 } header: {
-                    Text("Result")
+                    Text("Risultato")
                 } footer: {
-                    Text("The glasses save this and keep it through a restart, and Lens holds a copy in case they lose it. Their log holds the numbers.")
+                    Text("Gli occhiali lo salvano e lo tengono anche dopo un riavvio, e l'app ne conserva una copia nel caso lo perdano. I numeri sono nel loro registro.")
                 }
             }
 
@@ -90,12 +90,12 @@ struct CompassSetupView: View {
                 Button(role: .destructive) {
                     run(.clear)
                 } label: {
-                    Label("Forget the directions and start over", systemImage: "trash")
+                    Label("Dimentica le direzioni e ricomincia", systemImage: "trash")
                 }
                 .disabled(busy != nil || turning || !link.connected)
             }
         }
-        .navigationTitle("Set up the compass")
+        .navigationTitle("Regola la bussola")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -125,7 +125,7 @@ struct CompassSetupView: View {
                 default:
                     said[step] = CompassSetup.markWords(now)
                     // Directions that look swapped are to be faced again: their "Saved" goes.
-                    for pose in now.swap?.poses ?? [] { said[pose] = "Again" }
+                    for pose in now.swap?.poses ?? [] { said[pose] = "Di nuovo" }
                 }
             } catch {
                 if step == .tumbleEnd { turning = false }

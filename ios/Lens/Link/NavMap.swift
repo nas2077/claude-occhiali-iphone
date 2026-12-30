@@ -107,11 +107,17 @@ enum NavMap {
     /// Which arrow to draw, read from the words of Apple's instruction.
     static func turn(_ instruction: String) -> String {
         let words = instruction.lowercased()
-        if words.contains("roundabout") || words.contains("rotary") { return "roundabout" }
-        if words.contains("u-turn") { return "uturn" }
-        if words.contains("destination") || words.contains("arrive") { return "arrive" }
-        if words.contains("left") { return "left" }
-        if words.contains("right") { return "right" }
+        // Il telefono è in italiano; le parole inglesi restano per chi lo tiene in inglese.
+        let has = { (any: [String]) in any.contains { words.contains($0) } }
+        if has(["roundabout", "rotary", "rotonda", "rotatoria"]) { return "roundabout" }
+        if has(["u-turn", "inversione"]) { return "uturn" }
+        if has(["destination", "arrive", "destinazione", "arrivo", "arrivat"]) { return "arrive" }
+        // Vale la prima delle due: «svolta a destra in via della Sinistra» gira a destra.
+        let whole = words.split { !$0.isLetter }
+        for word in whole {
+            if word == "left" || word == "sinistra" { return "left" }
+            if word == "right" || word == "destra" { return "right" }
+        }
         return "straight"
     }
 
@@ -125,12 +131,12 @@ enum NavMap {
         then: String, destination: String, imperial: Bool, walking: Double? = nil
     ) -> String {
         let minutes = max(1, Int((seconds / 60).rounded()))
-        let totals = "\(length(remaining, imperial: imperial)) - \(minutes) min - ETA \(arrival)"
+        let totals = "\(length(remaining, imperial: imperial)) - \(minutes) min - arrivo \(arrival)"
         var next = then
-        if next.lowercased().hasPrefix("turn ") { next = String(next.dropFirst(5)) }
+        for start in ["turn ", "svolta ", "gira "] where next.lowercased().hasPrefix(start) { next = String(next.dropFirst(start.count)) }
         var parts = [
             (length(toTurn, imperial: imperial), 12), (instruction, walking == nil ? 96 : 92), (totals, 40), (next, 48),
-            (destination.isEmpty ? "" : "to " + destination, 28), (turn(instruction), 10),
+            (destination.isEmpty ? "" : "verso " + destination, 28), (turn(instruction), 10),
         ]
         if let walking, walking.isFinite {
             parts.append(("\((Int(walking.rounded()) % 360 + 360) % 360)", 3))

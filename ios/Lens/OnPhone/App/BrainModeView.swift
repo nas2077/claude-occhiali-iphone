@@ -13,20 +13,20 @@ struct FirstChoiceView: View {
             NavigationStack {
                 Form {
                     Section {
-                        Text("What should think for Lens?").font(Theme.heading)
-                        Text("Lens turns what your glasses hear into answers, translations and reminders. That can be done in one of two places. You can change it later in Settings, and nothing is lost by it.")
+                        Text("Chi deve pensare per l'app?").font(Theme.heading)
+                        Text("L'app trasforma quello che sentono gli occhiali in risposte, traduzioni e promemoria. Si può fare in due posti. Puoi cambiare più tardi nelle Impostazioni, e non si perde niente.")
                             .foregroundStyle(Theme.dim)
                     }
                     Section {
-                        choice("iphone", "On this phone", "Nothing else to set up. Use your own AI key, or Apple's model on this iPhone for free.") {
+                        choice("iphone", "Su questo telefono", "Non serve altro. Usa la tua chiave IA, o gratis il modello di Apple su questo iPhone.") {
                             Task {
                                 problem = await BrainSwitch.to(.phone)
                                 if problem == nil { step = .phone }
                             }
                         }
                         .disabled(!PhoneBrain.possible)
-                        if !PhoneBrain.possible { Text("This needs iOS 26 or later.").font(.footnote).foregroundStyle(Theme.dim) }
-                        choice("desktopcomputer", "My own relay", "A program you run on your own computer. It can do everything, also meetings, memory and voices.") {
+                        if !PhoneBrain.possible { Text("Serve iOS 26 o successivo.").font(.footnote).foregroundStyle(Theme.dim) }
+                        choice("desktopcomputer", "Il mio computer", "Un programma che fai girare sul tuo computer. Sa fare tutto, anche riunioni, memoria e voci.") {
                             Task {
                                 problem = await BrainSwitch.to(.relay)
                                 if problem == nil { step = .relay }
@@ -35,13 +35,13 @@ struct FirstChoiceView: View {
                         if let problem { Text(problem).font(.callout) }
                     }
                     Section {
-                        Button("Not now") { dismiss() }
+                        Button("Non ora") { dismiss() }
                     } footer: {
-                        Text("The glasses still connect over Bluetooth. You can choose later in Settings.")
+                        Text("Gli occhiali si collegano comunque via Bluetooth. Puoi scegliere più tardi nelle Impostazioni.")
                     }
                 }
                 .onBackdrop()
-                .navigationTitle("Welcome to Lens")
+                .navigationTitle("Benvenuto in Occhiali")
                 .navigationBarTitleDisplayMode(.inline)
             }
         case .relay:
@@ -50,8 +50,8 @@ struct FirstChoiceView: View {
             NavigationStack {
                 PhoneSetupView()
                     .toolbar {
-                        ToolbarItem(placement: .topBarLeading) { Button("Back") { step = .choice } }
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                        ToolbarItem(placement: .topBarLeading) { Button("Indietro") { step = .choice } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Fine") { dismiss() } }
                     }
             }
         }
@@ -75,46 +75,46 @@ struct BrainModeView: View {
     var body: some View {
         Form {
             Section {
-                row(.relay, "desktopcomputer", "My own relay", relayAddress.isEmpty ? "A program on your own computer. It has no address yet." : "The program on your own computer.")
-                row(.phone, "iphone", "On this phone", PhoneBrain.possible ? "With your own AI key, or Apple's model for free." : "This needs iOS 26 or later.")
+                row(.relay, "desktopcomputer", "Il mio computer", relayAddress.isEmpty ? "Un programma sul tuo computer. Non ha ancora un indirizzo." : "Il programma sul tuo computer.")
+                row(.phone, "iphone", "Su questo telefono", PhoneBrain.possible ? "Con la tua chiave IA, o gratis con il modello di Apple." : "Serve iOS 26 o successivo.")
                     .disabled(!PhoneBrain.possible)
                 if working { ProgressView() }
                 if let problem { Text(problem).font(.callout) }
             } footer: {
-                Text("Nothing is lost when you change this. Your relay keeps what it has and Lens keeps its address, and your AI key and its settings stay on this phone.")
+                Text("Cambiando non si perde niente. Il tuo computer tiene quello che ha, l'app si ricorda l'indirizzo, e la chiave IA con le sue impostazioni resta su questo telefono.")
             }
             if mode == .phone {
-                Section { NavigationLink("Set up this phone") { PhoneSetupView() } }
+                Section { NavigationLink("Configura questo telefono") { PhoneSetupView() } }
             }
-            Section("On this phone") {
-                can("Hey Claude or your own phrase, with an answer on the glasses")
-                can("Questions you type or ask from the glasses, with a look at the web where your AI provider has one")
-                can("Timers, and things to do into Apple Reminders")
-                can("Translation from the languages you pick, and how to say it back")
-                can("The dashboard with the weather, your calendar and Reminders")
-                can("Cards that come up by themselves, if you switch them on")
+            Section("Su questo telefono") {
+                can("Hey Claude o la tua frase, con la risposta sugli occhiali")
+                can("Domande scritte o fatte dagli occhiali, con un'occhiata al web se il tuo fornitore di IA lo permette")
+                can("Timer, e cose da fare in Promemoria di Apple")
+                can("Traduzione dalle lingue che scegli, e come rispondere")
+                can("La schermata con meteo, calendario e Promemoria")
+                can("Schede che compaiono da sole, se le attivi")
             }
-            Section("Only with your own relay") {
-                cannot("Memory: looking back at what was said, and the write-up of each day")
-                cannot("Recording and writing up meetings")
-                cannot("Telling voices apart by name")
-                cannot("Translation that finds out the language by itself")
-                cannot("The morning briefing, nudges and the card before a meeting")
-                cannot("The agents on your computer, and the streets around you on a route")
-                cannot("Backups of the glasses")
+            Section("Solo con il tuo computer") {
+                cannot("Memoria: rivedere quello che si è detto, e il riassunto di ogni giorno")
+                cannot("Registrare le riunioni e scriverle")
+                cannot("Riconoscere le voci per nome")
+                cannot("Traduzione che capisce da sola la lingua")
+                cannot("Il punto del mattino, i richiami e la scheda prima di una riunione")
+                cannot("Gli agenti sul tuo computer, e le strade intorno a te durante un percorso")
+                cannot("Backup degli occhiali")
             }
         }
         .onBackdrop()
-        .navigationTitle("What thinks for Lens")
+        .navigationTitle("Chi pensa per l'app")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(asking == .phone ? "Work on this phone alone?" : "Work with your own relay?",
+        .confirmationDialog(asking == .phone ? "Lavorare solo con questo telefono?" : "Lavorare con il tuo computer?",
                             isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { wanted in
-            Button(wanted == .phone ? "Use this phone" : "Use my relay") { change(to: wanted) }
-            Button("Cancel", role: .cancel) {}
+            Button(wanted == .phone ? "Usa questo telefono" : "Usa il mio computer") { change(to: wanted) }
+            Button("Annulla", role: .cancel) {}
         } message: { wanted in
             Text(wanted == .phone
-                 ? "From now on the sound of the glasses is turned into text on this iPhone, and your relay is not asked for anything. Where text goes then: \(PhoneBrain.shared.setup.goes.prefix(1).lowercased() + PhoneBrain.shared.setup.goes.dropFirst()) What is said is not kept, so the day is not written up."
-                 : "From now on the sound of the glasses goes to your own relay, which keeps the text of it and asks the AI provider it is set to.")
+                 ? "Da ora l'audio degli occhiali diventa testo su questo iPhone, e al tuo computer non si chiede niente. Dove va il testo: \(PhoneBrain.shared.setup.goes) Quello che si dice non viene conservato, quindi la giornata non viene scritta."
+                 : "Da ora l'audio degli occhiali va al tuo computer, che ne tiene il testo e interroga il fornitore di IA che è impostato a usare.")
         }
     }
 
@@ -158,11 +158,11 @@ struct NeedsRelayView: View {
     var body: some View {
         NavigationStack {
             ContentUnavailableView {
-                Label("Needs your own relay", systemImage: symbol)
+                Label("Serve il tuo computer", systemImage: symbol)
             } description: {
                 Text(words)
             } actions: {
-                NavigationLink("What works on this phone") { BrainModeView() }
+                NavigationLink("Cosa funziona su questo telefono") { BrainModeView() }
             }
             .background(Backdrop())
             .navigationTitle(title)

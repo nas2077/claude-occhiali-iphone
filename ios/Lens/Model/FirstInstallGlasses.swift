@@ -5,7 +5,7 @@ struct FirstInstallGlasses: InstallGlasses {
     func look(packageBytes: Int) async throws -> InstallLook {
         var look: InstallLook?
         try await FirmwareUpdater.alone { look = try await FirstInstallLink.look($0, packageBytes) }
-        guard let look else { throw RNLink.Failure("The glasses did not answer.") }
+        guard let look else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
         return look
     }
 

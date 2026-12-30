@@ -8,13 +8,13 @@ struct NotificationsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show phone notifications", isOn: $choice.on)
+                Toggle("Mostra le notifiche del telefono", isOn: $choice.on)
             } footer: {
-                Text("The first time, your iPhone asks to pair with the glasses, then to let them show your notifications. Allow both. They come straight from the phone to the glasses.")
+                Text("La prima volta l'iPhone chiede di abbinarsi agli occhiali, poi di lasciargli mostrare le notifiche. Consenti entrambe. Passano direttamente dal telefono agli occhiali.")
             }
 
             if choice.on {
-                Section("Apps") {
+                Section("App") {
                     ForEach(NotifyApps.known) { app in
                         Toggle(app.name, isOn: Binding(
                             get: { choice.apps.contains(app.id) },
@@ -23,18 +23,18 @@ struct NotificationsView: View {
                             }
                         ))
                     }
-                    Toggle("All other apps", isOn: $choice.others)
+                    Toggle("Tutte le altre app", isOn: $choice.others)
                 }
 
                 Section {
                     EmptyView()
                 } footer: {
-                    Text("Nothing showing? In Settings > Bluetooth, tap the (i) next to io-local (iOrange before the firmware was renamed) and turn on Share System Notifications. If neither name is listed there, turn the switch above off and on again while the glasses are connected.")
+                    Text("Non compare niente? In Impostazioni > Bluetooth, tocca la (i) accanto a io-local (iOrange prima che il firmware cambiasse nome) e attiva Condividi notifiche di sistema. Se non vedi nessuno dei due nomi, spegni e riaccendi l'interruttore qui sopra con gli occhiali collegati.")
                 }
             }
         }
         .onBackdrop()
-        .navigationTitle("Notifications")
+        .navigationTitle("Notifiche")
         .onChange(of: choice) { _, new in link.notifications = new }
     }
 }

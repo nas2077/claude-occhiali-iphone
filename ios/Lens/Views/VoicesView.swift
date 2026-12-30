@@ -19,8 +19,8 @@ struct VoicesView: View {
                 if !list.ready {
                     Panel {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Not set up").font(Theme.label).foregroundStyle(.white)
-                            Text("Voice matching is not set up on your relay. Install the voice models there and this screen fills in.")
+                            Text("Non configurato").font(Theme.label).foregroundStyle(.white)
+                            Text("Il riconoscimento delle voci non è configurato sul tuo computer. Installa lì i modelli vocali e questa schermata si riempie.")
                                 .font(.footnote).foregroundStyle(Theme.dim)
                         }
                     }
@@ -31,22 +31,22 @@ struct VoicesView: View {
                         people
                     }
                     unnamed
-                    GroupName("Listening")
+                    GroupName("Ascolto")
                     Panel { NamedOnlySwitch() }
                 }
             } else if book.problem == nil {
                 Panel {
                     HStack(spacing: 14) {
                         ProgressView().tint(Theme.signal)
-                        Text("Asking your relay").foregroundStyle(.white)
+                        Text("Chiedo al tuo computer").foregroundStyle(.white)
                     }
                 }
             }
 
-            Label("Voiceprints stay on your own computer.", systemImage: "lock")
+            Label("Le impronte vocali restano sul tuo computer.", systemImage: "lock")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6).padding(.top, 4)
         }
-        .navigationTitle("Voices")
+        .navigationTitle("Voci")
         .navigationDestination(item: $opened) { VoiceDetailView(id: $0.id, first: $0) }
         .sheet(item: $teaching) { VoiceSampleSheet(target: $0).environment(\.foldSide, .whole) }
         .refreshable { await Task { await book.load() }.value }
@@ -77,7 +77,7 @@ struct VoicesView: View {
 
     @ViewBuilder
     private func mine(ready: Bool) -> some View {
-        GroupName("Your voice")
+        GroupName("La tua voce")
         Panel {
             if let voice = book.mine {
                 Button { opened = voice } label: { VoiceRow(voice: voice) }
@@ -86,22 +86,22 @@ struct VoicesView: View {
                 Button {
                     teaching = .init(id: voice.id, name: voice.name, me: true)
                 } label: {
-                    Label("Add more", systemImage: "mic")
+                    Label("Aggiungi ancora", systemImage: "mic")
                 }
                 .buttonStyle(QuietButton())
                 .disabled(!ready)
-                Text("A sample from another room, or with other noise around, makes matching better.")
+                Text("Un campione in un’altra stanza, o con altri rumori intorno, migliora il riconoscimento.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 10)
             } else {
-                Text("Lens does not know your voice").font(Theme.heading).foregroundStyle(.white)
+                Text("Occhiali non conosce la tua voce").font(Theme.heading).foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Read a short passage aloud for half a minute. After that your own lines carry your name, and the rest can be told apart from you.")
+                Text("Leggi ad alta voce un breve testo per mezzo minuto. Da lì in poi le tue frasi portano il tuo nome e le altre si distinguono dalle tue.")
                     .font(.callout).foregroundStyle(Theme.dim).padding(.top, 6)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
                     teaching = .init(id: nil, name: "", me: true)
                 } label: {
-                    Label("Teach my voice", systemImage: "mic.fill")
+                    Label("Insegna la mia voce", systemImage: "mic.fill")
                 }
                 .buttonStyle(SignalButton())
                 .disabled(!ready)
@@ -114,10 +114,10 @@ struct VoicesView: View {
 
     @ViewBuilder
     private var people: some View {
-        GroupName("People")
+        GroupName("Persone")
         Panel {
             if book.people.isEmpty {
-                Text("Nobody has a name yet. Name a voice below and its lines carry that name from then on.")
+                Text("Nessuno ha ancora un nome. Dai un nome a una voce qui sotto e da allora le sue frasi lo portano.")
                     .font(.callout).foregroundStyle(Theme.dim)
             } else {
                 rows(book.people)
@@ -127,13 +127,13 @@ struct VoicesView: View {
 
     @ViewBuilder
     private var unnamed: some View {
-        GroupName("Not named yet")
+        GroupName("Ancora senza nome")
         Panel {
             if book.unnamed.isEmpty {
-                Text("None now. A voice heard several times without a name is listed here, to be named.")
+                Text("Ora nessuna. Una voce sentita più volte e senza nome compare qui, pronta da nominare.")
                     .font(.callout).foregroundStyle(Theme.dim)
             } else {
-                Text("Voices heard several times that have no name. Tap one to say who it is.")
+                Text("Voci sentite più volte e senza nome. Toccane una per dire chi è.")
                     .font(.footnote).foregroundStyle(Theme.dim)
                 Rule()
                 rows(book.unnamed)
@@ -190,12 +190,12 @@ enum VoiceWords {
     static func heard(_ voice: Voice) -> String {
         var parts: [String] = []
         if let date = voice.lastHeardDate {
-            parts.append(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
+            parts.append(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(Locale(identifier: "it_IT"))))
         }
         if voice.known {
-            parts.append("\(length(voice.seconds)) heard")
+            parts.append("\(length(voice.seconds)) sentiti")
         } else {
-            parts.append("\(voice.clips) clip\(voice.clips == 1 ? "" : "s")")
+            parts.append("\(voice.clips) \(voice.clips == 1 ? "frammento" : "frammenti")")
         }
         return parts.joined(separator: " · ")
     }
@@ -215,12 +215,12 @@ struct NamedOnlySwitch: View {
     var body: some View {
         let cannot = book.cannotFilter
         Toggle(isOn: $cards.namedOnly) {
-            RowLabel(symbol: "person.crop.circle.badge.checkmark", title: "Only people I've named",
-                     detail: "Ignores the TV and strangers. Needs your voice taught first.", leads: false)
+            RowLabel(symbol: "person.crop.circle.badge.checkmark", title: "Solo le persone con un nome",
+                     detail: "Ignora la TV e gli estranei. Prima devi insegnare la tua voce.", leads: false)
         }
         .disabled(cannot != nil && !cards.namedOnly)
         if let cannot {
-            Text(cards.namedOnly ? "\(cannot) Nothing is kept while this is on." : cannot)
+            Text(cards.namedOnly ? "\(cannot) Finché è acceso non si conserva niente." : cannot)
                 .font(.footnote).foregroundStyle(cards.namedOnly ? Theme.alarm : Theme.dim).padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -256,9 +256,9 @@ struct VoiceDetailView: View {
 
             Panel { VoiceRow(voice: voice, leads: false) }
 
-            GroupName(voice.known ? "Name" : "Who is this?")
+            GroupName(voice.known ? "Nome" : "Chi è?")
             HStack(spacing: 12) {
-                TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(Theme.dim))
+                TextField("Nome", text: $name, prompt: Text("Nome").foregroundStyle(Theme.dim))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
@@ -270,18 +270,18 @@ struct VoiceDetailView: View {
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(typing ? Theme.signal.opacity(0.7) : Theme.line))
             if !voice.known || (typed != voice.name && !typed.isEmpty) {
-                Button(voice.known ? "Save name" : "Name this voice", action: save)
+                Button(voice.known ? "Salva nome" : "Dai un nome a questa voce", action: save)
                     .buttonStyle(SignalButton())
                     .disabled(busy || typed.isEmpty)
             }
 
             if !voice.known, !others.isEmpty {
-                GroupName("Or someone you have named")
+                GroupName("Oppure qualcuno che hai già nominato")
                 Panel {
                     ForEach(Array(others.enumerated()), id: \.element.id) { index, other in
                         if index > 0 { Rule() }
                         Button { merging = other } label: {
-                            RowLabel(symbol: "person", title: "This is \(other.name)", leads: false)
+                            RowLabel(symbol: "person", title: "È \(other.name)", leads: false)
                                 .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
@@ -292,15 +292,15 @@ struct VoiceDetailView: View {
             if voice.known {
                 Panel {
                     Toggle(isOn: Binding(get: { voice.me }, set: { on in change { try await $0.updateVoice(id, me: on) } })) {
-                        RowLabel(symbol: "person.crop.circle", title: "This is me",
-                                 detail: "Your own lines are marked as yours.", leads: false)
+                        RowLabel(symbol: "person.crop.circle", title: "Sono io",
+                                 detail: "Le tue frasi vengono segnate come tue.", leads: false)
                     }
                     Rule()
                     Button {
                         teaching = .init(id: id, name: voice.name, me: voice.me)
                     } label: {
-                        RowLabel(symbol: "mic", title: "Add a sample",
-                                 detail: "Half a minute of this voice, from the glasses' microphone.")
+                        RowLabel(symbol: "mic", title: "Aggiungi un campione",
+                                 detail: "Mezzo minuto di questa voce, dal microfono degli occhiali.")
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
@@ -309,15 +309,15 @@ struct VoiceDetailView: View {
                         Menu {
                             ForEach(others) { other in Button(other.name) { merging = other } }
                         } label: {
-                            RowLabel(symbol: "arrow.triangle.merge", title: "Merge into another person",
-                                     detail: "For one person listed twice.")
+                            RowLabel(symbol: "arrow.triangle.merge", title: "Unisci a un’altra persona",
+                                     detail: "Per chi compare due volte.")
                                 .frame(minHeight: 44)
                         }
                     }
                 }
             }
 
-            Button(voice.known ? "Delete voiceprint" : "Forget this voice") { deleting = true }
+            Button(voice.known ? "Elimina impronta vocale" : "Dimentica questa voce") { deleting = true }
                 .buttonStyle(QuietButton(colour: Theme.alarm))
                 .padding(.top, 8)
         }
@@ -327,29 +327,29 @@ struct VoiceDetailView: View {
         .onAppear { if name.isEmpty, voice.known { name = voice.name } }
         .sheet(item: $teaching) { VoiceSampleSheet(target: $0).environment(\.foldSide, .whole) }
         .confirmationDialog(
-            "Merge \(voice.name) into \(merging?.name ?? "")?", isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
+            "Unire \(voice.name) a \(merging?.name ?? "")?", isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
             titleVisibility: .visible, presenting: merging
         ) { other in
-            Button(voice.known ? "Merge" : "This is \(other.name)") {
+            Button(voice.known ? "Unisci" : "È \(other.name)") {
                 change(leave: true) { try await $0.updateVoice(id, mergeInto: other.id) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Annulla", role: .cancel) {}
         } message: { other in
-            Text("What was heard of \(voice.name) is added to \(other.name), and \(voice.name) is removed from the list.")
+            Text("Quello che si è sentito di \(voice.name) passa a \(other.name), e \(voice.name) viene tolto dalla lista.")
         }
-        .confirmationDialog(voice.known ? "Delete \(voice.name)'s voiceprint?" : "Forget \(voice.name)?",
+        .confirmationDialog(voice.known ? "Eliminare l’impronta vocale di \(voice.name)?" : "Dimenticare \(voice.name)?",
                             isPresented: $deleting, titleVisibility: .visible) {
-            Button(voice.known ? "Delete voiceprint" : "Forget", role: .destructive) {
+            Button(voice.known ? "Elimina impronta vocale" : "Dimentica", role: .destructive) {
                 change(leave: true) { relay in
                     try await relay.deleteVoice(id)
                     return nil
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Annulla", role: .cancel) {}
         } message: {
             Text(voice.known
-                 ? "The voiceprint is forgotten, so new lines are no longer matched to \(voice.name). Old transcripts keep the name."
-                 : "The voiceprint is forgotten. If the voice keeps turning up it is listed again.")
+                 ? "L’impronta vocale viene dimenticata: le nuove frasi non vengono più attribuite a \(voice.name). Le vecchie trascrizioni tengono il nome."
+                 : "L’impronta vocale viene dimenticata. Se la voce si fa risentire, torna in lista.")
         }
     }
 
@@ -403,7 +403,7 @@ struct VoiceSampleSheet: View {
     static let full = 30.0
     static let least = 10.0
 
-    static let passage = "The ferry leaves the harbour at nine each morning and takes about forty minutes to cross. On a clear day you can see the hills on the far side before the boat has left the quay. Most people stand outside for the first part and go in when the wind picks up. Coffee is sold at a small counter near the stairs, and the newspapers are from the day before."
+    static let passage = "Il traghetto lascia il porto ogni mattina alle nove e ci mette una quarantina di minuti ad attraversare. Nelle giornate limpide si vedono le colline sull’altra sponda prima ancora che la nave si stacchi dal molo. All’inizio quasi tutti stanno fuori, poi entrano quando si alza il vento. Il caffè si prende a un piccolo banco vicino alle scale, e i giornali sono del giorno prima."
 
     let target: Target
 
@@ -427,7 +427,7 @@ struct VoiceSampleSheet: View {
                 case .ready, .starting:
                     words
                     if target.id == nil, made == nil {
-                        TextField("Name", text: $name, prompt: Text(target.me ? "Your name" : "Their name").foregroundStyle(Theme.dim))
+                        TextField("Nome", text: $name, prompt: Text(target.me ? "Il tuo nome" : "Il suo nome").foregroundStyle(Theme.dim))
                             .textInputAutocapitalization(.words)
                             .autocorrectionDisabled()
                             .submitLabel(.done)
@@ -439,51 +439,51 @@ struct VoiceSampleSheet: View {
                     }
                     Button(action: record) {
                         if phase == .starting {
-                            ProgressView().tint(.black).accessibilityLabel("Starting")
+                            ProgressView().tint(.black).accessibilityLabel("Avvio")
                         } else {
-                            Label("Start recording", systemImage: "mic.fill")
+                            Label("Inizia a registrare", systemImage: "mic.fill")
                         }
                     }
                     .buttonStyle(SignalButton())
                     .disabled(phase == .starting || typed.isEmpty)
-                    Text("Half a minute, in an ordinary speaking voice, with the phone where it usually is. The audio goes to your relay and is not kept.")
+                    Text("Mezzo minuto, con la voce di tutti i giorni e il telefono dove sta di solito. L’audio va al tuo computer e non viene conservato.")
                         .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
                 case .recording:
                     // The stop is above the passage, so it stays in reach however long the words run.
                     meter
-                    Button("Stop") { stopAsked = true }
+                    Button("Ferma") { stopAsked = true }
                         .buttonStyle(QuietButton(colour: Theme.alarm))
                         .disabled(seconds < Self.least)
-                    Text(seconds < Self.least ? "You can stop after 10 seconds. Longer is better." : "Stops by itself at 30 seconds.")
+                    Text(seconds < Self.least ? "Puoi fermare dopo 10 secondi. Più dura, meglio è." : "Si ferma da sola a 30 secondi.")
                         .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
                     words
                 case .sending:
                     Panel {
                         HStack(spacing: 14) {
                             ProgressView().tint(Theme.signal)
-                            Text("Your relay is learning the voice").foregroundStyle(.white)
+                            Text("Il tuo computer sta imparando la voce").foregroundStyle(.white)
                         }
                     }
                 case .done(let used):
                     Panel {
-                        Label("Learned", systemImage: "checkmark.circle.fill").font(Theme.heading).foregroundStyle(Theme.signal)
-                        Text("\(Int(used.rounded())) seconds of speech were used.")
+                        Label("Imparata", systemImage: "checkmark.circle.fill").font(Theme.heading).foregroundStyle(Theme.signal)
+                        Text("Usati \(Int(used.rounded())) secondi di parlato.")
                             .foregroundStyle(.white).padding(.top, 8)
-                        Text("Another sample somewhere else, on another day, makes matching better.")
+                        Text("Un altro campione in un altro posto e in un altro giorno migliora il riconoscimento.")
                             .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 6)
                     }
-                    Button("Done") { dismiss() }.buttonStyle(SignalButton())
-                    Button("Record another") { phase = .ready }.buttonStyle(QuietButton())
+                    Button("Fine") { dismiss() }.buttonStyle(SignalButton())
+                    Button("Registrane un altro") { phase = .ready }.buttonStyle(QuietButton())
                 case .failed(let why):
                     Panel { ProblemBanner(text: why) }
-                    Button("Try again") { phase = .ready }.buttonStyle(SignalButton())
+                    Button("Riprova") { phase = .ready }.buttonStyle(SignalButton())
                 }
             }
-            .navigationTitle(target.me ? "Your voice" : (target.name.isEmpty ? "A voice" : target.name))
+            .navigationTitle(target.me ? "La tua voce" : (target.name.isEmpty ? "Una voce" : target.name))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(phase == .ready || phase == .starting || phase == .recording ? "Cancel" : "Close") { dismiss() }
+                    Button(phase == .ready || phase == .starting || phase == .recording ? "Annulla" : "Chiudi") { dismiss() }
                 }
             }
         }
@@ -502,20 +502,20 @@ struct VoiceSampleSheet: View {
     private var words: some View {
         if target.me {
             Panel {
-                Text("Read this aloud").font(Theme.label).foregroundStyle(Theme.signal)
+                Text("Leggi ad alta voce").font(Theme.label).foregroundStyle(Theme.signal)
                 Text(Self.passage)
                     .font(.title3)
                     .foregroundStyle(.white)
                     .lineSpacing(5)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("If you finish early, start again from the top.")
+                Text("Se finisci prima, ricomincia da capo.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 12)
             }
         } else {
             Panel {
-                Text("Have them say a few sentences").font(Theme.label).foregroundStyle(Theme.signal)
-                Text("Anything will do: what they did today, or the passage from a book. Hold the phone near them and keep other voices out of it.")
+                Text("Fagli dire qualche frase").font(Theme.label).foregroundStyle(Theme.signal)
+                Text("Va bene tutto: cosa ha fatto oggi, o il brano di un libro. Tieni il telefono vicino a chi parla e lascia fuori le altre voci.")
                     .foregroundStyle(.white).padding(.top, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -526,7 +526,7 @@ struct VoiceSampleSheet: View {
     private var meter: some View {
         Panel {
             HStack(alignment: .firstTextBaseline) {
-                Label("Recording", systemImage: "waveform").font(Theme.label).foregroundStyle(Theme.alarm)
+                Label("Registrazione", systemImage: "waveform").font(Theme.label).foregroundStyle(Theme.alarm)
                 Spacer(minLength: 8)
                 Text("\(Self.clock(seconds)) / \(Self.clock(Self.full))")
                     .font(Theme.readout(.title3, weight: .semibold)).foregroundStyle(.white)
@@ -540,8 +540,8 @@ struct VoiceSampleSheet: View {
             .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Recording")
-        .accessibilityValue("\(Int(seconds)) of \(Int(Self.full)) seconds")
+        .accessibilityLabel("Registrazione")
+        .accessibilityValue("\(Int(seconds)) secondi su \(Int(Self.full))")
     }
 
     private func bar(_ part: Double, colour: Color, height: CGFloat) -> some View {
@@ -596,8 +596,8 @@ struct VoiceSampleSheet: View {
             let audio = microphone.endSample()
             guard !Task.isCancelled, let audio else { return }
             guard seconds >= Self.least else {
-                phase = .failed(lost ? "The glasses are not connected any more. Try again when they are back."
-                                     : "That was too short to learn a voice from.")
+                phase = .failed(lost ? "Gli occhiali non sono più collegati. Riprova quando tornano."
+                                     : "Troppo corto per imparare una voce.")
                 return
             }
             phase = .sending
@@ -623,12 +623,12 @@ struct WithGlassesSwitch: View {
 
     var body: some View {
         Toggle(isOn: $cards.withGlassesOnly) {
-            RowLabel(symbol: "eyeglasses", title: "Only with the glasses",
-                     detail: "Nothing heard is kept or sent while the glasses are not connected.", leads: false)
+            RowLabel(symbol: "eyeglasses", title: "Solo con gli occhiali",
+                     detail: "Se gli occhiali non sono collegati, niente di quello che si sente viene conservato o mandato.", leads: false)
         }
         .tint(Theme.signal)
         if cards.withGlassesOnly, !link.withWearer {
-            Text("The glasses are not connected, so nothing is being kept.")
+            Text("Gli occhiali non sono collegati, quindi non si conserva niente.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
         }
     }

@@ -85,7 +85,9 @@ enum MemoryDates {
     }
 
     static var weekdays: [String] {
-        let names = calendar.veryShortStandaloneWeekdaySymbols
+        var italiano = calendar
+        italiano.locale = Locale(identifier: "it_IT")
+        let names = italiano.veryShortStandaloneWeekdaySymbols
         return (0..<7).map { names[($0 + calendar.firstWeekday - 1) % 7] }
     }
 }
@@ -97,6 +99,27 @@ struct MemoryView: View {
     enum Scope: String, CaseIterable, Identifiable {
         case day = "Day", week = "Week", month = "Month"
         var id: String { rawValue }
+        var nome: String {
+            switch self {
+            case .day: "Giorno"
+            case .week: "Settimana"
+            case .month: "Mese"
+            }
+        }
+        var questo: String {
+            switch self {
+            case .day: "questo giorno"
+            case .week: "questa settimana"
+            case .month: "questo mese"
+            }
+        }
+        var articolo: String {
+            switch self {
+            case .day: "il giorno"
+            case .week: "la settimana"
+            case .month: "il mese"
+            }
+        }
     }
 
     @State private var scope: Scope = .day
@@ -119,7 +142,7 @@ struct MemoryView: View {
                     choosing
                     writeUp(.summary)
                 }
-                .navigationTitle("Memory")
+                .navigationTitle("Memoria")
                 .refreshable { await Task { await refresh() }.value }
             }
         } main: { open in
@@ -128,18 +151,18 @@ struct MemoryView: View {
                     if !open { choosing }
                     writeUp(open ? .detail : .all)
                 }
-                .navigationTitle(open ? short : "Memory")
+                .navigationTitle(open ? short : "Memoria")
                 .toolbar {
                     if let digest, shown == wanted {
                         ToolbarItem(placement: .topBarTrailing) {
                             ShareLink(item: digest.report(title: title)) {
-                                Label("Share this report", systemImage: "square.and.arrow.up")
+                                Label("Condividi questo resoconto", systemImage: "square.and.arrow.up")
                             }
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         NavigationLink { MeetingsView() } label: {
-                            Label("Recordings", systemImage: "waveform")
+                            Label("Registrazioni", systemImage: "waveform")
                         }
                     }
                 }
@@ -159,8 +182,8 @@ struct MemoryView: View {
     /// what is still open.
     @ViewBuilder
     private var choosing: some View {
-        Picker("Span", selection: $scope) {
-            ForEach(Scope.allCases) { Text($0.rawValue).tag($0) }
+        Picker("Periodo", selection: $scope) {
+            ForEach(Scope.allCases) { Text($0.nome).tag($0) }
         }
         .pickerStyle(.segmented)
 
@@ -169,7 +192,7 @@ struct MemoryView: View {
         if let problem { ProblemBanner(text: problem) }
 
         if scope == .day, MemoryDates.calendar.isDateInToday(picked), let briefing = ahead.todays {
-            GroupName("This morning")
+            GroupName("Stamattina")
             Panel {
                 ForEach(Array(briefing.lines.enumerated()), id: \.offset) { index, line in
                     if index > 0 { Rule() }
@@ -187,7 +210,7 @@ struct MemoryView: View {
     private func writeUp(_ part: MemoryDigestView.Part) -> some View {
         if let digest, shown == wanted {
             if part == .detail, !digest.hasDetail {
-                aside("Nothing more", "Everything written up for this \(scope.rawValue.lowercased()) is beside the calendar.")
+                aside("Nient’altro", "Tutto quello che è stato scritto per \(scope.questo) è accanto al calendario.")
             } else {
                 MemoryDigestView(digest: digest, todos: scope == .day ? [] : todos, part: part) { day in
                     if let date = MemoryDates.date(day) {
@@ -199,9 +222,9 @@ struct MemoryView: View {
         } else if part == .detail {
             // The calendar's side says what is happening; this side only says what will be here.
             if writing {
-                aside("Being written up", "Who said what, what to find again and how the \(scope.rawValue.lowercased()) went appear here.")
+                aside("Lo sto scrivendo", "Qui compaiono chi ha detto cosa, cosa ritrovare e com’è andato \(scope.articolo).")
             } else if problem == nil || problem == RelayAddress.missing {
-                aside("Nothing recorded", "Pick a day with a dot to read what was said.")
+                aside("Niente di registrato", "Scegli un giorno col puntino per leggere cosa è stato detto.")
             }
         } else if writing {
             waiting
@@ -222,9 +245,9 @@ struct MemoryView: View {
     /// The span in a few characters, for the title across the fold.
     private var short: String {
         switch scope {
-        case .day: return picked.formatted(.dateTime.weekday().month().day())
-        case .week: return "Week"
-        case .month: return picked.formatted(.dateTime.month(.wide))
+        case .day: return picked.formatted(.dateTime.weekday().month().day().locale(Locale(identifier: "it_IT")))
+        case .week: return "Settimana"
+        case .month: return picked.formatted(.dateTime.month(.wide).locale(Locale(identifier: "it_IT")))
         }
     }
 
@@ -233,7 +256,7 @@ struct MemoryView: View {
     /// What the wearer said they would do and has not ticked off, with the three answers to each.
     @ViewBuilder
     private var stillOpen: some View {
-        GroupName("Still open")
+        GroupName("Ancora aperto")
         Panel {
             if let nudgeProblem {
                 ProblemBanner(text: nudgeProblem)
@@ -245,9 +268,9 @@ struct MemoryView: View {
                     Text(nudge.what).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                     Text(since(nudge)).font(Theme.readout(.caption)).foregroundStyle(Theme.dim)
                     HStack(spacing: 10) {
-                        Button("Done") { answer(nudge, .done) }
-                        Button("Later") { answer(nudge, .later) }
-                        Button("Drop") { answer(nudge, .drop) }
+                        Button("Fatto") { answer(nudge, .done) }
+                        Button("Più tardi") { answer(nudge, .later) }
+                        Button("Lascia perdere") { answer(nudge, .drop) }
                     }
                     .buttonStyle(QuietButton())
                     .padding(.top, 8)
@@ -258,7 +281,7 @@ struct MemoryView: View {
     }
 
     private func since(_ nudge: Ahead.Nudge) -> String {
-        let day = nudge.sinceDate.map { "since " + $0.formatted(.dateTime.weekday(.wide).month().day()) } ?? ""
+        let day = nudge.sinceDate.map { "da " + $0.formatted(.dateTime.weekday(.wide).month().day().locale(Locale(identifier: "it_IT"))) } ?? ""
         return [day, nudge.who ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{b7} ")
     }
 
@@ -272,12 +295,12 @@ struct MemoryView: View {
         Panel(padding: 14) {
             HStack {
                 Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Earlier")
+                    .accessibilityLabel("Indietro")
                 Spacer()
                 Text(title).font(Theme.label).foregroundStyle(.white)
                 Spacer()
                 Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Later")
+                    .accessibilityLabel("Avanti")
                     .disabled(MemoryDates.key(stepped(1)) > MemoryDates.key(Date()) && scope == .day)
             }
             .foregroundStyle(Theme.signal)
@@ -333,17 +356,17 @@ struct MemoryView: View {
         }
         .buttonStyle(.plain)
         .disabled(ahead)
-        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
-        .accessibilityValue(mark == nil ? "Nothing recorded" : mark?.written == true ? (mark?.headline ?? "Written up") : "Recorded")
+        .accessibilityLabel(day.formatted(Date.FormatStyle(date: .complete, time: .omitted, locale: Locale(identifier: "it_IT"))))
+        .accessibilityValue(mark == nil ? "Niente di registrato" : mark?.written == true ? (mark?.headline ?? "Riassunto") : "Registrato")
     }
 
     private var title: String {
         switch scope {
-        case .day: return picked.formatted(.dateTime.weekday(.wide).month().day())
+        case .day: return picked.formatted(.dateTime.weekday(.wide).month().day().locale(Locale(identifier: "it_IT")))
         case .week:
             let week = MemoryDates.week(of: picked)
-            return "\(week.first?.formatted(.dateTime.month().day()) ?? "") to \(week.last?.formatted(.dateTime.month().day()) ?? "")"
-        case .month: return picked.formatted(.dateTime.month(.wide).year())
+            return "dal \(week.first?.formatted(.dateTime.month().day().locale(Locale(identifier: "it_IT"))) ?? "") al \(week.last?.formatted(.dateTime.month().day().locale(Locale(identifier: "it_IT"))) ?? "")"
+        case .month: return picked.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "it_IT")))
         }
     }
 
@@ -374,9 +397,9 @@ struct MemoryView: View {
             HStack(spacing: 14) {
                 ProgressView().tint(Theme.signal)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(scope == .day ? "Writing up the day" : "Writing up the \(scope.rawValue.lowercased())")
+                    Text("Sto riassumendo \(scope.articolo)")
                         .foregroundStyle(.white)
-                    Text("The first time takes up to a minute. After that it opens at once.")
+                    Text("La prima volta ci vuole fino a un minuto. Poi si apre subito.")
                         .font(.footnote).foregroundStyle(Theme.dim)
                 }
             }
@@ -386,8 +409,8 @@ struct MemoryView: View {
     private var nothing: some View {
         Panel {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Nothing recorded").font(Theme.label).foregroundStyle(.white)
-                Text("Record a meeting, or turn on all-day listening in the Record tab. The day is then written up here: what it was about, what you said you would do, what others said they would do, and who was there. Days with a dot have something.")
+                Text("Niente di registrato").font(Theme.label).foregroundStyle(.white)
+                Text("Registra una riunione, o accendi l’ascolto di tutto il giorno nella scheda Registra. Il riassunto del giorno compare qui: di cosa si è parlato, cosa hai detto di fare, cosa hanno detto di fare gli altri e chi c’era. I giorni col puntino hanno qualcosa.")
                     .font(.footnote).foregroundStyle(Theme.dim)
             }
         }
@@ -432,6 +455,21 @@ struct MemoryView: View {
     }
 }
 
+extension MemoryDigest.Highlight {
+    /// Il tipo come lo legge una persona.
+    var etichetta: String {
+        switch kind {
+        case "decision": "DECISIONE"
+        case "figure", "number": "NUMERO"
+        case "date": "DATA"
+        case "quote": "CITAZIONE"
+        case "risk": "RISCHIO"
+        case "idea": "IDEA"
+        default: kind.uppercased()
+        }
+    }
+}
+
 extension MemoryDigest {
     /// Whether there is more than the gist: something for the far side of an open phone.
     var hasDetail: Bool {
@@ -446,14 +484,14 @@ extension MemoryDigest {
             guard !lines.isEmpty else { return }
             out += ["", name.uppercased()] + lines
         }
-        section("What is necessary", (necessary ?? []).enumerated().map { index, need in
+        section("Cosa serve", (necessary ?? []).enumerated().map { index, need in
             "\(index + 1). \(need.what)" + (need.when.isEmpty ? "" : " (\(need.when))") + (need.why.isEmpty ? "" : " - \(need.why)")
         })
-        section("Working on", (working ?? []).map { "- \($0.what): \($0.state)" })
-        section("Yours", mine.map { "- \($0.task)" + ($0.due.isEmpty ? "" : " (\($0.due))") })
-        section("Others said they would", others.map { "- \($0.who): \($0.task)" + ($0.due.isEmpty ? "" : " (\($0.due))") })
-        section("Worth finding again", highlights.map { "- \($0.kind): \($0.text)" })
-        section("Still running", threads.map { "- \($0.title): \($0.state)" })
+        section("In lavorazione", (working ?? []).map { "- \($0.what): \($0.state)" })
+        section("Le tue cose", mine.map { "- \($0.task)" + ($0.due.isEmpty ? "" : " (\($0.due))") })
+        section("Cosa hanno detto di fare gli altri", others.map { "- \($0.who): \($0.task)" + ($0.due.isEmpty ? "" : " (\($0.due))") })
+        section("Da ritrovare", highlights.map { "- \($0.etichetta.lowercased()): \($0.text)" })
+        section("Ancora in corso", threads.map { "- \($0.title): \($0.state)" })
         return out.joined(separator: "\n")
     }
 }
@@ -463,30 +501,30 @@ extension MemoryDigest {
     /// A made-up day for looking at the layout in the simulator: launch with `-memoryShow day`.
     /// Never used otherwise.
     static let sample = MemoryDigest(
-        headline: "The pilot moves to March, and the budget is settled",
-        brief: "Most of the day went on the pilot. Sam and Jo agreed to start in March instead of February so the fitting can be tested first. The budget was signed off without changes, and the supplier question is still waiting on a quote.",
-        working: [.init(what: "Pilot plan", state: "New dates agreed; the plan needs rewriting around them"),
-                  .init(what: "Supplier choice", state: "Waiting on the second quote")],
-        necessary: [.init(what: "Send the new pilot dates to the team", why: "Three people are still planning for February", when: "today"),
-                    .init(what: "Chase the second quote", why: "The choice cannot be made without it", when: "by Friday")],
-        mine: [.init(task: "Rewrite the pilot plan for March", due: "Monday", from: "Sam"),
-               .init(task: "Book the fitting room", due: "", from: "")],
-        others: [.init(who: "Sam", task: "Ask finance for the signed budget", due: "tomorrow"),
-                 .init(who: "Jo Bloggs", task: "Send the fitting checklist", due: "")],
-        highlights: [.init(kind: "decision", text: "The pilot starts on 2 March, not in February."),
-                     .init(kind: "risk", text: "If the quote is late the order misses the March start."),
-                     .init(kind: "number", text: "Twelve units for the pilot, four held back.")],
-        people: [.init(name: "Sam", note: "Led the pilot talk; wants the plan by Monday"),
-                 .init(name: "Jo Bloggs", note: "Runs the fitting; free after the 10th")],
-        threads: [.init(title: "Supplier choice", state: "One quote in, one promised for Thursday")],
-        moments: [.init(time: "09:10", title: "Pilot planning", gist: "Dates moved to March after the fitting came up."),
-                  .init(time: "11:40", title: "Budget", gist: "Signed off as it stood."),
-                  .init(time: "15:05", title: "Supplier call", gist: "Second quote promised for Thursday.")],
+        headline: "Il progetto pilota passa a marzo e il budget è deciso",
+        brief: "Quasi tutta la giornata è andata sul progetto pilota. Sam e Jo hanno deciso di partire a marzo invece che a febbraio, per provare prima il montaggio. Il budget è passato senza modifiche e per il fornitore si aspetta ancora un preventivo.",
+        working: [.init(what: "Piano del pilota", state: "Nuove date decise; il piano va riscritto di conseguenza"),
+                  .init(what: "Scelta del fornitore", state: "In attesa del secondo preventivo")],
+        necessary: [.init(what: "Manda le nuove date del pilota alla squadra", why: "Tre persone contano ancora su febbraio", when: "oggi"),
+                    .init(what: "Sollecita il secondo preventivo", why: "Senza non si può scegliere", when: "entro venerdì")],
+        mine: [.init(task: "Riscrivere il piano del pilota per marzo", due: "Lunedì", from: "Sam"),
+               .init(task: "Prenotare la sala montaggio", due: "", from: "")],
+        others: [.init(who: "Sam", task: "Chiedere il budget firmato all’amministrazione", due: "domani"),
+                 .init(who: "Jo Bloggs", task: "Mandare la lista di controllo del montaggio", due: "")],
+        highlights: [.init(kind: "decision", text: "Il pilota parte il 2 marzo, non a febbraio."),
+                     .init(kind: "risk", text: "Se il preventivo ritarda, l’ordine non arriva per la partenza di marzo."),
+                     .init(kind: "number", text: "Dodici pezzi per il pilota, quattro di scorta.")],
+        people: [.init(name: "Sam", note: "Ha guidato il discorso sul pilota; vuole il piano entro lunedì"),
+                 .init(name: "Jo Bloggs", note: "Segue il montaggio; libero dal 10")],
+        threads: [.init(title: "Scelta del fornitore", state: "Un preventivo arrivato, uno promesso per giovedì")],
+        moments: [.init(time: "09:10", title: "Pianificazione del pilota", gist: "Date spostate a marzo quando è venuto fuori il montaggio."),
+                  .init(time: "11:40", title: "Budget", gist: "Approvato così com’era."),
+                  .init(time: "15:05", title: "Telefonata col fornitore", gist: "Secondo preventivo promesso per giovedì.")],
         days: nil, at: nil, sessions: 3, heard: 412)
 
     static func sampleDays(around date: Date) -> [MemoryDay] {
         MemoryDates.week(of: date).prefix(5).enumerated().map { index, day in
-            MemoryDay(day: MemoryDates.key(day), sessions: 2, heard: 200, headline: "A made-up day", tasks: 1, written: index != 3)
+            MemoryDay(day: MemoryDates.key(day), sessions: 2, heard: 200, headline: "Una giornata inventata", tasks: 1, written: index != 3)
         }
     }
 }
@@ -539,7 +577,7 @@ struct MemoryDigestView: View {
     @ViewBuilder
     private var necessary: some View {
         if let needs = digest.necessary, !needs.isEmpty {
-            GroupName("What is necessary")
+            GroupName("Cosa serve")
             Panel {
                 rows(Array(needs.enumerated().map { Numbered(number: $0.offset + 1, need: $0.element) })) { item in
                     HStack(alignment: .top, spacing: 14) {
@@ -548,7 +586,7 @@ struct MemoryDigestView: View {
                             .foregroundStyle(.black)
                             .frame(width: 28, height: 28)
                             .background(Theme.signal, in: Circle())
-                            .accessibilityLabel("Number \(item.number)")
+                            .accessibilityLabel("Numero \(item.number)")
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.need.what).font(.body.weight(.semibold)).foregroundStyle(.white)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -570,7 +608,7 @@ struct MemoryDigestView: View {
     @ViewBuilder
     private var working: some View {
         if let work = digest.working, !work.isEmpty {
-            GroupName("What you are working on")
+            GroupName("A cosa stai lavorando")
             Panel {
                 rows(work) { item in
                     VStack(alignment: .leading, spacing: 3) {
@@ -588,14 +626,14 @@ struct MemoryDigestView: View {
     @ViewBuilder
     private var yours: some View {
         if !digest.mine.isEmpty || !todos.isEmpty {
-            GroupName("Yours")
+            GroupName("Le tue cose")
             Panel {
                 rows(digest.mine) { item in
                     task(item.task, detail: [item.due, item.from].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
                 if !digest.mine.isEmpty, !todos.isEmpty { Rule() }
                 if !todos.isEmpty {
-                    Text("Open now").font(Theme.readout(.caption)).foregroundStyle(Theme.dim).padding(.bottom, 10)
+                    Text("Aperte ora").font(Theme.readout(.caption)).foregroundStyle(Theme.dim).padding(.bottom, 10)
                     rows(todos) { todo in
                         task(todo.title, detail: [due(todo.due), todo.from ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     }
@@ -607,7 +645,7 @@ struct MemoryDigestView: View {
     @ViewBuilder
     private var others: some View {
         if !digest.others.isEmpty {
-            GroupName("Others said they would")
+            GroupName("Cosa hanno detto di fare gli altri")
             Panel {
                 rows(digest.others) { item in
                     VStack(alignment: .leading, spacing: 3) {
@@ -624,11 +662,11 @@ struct MemoryDigestView: View {
     @ViewBuilder
     private var more: some View {
         if !digest.highlights.isEmpty {
-            GroupName("Worth finding again")
+            GroupName("Da ritrovare")
             Panel {
                 rows(digest.highlights) { item in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.kind.uppercased())
+                        Text(item.etichetta)
                             .font(Theme.readout(.caption2, weight: .semibold))
                             .foregroundStyle(item.kind == "risk" ? Theme.alarm : Theme.signal)
                         Text(item.text).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
@@ -639,7 +677,7 @@ struct MemoryDigestView: View {
         }
 
         if !digest.people.isEmpty {
-            GroupName("People")
+            GroupName("Persone")
             Panel {
                 rows(digest.people) { person in
                     HStack(alignment: .top, spacing: 14) {
@@ -659,7 +697,7 @@ struct MemoryDigestView: View {
                 }
                 Rule()
                 NavigationLink { VoicesView() } label: {
-                    RowLabel(symbol: "person.wave.2", title: "Voices", detail: "Who is who, by voice")
+                    RowLabel(symbol: "person.wave.2", title: "Voci", detail: "Chi è chi, dalla voce")
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -667,7 +705,7 @@ struct MemoryDigestView: View {
         }
 
         if !digest.threads.isEmpty {
-            GroupName("Still running")
+            GroupName("Ancora in corso")
             Panel {
                 rows(digest.threads) { thread in
                     VStack(alignment: .leading, spacing: 3) {
@@ -681,7 +719,7 @@ struct MemoryDigestView: View {
         }
 
         if let moments = digest.moments, !moments.isEmpty {
-            GroupName("Through the day")
+            GroupName("Durante la giornata")
             Panel {
                 rows(moments) { moment in
                     HStack(alignment: .top, spacing: 14) {
@@ -699,12 +737,12 @@ struct MemoryDigestView: View {
         }
 
         if let days = digest.days, !days.isEmpty {
-            GroupName("Day by day")
+            GroupName("Giorno per giorno")
             Panel {
                 rows(days) { line in
                     Button { open(line.day) } label: {
                         RowLabel(title: line.headline,
-                                 detail: MemoryDates.date(line.day)?.formatted(.dateTime.weekday(.wide).month().day()) ?? line.day)
+                                 detail: MemoryDates.date(line.day)?.formatted(.dateTime.weekday(.wide).month().day().locale(Locale(identifier: "it_IT"))) ?? line.day)
                     }
                     .buttonStyle(.plain)
                 }
@@ -740,15 +778,15 @@ struct MemoryDigestView: View {
     private func due(_ stamp: String?) -> String {
         guard let stamp, let date = ISO8601DateFormatter().date(from: stamp)
             ?? ISO8601DateFormatter.relay.date(from: stamp) else { return "" }
-        return "due " + date.formatted(.dateTime.weekday().hour().minute())
+        return "entro " + date.formatted(.dateTime.weekday().hour().minute().locale(Locale(identifier: "it_IT")))
     }
 
     private var footnote: String? {
         var parts: [String] = []
-        if let sessions = digest.sessions { parts.append("\(sessions) recording\(sessions == 1 ? "" : "s")") }
-        if let heard = digest.heard { parts.append("\(heard) lines heard") }
+        if let sessions = digest.sessions { parts.append("\(sessions) \(sessions == 1 ? "registrazione" : "registrazioni")") }
+        if let heard = digest.heard { parts.append("\(heard) \(heard == 1 ? "riga sentita" : "righe sentite")") }
         if let at = digest.at, let date = ISO8601DateFormatter.relay.date(from: at) ?? ISO8601DateFormatter().date(from: at) {
-            parts.append("written \(date.formatted(date: .omitted, time: .shortened))")
+            parts.append("scritto alle \(date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT"))))")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

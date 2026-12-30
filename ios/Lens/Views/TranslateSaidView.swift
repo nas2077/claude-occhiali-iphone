@@ -8,7 +8,7 @@ struct TranslateSaidView: View {
 
     var body: some View {
         if let pair = said.pair {
-            Text(pair.isEmpty ? "Listening for a language" : "\(pair) \u{21C4} English")
+            Text(pair.isEmpty ? "In ascolto di una lingua" : "\(pair) \u{21C4} inglese")
                 .font(.footnote.weight(.semibold)).foregroundStyle(Theme.signal)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
@@ -17,7 +17,7 @@ struct TranslateSaidView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(said.native).font(.title3.weight(.semibold)).textSelection(.enabled)
                 if !said.say.isEmpty {
-                    Text("say: " + said.say).font(.body.monospaced()).foregroundStyle(Theme.signal)
+                    Text("di': " + said.say).font(.body.monospaced()).foregroundStyle(Theme.signal)
                 }
                 if !said.gloss.isEmpty {
                     Text(said.gloss).font(.footnote).foregroundStyle(Theme.dim)

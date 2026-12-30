@@ -2,8 +2,8 @@ import AppIntents
 
 /// Shortcuts and Siri actions, so a meeting can start from the Action button without finding the app.
 struct StartMeetingIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Meeting Notes"
-    static let description = IntentDescription("Starts recording a meeting in Lens.")
+    static let title: LocalizedStringResource = "Avvia note riunione"
+    static let description = IntentDescription("Inizia a registrare una riunione.")
     // Recording has to begin with the app in front; it then carries on with the phone locked.
     static let openAppWhenRun = true
 
@@ -15,8 +15,8 @@ struct StartMeetingIntent: AppIntent {
 }
 
 struct StartListeningIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Listening"
-    static let description = IntentDescription("Starts all-day listening in Lens.")
+    static let title: LocalizedStringResource = "Inizia ad ascoltare"
+    static let description = IntentDescription("Avvia l'ascolto per tutto il giorno.")
     static let openAppWhenRun = true
 
     @MainActor
@@ -27,55 +27,55 @@ struct StartListeningIntent: AppIntent {
 }
 
 struct StopMeetingIntent: AppIntent {
-    static let title: LocalizedStringResource = "Stop Meeting Notes"
-    static let description = IntentDescription("Stops the recording and writes up the meeting.")
+    static let title: LocalizedStringResource = "Ferma note riunione"
+    static let description = IntentDescription("Ferma la registrazione e scrive il riassunto della riunione.")
     static let openAppWhenRun = false
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard MeetingRecorder.shared.phase == .recording else {
-            return .result(dialog: "No meeting is being recorded.")
+            return .result(dialog: "Non si sta registrando nessuna riunione.")
         }
         await MeetingRecorder.shared.stop()
-        return .result(dialog: "Meeting saved.")
+        return .result(dialog: "Riunione salvata.")
     }
 }
 
 struct PauseListeningIntent: AppIntent {
-    static let title: LocalizedStringResource = "Pause Listening"
-    static let description = IntentDescription("Keeps nothing Lens hears by itself for a while. A meeting you are recording carries on.")
+    static let title: LocalizedStringResource = "Metti in pausa l'ascolto"
+    static let description = IntentDescription("Per un po' non conserva niente di quello che sente da solo. La riunione che stai registrando continua.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Minutes", default: 30, inclusiveRange: (1, 720))
+    @Parameter(title: "Minuti", default: 30, inclusiveRange: (1, 720))
     var minutes: Int
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         ListeningPause.shared.pause(minutes: minutes)
-        guard let until = ListeningPause.shared.until else { return .result(dialog: "Lens is listening.") }
-        return .result(dialog: "Paused until \(until.formatted(date: .omitted, time: .shortened)).")
+        guard let until = ListeningPause.shared.until else { return .result(dialog: "Sto ascoltando.") }
+        return .result(dialog: "In pausa fino alle \(until.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT")))).")
     }
 }
 
 struct ResumeListeningIntent: AppIntent {
-    static let title: LocalizedStringResource = "Resume Listening"
-    static let description = IntentDescription("Ends a pause, so Lens keeps what it hears again.")
+    static let title: LocalizedStringResource = "Riprendi l'ascolto"
+    static let description = IntentDescription("Chiude la pausa, così torna a conservare quello che sente.")
     static let openAppWhenRun = false
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard ListeningPause.shared.isPaused else { return .result(dialog: "Lens was not paused.") }
+        guard ListeningPause.shared.isPaused else { return .result(dialog: "L'ascolto non era in pausa.") }
         ListeningPause.shared.resume()
-        return .result(dialog: "Listening again.")
+        return .result(dialog: "Ascolto di nuovo.")
     }
 }
 
 struct AskIntent: AppIntent {
-    static let title: LocalizedStringResource = "Ask Lens"
-    static let description = IntentDescription("Asks your AI provider a question and gives a short answer.")
+    static let title: LocalizedStringResource = "Chiedi a Occhiali"
+    static let description = IntentDescription("Fa una domanda al tuo fornitore di IA e dà una risposta breve.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Question")
+    @Parameter(title: "Domanda")
     var question: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
@@ -86,12 +86,12 @@ struct AskIntent: AppIntent {
 }
 
 struct DriveIntent: AppIntent {
-    static let title: LocalizedStringResource = "Drive To"
-    static let description = IntentDescription("Starts driving directions on the glasses.")
+    static let title: LocalizedStringResource = "Naviga verso"
+    static let description = IntentDescription("Avvia le indicazioni stradali sugli occhiali.")
     // Finding where the phone is and following the route starts with the app in front.
     static let openAppWhenRun = true
 
-    @Parameter(title: "Place", requestValueDialog: "Where to?")
+    @Parameter(title: "Posto", requestValueDialog: "Dove andiamo?")
     var place: String
 
     @MainActor
@@ -103,19 +103,19 @@ struct DriveIntent: AppIntent {
 
 struct LensShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: StartMeetingIntent(), phrases: ["Start meeting notes in \(.applicationName)"],
-                    shortTitle: "Start Meeting", systemImageName: "record.circle")
-        AppShortcut(intent: StartListeningIntent(), phrases: ["Start listening in \(.applicationName)"],
-                    shortTitle: "Listen All Day", systemImageName: "ear")
-        AppShortcut(intent: StopMeetingIntent(), phrases: ["Stop meeting notes in \(.applicationName)"],
-                    shortTitle: "Stop Meeting", systemImageName: "stop.circle")
-        AppShortcut(intent: PauseListeningIntent(), phrases: ["Pause listening in \(.applicationName)"],
-                    shortTitle: "Pause Listening", systemImageName: "pause.circle")
-        AppShortcut(intent: ResumeListeningIntent(), phrases: ["Resume listening in \(.applicationName)"],
-                    shortTitle: "Resume Listening", systemImageName: "play.circle")
-        AppShortcut(intent: DriveIntent(), phrases: ["Drive with \(.applicationName)", "Directions on \(.applicationName)"],
-                    shortTitle: "Drive To", systemImageName: "car")
-        AppShortcut(intent: AskIntent(), phrases: ["Ask \(.applicationName)"],
-                    shortTitle: "Ask", systemImageName: "questionmark.bubble")
+        AppShortcut(intent: StartMeetingIntent(), phrases: ["Avvia le note riunione con \(.applicationName)"],
+                    shortTitle: "Avvia riunione", systemImageName: "record.circle")
+        AppShortcut(intent: StartListeningIntent(), phrases: ["Inizia ad ascoltare con \(.applicationName)"],
+                    shortTitle: "Ascolta tutto il giorno", systemImageName: "ear")
+        AppShortcut(intent: StopMeetingIntent(), phrases: ["Ferma le note riunione con \(.applicationName)"],
+                    shortTitle: "Ferma riunione", systemImageName: "stop.circle")
+        AppShortcut(intent: PauseListeningIntent(), phrases: ["Metti in pausa l'ascolto con \(.applicationName)"],
+                    shortTitle: "Pausa ascolto", systemImageName: "pause.circle")
+        AppShortcut(intent: ResumeListeningIntent(), phrases: ["Riprendi l'ascolto con \(.applicationName)"],
+                    shortTitle: "Riprendi ascolto", systemImageName: "play.circle")
+        AppShortcut(intent: DriveIntent(), phrases: ["Guida con \(.applicationName)", "Indicazioni con \(.applicationName)"],
+                    shortTitle: "Naviga verso", systemImageName: "car")
+        AppShortcut(intent: AskIntent(), phrases: ["Chiedi a \(.applicationName)"],
+                    shortTitle: "Chiedi", systemImageName: "questionmark.bubble")
     }
 }

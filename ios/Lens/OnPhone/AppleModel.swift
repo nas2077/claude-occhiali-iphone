@@ -23,9 +23,9 @@ enum OnPhoneModelMissing: String, Sendable {
     /// For Settings.
     var message: String {
         switch self {
-        case .phone: "This phone does not have Apple Intelligence."
-        case .switchedOff: "Apple Intelligence is switched off in the phone's Settings."
-        case .notReady: "Apple Intelligence is still getting ready on this phone."
+        case .phone: "Questo telefono non ha Apple Intelligence."
+        case .switchedOff: "Apple Intelligence è spenta nelle Impostazioni del telefono."
+        case .notReady: "Apple Intelligence si sta ancora preparando su questo telefono."
         }
     }
 }
@@ -100,7 +100,7 @@ struct AppleModel: OnPhoneModel {
     private func answer(_ request: AIRequest, _ told: (@Sendable (String) -> Void)?) async throws -> AIReply {
         #if canImport(FoundationModels)
         guard #available(iOS 26, macOS 26, *), missing == nil else { throw AIError(kind: .settings, message: (missing ?? .phone).message) }
-        if request.webSearches > 0 { throw AIError(kind: .noWeb, message: "Apple's model on the phone cannot search the web.") }
+        if request.webSearches > 0 { throw AIError(kind: .noWeb, message: "Il modello di Apple sul telefono non può cercare sul web.") }
         meter?.free(request.purpose)
         let began = Date()
         do {
@@ -108,7 +108,7 @@ struct AppleModel: OnPhoneModel {
                 group.addTask { try await AppleAsk(request).answer(told) }
                 group.addTask {
                     try await Task.sleep(for: request.timeout)
-                    throw AIError(kind: .timeout, message: "The model on the phone took too long to answer.")
+                    throw AIError(kind: .timeout, message: "Il modello sul telefono ci ha messo troppo a rispondere.")
                 }
                 defer { group.cancelAll() }
                 return try await group.next()!
@@ -139,12 +139,12 @@ private struct AppleAsk {
     init(_ request: AIRequest) throws {
         self.request = request
         do {
-            schema = try request.schema.map { try GenerationSchema(root: Self.form($0, "Answer"), dependencies: []) }
+            schema = try request.schema.map { try GenerationSchema(root: Self.form($0, "Risposta"), dependencies: []) }
             tools = try request.tools.map { Called(name: $0.name, description: $0.description, parameters: try GenerationSchema(root: Self.form($0.input, $0.name), dependencies: [])) }
         } catch let error as AIError {
             throw error
         } catch {
-            throw AIError(kind: .request, message: "The model on the phone cannot fill in this form.")
+            throw AIError(kind: .request, message: "Il modello sul telefono non sa compilare questo modulo.")
         }
     }
 
@@ -166,7 +166,7 @@ private struct AppleAsk {
             if let schema {
                 let made = try await session.respond(to: request.user, schema: schema, options: options).content.jsonString
                 guard let data = JSONValue(made), let form = request.schema, JSONForm.object(in: made, fitting: form).0 != nil else {
-                    throw AIError(kind: .garbled, message: "The model on the phone did not fill in the form.")
+                    throw AIError(kind: .garbled, message: "Il modello sul telefono non ha compilato il modulo.")
                 }
                 return reply(made, data: data)
             }
@@ -229,32 +229,32 @@ private struct AppleAsk {
         }
     }
 
-    private static let unknown = AIError(kind: .request, message: "The model on the phone cannot fill in this form.")
+    private static let unknown = AIError(kind: .request, message: "Il modello sul telefono non sa compilare questo modulo.")
 
     /// iOS 27 has new errors in place of those of iOS 26.
     static func failure(_ error: any Error) -> AIError {
-        func made(_ kind: AIError.Kind, _ words: String) -> AIError { AIError(kind: kind, message: "The model on the phone \(words).") }
+        func made(_ kind: AIError.Kind, _ words: String) -> AIError { AIError(kind: kind, message: "Il modello sul telefono \(words).") }
         if #available(iOS 27, macOS 27, *), let error = error as? LanguageModelError {
             switch error {
-            case .contextSizeExceeded: return made(.length, "cannot take that much text")
-            case .rateLimited: return made(.rate, "is being asked too often while Lens is in the background")
-            case .guardrailViolation, .refusal: return made(.blocked, "declined that request")
-            case .unsupportedLanguageOrLocale: return made(.model, "does not know that language")
-            case .timeout: return made(.timeout, "took too long to answer")
-            default: return made(.request, "could not take that request")
+            case .contextSizeExceeded: return made(.length, "non regge un testo così lungo")
+            case .rateLimited: return made(.rate, "riceve troppe richieste mentre l'app è in secondo piano")
+            case .guardrailViolation, .refusal: return made(.blocked, "ha rifiutato la richiesta")
+            case .unsupportedLanguageOrLocale: return made(.model, "non conosce quella lingua")
+            case .timeout: return made(.timeout, "ci ha messo troppo a rispondere")
+            default: return made(.request, "non ha potuto accettare la richiesta")
             }
         }
         if let error = error as? LanguageModelSession.GenerationError {
             switch error {
-            case .exceededContextWindowSize: return made(.length, "cannot take that much text")
-            case .rateLimited: return made(.rate, "is being asked too often while Lens is in the background")
-            case .guardrailViolation, .refusal: return made(.blocked, "declined that request")
-            case .unsupportedLanguageOrLocale: return made(.model, "does not know that language")
-            case .decodingFailure: return made(.garbled, "did not fill in the form")
-            default: return made(.server, "could not answer")
+            case .exceededContextWindowSize: return made(.length, "non regge un testo così lungo")
+            case .rateLimited: return made(.rate, "riceve troppe richieste mentre l'app è in secondo piano")
+            case .guardrailViolation, .refusal: return made(.blocked, "ha rifiutato la richiesta")
+            case .unsupportedLanguageOrLocale: return made(.model, "non conosce quella lingua")
+            case .decodingFailure: return made(.garbled, "non ha compilato il modulo")
+            default: return made(.server, "non è riuscito a rispondere")
             }
         }
-        return made(.server, "could not answer")
+        return made(.server, "non è riuscito a rispondere")
     }
 }
 #endif

@@ -11,15 +11,15 @@ struct OwnSettingsSection: View {
     var body: some View {
         Group {
             if link.own.offered(connected: link.connected) {
-                GroupName("On the glasses")
+                GroupName("Sugli occhiali")
                 Panel {
                     if let own = link.own.values {
                         controls(own).disabled(!link.own.usable(connected: link.connected))
                     } else {
-                        Text("Connect the glasses to see and change these.").foregroundStyle(Theme.dim)
+                        Text("Collega gli occhiali per vedere e cambiare queste voci.").foregroundStyle(Theme.dim)
                     }
                 }
-                Text("Look Around shows a page on either side of the dashboard when you turn your head.")
+                Text("Guardati intorno mostra una pagina ai lati della schermata quando giri la testa.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
             }
         }
@@ -42,34 +42,34 @@ struct OwnSettingsSection: View {
 
     @ViewBuilder
     private func controls(_ own: OwnSettings) -> some View {
-        Toggle("Look Around", isOn: Binding(get: { own.lookAround }, set: { change(.lookAround($0)) }))
+        Toggle("Guardati intorno", isOn: Binding(get: { own.lookAround }, set: { change(.lookAround($0)) }))
         Rule()
         VStack(alignment: .leading, spacing: 10) {
-            Text("Motion")
-            Picker("Motion", selection: Binding(get: { own.fullMotion }, set: { change(.fullMotion($0)) })) {
-                Text("Full").tag(true)
-                Text("Reduced").tag(false)
+            Text("Movimento")
+            Picker("Movimento", selection: Binding(get: { own.fullMotion }, set: { change(.fullMotion($0)) })) {
+                Text("Completo").tag(true)
+                Text("Ridotto").tag(false)
             }
             .pickerStyle(.segmented)
         }
         Rule()
         VStack(alignment: .leading, spacing: 10) {
-            Text("Crown")
-            Picker("Crown", selection: Binding(get: { own.crown }, set: { change(.crown($0)) })) {
-                Text("Light").tag(0)
-                Text("Medium").tag(1)
-                Text("Firm").tag(2)
+            Text("Rotella")
+            Picker("Rotella", selection: Binding(get: { own.crown }, set: { change(.crown($0)) })) {
+                Text("Leggera").tag(0)
+                Text("Media").tag(1)
+                Text("Dura").tag(2)
             }
             .pickerStyle(.segmented)
         }
         Rule()
-        Toggle("Hold to open", isOn: Binding(get: { own.holdToOpen }, set: { change(.holdToOpen($0)) }))
+        Toggle("Tieni premuto per aprire", isOn: Binding(get: { own.holdToOpen }, set: { change(.holdToOpen($0)) }))
         Rule()
-        Toggle("Extra memory", isOn: Binding(get: { own.extraMemory }, set: { change(.extraMemory($0)) }))
+        Toggle("Memoria extra", isOn: Binding(get: { own.extraMemory }, set: { change(.extraMemory($0)) }))
         if let words = own.memoryWords {
             Text(words).font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
         }
-        Text("Keeps 64 MB of extra memory ready. Costs about 2 mA, roughly a tenth of the battery in a day.")
+        Text("Tiene pronti 64 MB di memoria extra. Costa circa 2 mA, più o meno un decimo della batteria in un giorno.")
             .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 4)
     }
 

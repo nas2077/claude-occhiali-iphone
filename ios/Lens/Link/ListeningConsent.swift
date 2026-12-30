@@ -46,5 +46,5 @@ enum ListeningConsent {
     }
 
     /// Said on the glasses, or by a Shortcut, when something there needs the microphone first.
-    static let needed = "Agree to listening in Lens on your phone first."
+    static let needed = "Prima accetta l'ascolto nell'app sul telefono."
 }

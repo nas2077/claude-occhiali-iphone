@@ -192,7 +192,7 @@ final class Ahead {
             guard let lines = try? await relay.prep(title: event.title, start: event.start, people: event.people) else { continue }
             UserDefaults.standard.set(Array((done + [event.key]).suffix(30)), forKey: Self.preppedKey)
             guard !lines.isEmpty, GlassesLink.shared.connected else { continue }
-            GlassesLink.shared.post(.live(kind: .card, text: "Before \(event.title):"))
+            GlassesLink.shared.post(.live(kind: .card, text: "Prima di \(event.title):"))
             for line in lines { GlassesLink.shared.post(.live(kind: .card, text: line)) }
             LinkJournal.note("prep: \(lines.count) lines to the glasses")
         }
@@ -243,7 +243,7 @@ final class Ahead {
         // Not the one from yesterday again, when there is another.
         let last = UserDefaults.standard.string(forKey: Self.lastNudgeKey)
         guard let one = nudges.first(where: { $0.id != last }) ?? nudges.first else { return }
-        GlassesLink.shared.post(.live(kind: .reminder, text: "Still open: \(one.what)"))
+        GlassesLink.shared.post(.live(kind: .reminder, text: "Ancora aperto: \(one.what)"))
         UserDefaults.standard.set(today, forKey: Self.nudgedKey)
         UserDefaults.standard.set(one.id, forKey: Self.lastNudgeKey)
         LinkJournal.note("nudge: one line to the glasses")

@@ -228,7 +228,7 @@ struct LensDisplay: View {
         .shadow(color: Theme.signal.opacity(live ? 0.28 : 0), radius: 28, y: 6)
         .opacity(live ? 1 : 0.5)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("The glasses' dashboard. \(weather). \(next). \(foot)")
+        .accessibilityLabel("La schermata degli occhiali. \(weather). \(next). \(foot)")
     }
 }
 
@@ -246,7 +246,7 @@ struct ProblemBanner: View {
             Text(text).font(.callout).foregroundStyle(unset ? AnyShapeStyle(Theme.dim) : AnyShapeStyle(.primary))
             Spacer(minLength: 0)
             if let retry, !unset {
-                Button("Try again", action: retry).font(.callout.weight(.semibold))
+                Button("Riprova", action: retry).font(.callout.weight(.semibold))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

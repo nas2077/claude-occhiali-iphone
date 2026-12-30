@@ -31,7 +31,7 @@ final class RemindersBridge {
         let reminder = EKReminder(eventStore: store)
         reminder.title = item.title
         reminder.calendar = list
-        reminder.notes = "Added by Lens"
+        reminder.notes = "Aggiunto da Occhiali"
         if let due = item.due.flatMap(Self.date) {
             reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
             reminder.addAlarm(EKAlarm(absoluteDate: due))

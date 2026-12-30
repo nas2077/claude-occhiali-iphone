@@ -22,7 +22,7 @@ struct DashboardCreatorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.ink)
-        .navigationTitle("Dashboards")
+        .navigationTitle("Schermate")
         .navigationBarTitleDisplayMode(.inline)
         // The page needs the height, and has its own row of tools at the bottom.
         .toolbar(.hidden, for: .tabBar)
@@ -34,12 +34,12 @@ struct DashboardCreatorView: View {
         .sheet(isPresented: Binding(get: { library.sharing != nil }, set: { if !$0 { library.shared() } })) {
             if let file = library.sharing { ShareFile(file: file).presentationDetents([.medium, .large]) }
         }
-        .alert("Could not open the file", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
-            Button("Close") {}
+        .alert("Non riesco ad aprire il file", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
+            Button("Chiudi") {}
         } message: { Text(library.problem ?? "") }
         .toolbar {
             if glasses.canPreview {
-                Button("On the glasses", systemImage: "eyeglasses") { glasses.listShown = true }
+                Button("Sugli occhiali", systemImage: "eyeglasses") { glasses.listShown = true }
             }
         }
         .sheet(isPresented: $glasses.listShown, onDismiss: { glasses.closed() }) { GlassesDashboardsView() }
@@ -65,7 +65,7 @@ struct DashboardCreatorView: View {
         problem = nil
         if page == nil {
             do {
-                guard let file = Bundle.main.url(forResource: "creator", withExtension: "html") else { throw DashboardFiles.Problem(words: "The page is missing from this build of Lens.") }
+                guard let file = Bundle.main.url(forResource: "creator", withExtension: "html") else { throw DashboardFiles.Problem(words: "La pagina manca in questa versione dell'app.") }
                 let html = try String(contentsOf: file, encoding: .utf8), library = library, tap = UISelectionFeedbackGenerator()
                 page = try await CreatorPage(html: html) { ask in
                     if ask["do"] as? String == "tap" { tap.selectionChanged(); return nil }

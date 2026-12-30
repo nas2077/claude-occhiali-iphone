@@ -239,7 +239,7 @@ final class SpeechChain: SpeechEngine, @unchecked Sendable {
                     do {
                         for try await piece in begun.session.results { self?.heard(piece, in: begun) }
                     } catch {
-                        begun.failure = error as? SpeechFailure ?? .recogniser("unknown")
+                        begun.failure = error as? SpeechFailure ?? .recogniser("errore sconosciuto")
                     }
                 }
                 begun.session.feed(again)
@@ -348,7 +348,7 @@ final class SpeechChain: SpeechEngine, @unchecked Sendable {
         guard let reader = run.reader else { return }
         let alarm = Task {
             try await Task.sleep(for: .seconds(seconds))
-            run.failure = .recogniser("no answer")
+            run.failure = .recogniser("nessuna risposta")
             run.session.cancel()
             reader.cancel()
         }

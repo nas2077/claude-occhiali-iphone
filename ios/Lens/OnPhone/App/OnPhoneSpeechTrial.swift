@@ -19,36 +19,36 @@ struct OnPhoneSpeechTrial: View {
         let state = languages?.first { $0.id == language }?.state
         Form {
             Section {
-                Text("Can this iPhone turn what the glasses hear into text by itself, also while it is locked? This finds out.")
-                step(1, "Wear the glasses, connected, with listening on.")
-                step(2, "Press Start. If iOS asks about speech recognition, allow it.")
-                step(3, "Lock the phone, put it in your pocket and go about your day where people talk. Leave Lens open: do not swipe it away.")
-                step(4, "Come back here when the time is up and read the result.")
+                Text("Questo iPhone riesce a trasformare da solo in testo quello che sentono gli occhiali, anche da bloccato? Qui lo scopri.")
+                step(1, "Indossa gli occhiali, collegati, con l'ascolto attivo.")
+                step(2, "Premi Inizia. Se iOS chiede del riconoscimento vocale, consentilo.")
+                step(3, "Blocca il telefono, mettilo in tasca e fai la tua giornata dove la gente parla. Lascia l'app aperta: non chiuderla scorrendola via.")
+                step(4, "Torna qui quando il tempo è finito e leggi il risultato.")
             } footer: {
-                Text("Only counts and times are kept, never what was said. No sound leaves the phone for this. Your relay goes on listening as usual meanwhile.")
+                Text("Si tengono solo conteggi e tempi, mai quello che è stato detto. Per questa prova nessun audio esce dal telefono. Intanto il tuo computer continua ad ascoltare come al solito.")
             }
             Section {
                 if let languages, !languages.isEmpty {
                     if trial.running {
-                        LabeledContent("Running", value: "minute \((trial.latest?.minutes.count).map { max($0, 1) } ?? 1) of \(trial.latest?.asked ?? minutes)")
+                        LabeledContent("In corso", value: "minuto \((trial.latest?.minutes.count).map { max($0, 1) } ?? 1) di \(trial.latest?.asked ?? minutes)")
                         if let missing { Text(missing).font(.footnote).foregroundStyle(.orange) }
-                        Button("End it now", role: .destructive) { trial.stop(); looked += 1 }
+                        Button("Finisci ora", role: .destructive) { trial.stop(); looked += 1 }
                     } else {
-                        Picker("For", selection: $minutes) {
-                            ForEach([5, 30, 180], id: \.self) { Text($0 < 60 ? "\($0) minutes" : "\($0 / 60) hours").tag($0) }
+                        Picker("Durata", selection: $minutes) {
+                            ForEach([5, 30, 180], id: \.self) { Text($0 < 60 ? "\($0) minuti" : "\($0 / 60) ore").tag($0) }
                         }
-                        Picker("Language", selection: $language) {
-                            ForEach(languages, id: \.id) { Text(name($0.id) + ($0.state == .ready ? "" : " (not on this phone yet)")).tag($0.id) }
+                        Picker("Lingua", selection: $language) {
+                            ForEach(languages, id: \.id) { Text(name($0.id) + ($0.state == .ready ? "" : " (non ancora sul telefono)")).tag($0.id) }
                         }
                         if state == .needsDownload {
-                            Button("Get this language from Apple") { run { try await OnPhoneSpeech.download(language) } }.disabled(working)
+                            Button("Scarica questa lingua da Apple") { run { try await OnPhoneSpeech.download(language) } }.disabled(working)
                         } else {
-                            Button("Start") { run { try await start() } }.disabled(working || state == nil || missing != nil)
+                            Button("Inizia") { run { try await start() } }.disabled(working || state == nil || missing != nil)
                             if let missing { Text(missing).font(.footnote).foregroundStyle(.orange) }
                         }
                     }
                 } else if languages != nil {
-                    Text("This needs iOS 26 or later.")
+                    Text("Serve iOS 26 o successivo.")
                 } else {
                     ProgressView()
                 }
@@ -60,14 +60,14 @@ struct OnPhoneSpeechTrial: View {
                     Text(result.plain)
                     Text(result.text).font(.footnote.monospaced()).textSelection(.enabled)
                 } header: {
-                    Text("Result of \(result.began.formatted(date: .abbreviated, time: .shortened))")
+                    Text("Risultato del \(result.began.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: "it_IT"))))")
                 } footer: {
-                    Text("The same is in the phone's log. In the last line, L is a minute with the phone locked for most of it, b one with another app or the Home Screen in front, and z one in which iOS did not let Lens run. The phone also counts as locked when it locks by itself after the screen goes dark. Control Centre over Lens does not count as anything. A voice is told from other sound by Apple's sound classifier on this phone. A gap in the sound can also be a quiet room: the glasses send nothing while nobody speaks. A phone without a passcode never counts as locked.")
+                    Text("Lo stesso è nel registro del telefono. Nell'ultima riga, L è un minuto passato per lo più col telefono bloccato, b uno con un'altra app o la schermata Home in primo piano, e z uno in cui iOS non ha lasciato girare l'app. Il telefono conta come bloccato anche quando si blocca da solo dopo che lo schermo si spegne. Il Centro di Controllo sopra l'app non conta niente. La voce viene distinta dagli altri suoni dal classificatore di Apple su questo telefono. Un vuoto nell'audio può anche essere una stanza silenziosa: gli occhiali non mandano niente mentre nessuno parla. Un telefono senza codice non conta mai come bloccato.")
                 }
             }
         }
         .onBackdrop()
-        .navigationTitle("Speech trial")
+        .navigationTitle("Prova del parlato")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             languages = await OnPhoneSpeech.languages()
@@ -90,9 +90,9 @@ struct OnPhoneSpeechTrial: View {
 
     /// Why no sound would come from the glasses now.
     private var missing: String? {
-        if !link.connected { return "The glasses are not connected." }
-        if ListeningPause.shared.isPaused { return "Listening is paused. Resume it in the Record tab." }
-        if !ProactiveCards.shared.on { return "Listening is off. Switch on \u{201C}Listen all day\u{201D} in the Record tab." }
+        if !link.connected { return "Gli occhiali non sono collegati." }
+        if ListeningPause.shared.isPaused { return "L'ascolto è in pausa. Riprendilo nella scheda Registra." }
+        if !ProactiveCards.shared.on { return "L'ascolto è spento. Attiva \u{201C}Ascolta tutto il giorno\u{201D} nella scheda Registra." }
         return nil
     }
 

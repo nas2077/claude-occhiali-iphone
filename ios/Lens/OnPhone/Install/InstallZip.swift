@@ -13,8 +13,8 @@ enum InstallFault: Error, Equatable {
     var words: String {
         switch self {
         case .damaged(let words): words
-        case .full: "This iPhone ran out of space."
-        case .system(let code): "A file could not be read or written (\(String(cString: strerror(code))))."
+        case .full: "Questo iPhone ha finito lo spazio."
+        case .system(let code): "Un file non si è potuto leggere o scrivere (\(String(cString: strerror(code))))."
         }
     }
 }
@@ -63,7 +63,7 @@ enum InstallBytes {
     /// A file as memory that iOS can drop and read again, so its size does not count as memory used.
     /// Only for the builder's own files: one that another program cuts short would end Lens.
     static func mapped(_ url: URL) throws -> Data {
-        do { return try Data(contentsOf: url, options: .alwaysMapped) } catch { throw InstallFault.damaged("A file could not be opened.") }
+        do { return try Data(contentsOf: url, options: .alwaysMapped) } catch { throw InstallFault.damaged("Un file non si è aperto.") }
     }
 
     /// Read a file from anywhere, piece by piece.
@@ -130,7 +130,7 @@ struct InstallZip {
     }
 
     func member(_ name: String) throws -> Member {
-        guard let member = members.first(where: { $0.name == name }) else { throw InstallFault.damaged("\(name) is not in the file.") }
+        guard let member = members.first(where: { $0.name == name }) else { throw InstallFault.damaged("\(name) non è nel file.") }
         return member
     }
 
@@ -145,7 +145,7 @@ struct InstallZip {
     /// A member's contents, piece by piece. Throws at the end if they were not whole, so what was
     /// made of the pieces counts only when this returns.
     func unpack(_ member: Member, _ take: (UnsafeRawBufferPointer) throws -> Void) throws {
-        let broken = InstallFault.damaged("\(member.name) in the file is damaged.")
+        let broken = InstallFault.damaged("\(member.name) nel file è danneggiato.")
         var size = 0, crc: UInt32 = 0
         func pass(_ piece: UnsafeRawBufferPointer) throws {
             size += piece.count
@@ -185,7 +185,7 @@ struct InstallZip {
     }
 
     private static func list(_ b: UnsafeRawBufferPointer) throws -> [Member] {
-        let broken = InstallFault.damaged("This is not a zip file, or it is not whole.")
+        let broken = InstallFault.damaged("Non è un file zip, oppure non è intero.")
         func u16(_ at: Int) -> Int { Int(b[at]) | Int(b[at + 1]) << 8 }
         func u32(_ at: Int) -> Int { u16(at) | u16(at + 2) << 16 }
         guard b.count >= 22, let end = stride(from: b.count - 22, through: max(0, b.count - 22 - 65535), by: -1)
@@ -202,10 +202,10 @@ struct InstallZip {
             guard next <= end, u16(at + 8) & 0x41 == 0, method == 0 || method == 8, method == 8 || packed == size, size <= mostBytes else { throw broken }
             let letters = b[(at + 46)..<(at + 46 + nameLength)]
             guard !letters.isEmpty, letters.allSatisfy({ (0x21...0x7E).contains($0) && !#"/\:"#.utf8.contains($0) }) else {
-                throw InstallFault.damaged("The zip has a file with a name that does not belong in it.")
+                throw InstallFault.damaged("Lo zip contiene un file con un nome che non deve esserci.")
             }
             let name = String(decoding: letters, as: UTF8.self)
-            guard seen.insert(name.lowercased()).inserted else { throw InstallFault.damaged("\(name) is in the zip twice.") }
+            guard seen.insert(name.lowercased()).inserted else { throw InstallFault.damaged("\(name) è due volte nello zip.") }
             // Where the contents start is only in the member's own heading, which must agree.
             guard local + 30 + nameLength <= start, u32(local) == 0x0403_4B50, u16(local + 8) == method, u16(local + 26) == nameLength,
                   b[(local + 30)..<(local + 30 + nameLength)].elementsEqual(letters) else { throw broken }

@@ -61,19 +61,19 @@ struct PhoneTranslation: Sendable {
         guard #available(iOS 26, macOS 26, *) else { throw Self.none }
         switch await state(from: from, to: to) {
         case .ready: break
-        case .needsDownload: throw AIError(kind: .settings, message: "This language is not on the phone yet. Get it in Settings.")
+        case .needsDownload: throw AIError(kind: .settings, message: "Questa lingua non è ancora sul telefono. Scaricala nelle Impostazioni.")
         case .none: throw Self.none
         }
         do {
             return try await Self.session(from, to).translate(text).targetText
         } catch {
             try Task.checkCancellation()
-            throw AIError(kind: .server, message: "The phone could not translate that.")
+            throw AIError(kind: .server, message: "Il telefono non è riuscito a tradurlo.")
         }
         #else
         throw Self.none
         #endif
     }
 
-    private static let none = AIError(kind: .model, message: "The phone cannot translate this language by itself.")
+    private static let none = AIError(kind: .model, message: "Il telefono non sa tradurre questa lingua da solo.")
 }

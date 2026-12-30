@@ -95,7 +95,7 @@ final class BluetoothCentral: NSObject, CBCentralManagerDelegate, @unchecked Sen
             kept = first
             stale = first.state == .connected
         }
-        let how = back.first.map { $0.state == .connected ? "the glasses still connected" : "a connection to them pending" } ?? "nothing kept"
+        let how = back.first.map { $0.state == .connected ? "gli occhiali ancora collegati" : "un collegamento in attesa" } ?? "niente tenuto"
         LinkJournal.note("restored by iOS: Lens was started again for the glasses (\(how))")
         Self.restored?()
     }
@@ -179,12 +179,12 @@ final class BluetoothLink: NSObject, LinkTransport, @unchecked Sendable {
     }
 
     func close() {
-        queue.async { self.end(RNLink.Failure("The link was closed.")) }
+        queue.async { self.end(RNLink.Failure("Il collegamento è stato chiuso.")) }
     }
 
     /// Another link has been opened in this one's place.
     func replaced() {
-        end(RNLink.Failure("The link was closed."))
+        end(RNLink.Failure("Il collegamento è stato chiuso."))
     }
 
     /// `keep`: this was not Lens's doing, so a connection is asked for again at once and left
@@ -215,7 +215,7 @@ final class BluetoothLink: NSObject, LinkTransport, @unchecked Sendable {
             queue.async {
                 if let closed = self.closed { return done.resume(throwing: closed) }
                 guard let peripheral = self.peripheral, let descriptor = self.descriptor, self.reading == nil else {
-                    return done.resume(throwing: RNLink.Failure("The glasses are not ready."))
+                    return done.resume(throwing: RNLink.Failure("Gli occhiali non sono pronti."))
                 }
                 self.reading = done
                 peripheral.readValue(for: descriptor)
@@ -237,10 +237,10 @@ final class BluetoothLink: NSObject, LinkTransport, @unchecked Sendable {
     /// Write as much of `data` as fits in one packet, once the radio has room for it.
     private func write(_ data: Data, _ done: CheckedContinuation<Int, any Error>) {
         if let closed { return done.resume(throwing: closed) }
-        guard let peripheral, let writer else { return done.resume(throwing: RNLink.Failure("The glasses are not ready.")) }
+        guard let peripheral, let writer else { return done.resume(throwing: RNLink.Failure("Gli occhiali non sono pronti.")) }
         guard peripheral.canSendWriteWithoutResponse else {
             waitingForRoom.append { [weak self] in
-                if let self { self.write(data, done) } else { done.resume(throwing: RNLink.Failure("The link was closed.")) }
+                if let self { self.write(data, done) } else { done.resume(throwing: RNLink.Failure("Il collegamento è stato chiuso.")) }
             }
             return
         }
@@ -268,11 +268,11 @@ extension BluetoothLink: CBPeripheralDelegate {
             // Scan as well: if the glasses now show up under a new identity, the remembered one never answers.
             if !linked { manager.scanForPeripherals(withServices: [Self.service]) }
         case .unauthorized:
-            end(RNLink.Failure("Lens is not allowed to use Bluetooth. Turn it on in Settings > Lens."))
+            end(RNLink.Failure("L'app non può usare il Bluetooth. Attivalo in Impostazioni > Occhiali."))
         case .unsupported:
-            end(RNLink.Failure("This device has no Bluetooth."))
+            end(RNLink.Failure("Questo dispositivo non ha il Bluetooth."))
         case .poweredOff:
-            end(RNLink.Failure("Bluetooth is off."))
+            end(RNLink.Failure("Il Bluetooth è spento."))
         default:
             break
         }
@@ -317,7 +317,7 @@ extension BluetoothLink: CBPeripheralDelegate {
 
     func failed(_ failed: CBPeripheral) {
         guard failed.identifier == peripheral?.identifier else { return }
-        end(RNLink.Failure("Could not connect to the glasses."), keep: true)
+        end(RNLink.Failure("Non riesco a collegarmi agli occhiali."), keep: true)
     }
 
     func gone(_ gone: CBPeripheral, _ error: (any Error)?, _ manager: CBCentralManager) {
@@ -331,12 +331,12 @@ extension BluetoothLink: CBPeripheralDelegate {
         // Not this app's doing: the system or the glasses ended it. The system's reason is kept.
         let why = (error as NSError?).map { "\($0.domain) \($0.code): \($0.localizedDescription)" } ?? "no reason given"
         LinkJournal.note("the connection ended under Lens (\(why))")
-        end(RNLink.Failure("The glasses disconnected."), keep: true)
+        end(RNLink.Failure("Gli occhiali si sono scollegati."), keep: true)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {
-            return end(RNLink.Failure("These do not look like the glasses."))
+            return end(RNLink.Failure("Questi non sembrano gli occhiali."))
         }
         peripheral.discoverCharacteristics([Self.toGlasses, Self.fromGlasses, Self.pairing], for: service)
     }
@@ -346,7 +346,7 @@ extension BluetoothLink: CBPeripheralDelegate {
         writer = found.first { $0.uuid == Self.toGlasses }
         descriptor = found.first { $0.uuid == Self.pairing }
         guard writer != nil, descriptor != nil, let notifier = found.first(where: { $0.uuid == Self.fromGlasses }) else {
-            return end(RNLink.Failure("These do not look like the glasses."))
+            return end(RNLink.Failure("Questi non sembrano gli occhiali."))
         }
         if notifier.isNotifying {
             opening?.resume(returning: peripheral.identifier)
@@ -359,7 +359,7 @@ extension BluetoothLink: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?) {
         guard error == nil, characteristic.isNotifying else {
             LinkJournal.note("subscribing failed (\(error?.localizedDescription ?? "not notifying"))")
-            return end(RNLink.Failure("The glasses would not start talking."))
+            return end(RNLink.Failure("Gli occhiali non hanno voluto iniziare a parlare."))
         }
         opening?.resume(returning: peripheral.identifier)
         opening = nil
@@ -370,7 +370,7 @@ extension BluetoothLink: CBPeripheralDelegate {
             if let value = characteristic.value, error == nil {
                 reading?.resume(returning: value)
             } else {
-                reading?.resume(throwing: RNLink.Failure("The glasses did not say who they are."))
+                reading?.resume(throwing: RNLink.Failure("Gli occhiali non hanno detto chi sono."))
             }
             reading = nil
         } else if characteristic.uuid == Self.fromGlasses, let value = characteristic.value {

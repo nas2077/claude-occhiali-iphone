@@ -24,7 +24,7 @@ Your data goes between your iPhone, your glasses and your relay.
 - **Voices that you name.** Your relay keeps a voiceprint on your computer, so that it can say who spoke.
 - **Calendar entries, if you turn this on.** They go to your relay and your glasses.
 - **Reminders, if you allow this.** They go to your relay and your glasses. Lens also adds reminders to Apple Reminders.
-- **Your location, if you allow this.** It goes to Apple, for the weather, places, drive times and directions. During a route it also goes to your relay, for the streets around you. Your relay also gets the name of your town with the weather. For the compass of the glasses, Lens works on the iPhone with where you are, and sends the glasses only angles.
+- **Your location, if you allow this.** It goes to Apple, for the weather, places, drive times and directions. During a route a point rounded to about 200 metres goes to OpenStreetMap's free servers, for the streets around you. The weather comes from Open-Meteo, which gets a point rounded to about a kilometre. Your relay also gets the name of your town with the weather. For the compass of the glasses, Lens works on the iPhone with where you are, and sends the glasses only angles.
 - **The battery level of the iPhone.** It goes to your relay and your glasses.
 - **The log of Lens and of the glasses.** It goes to your relay.
 - **Lens's own settings, recent places and saved dashboards.** They stay on your iPhone.

@@ -69,7 +69,7 @@ final class GlassesMirror {
     func disconnected() {
         listening?.cancel()
         session = nil
-        if on || starting { over("The glasses are not connected any more.") }
+        if on || starting { over("Gli occhiali non sono più collegati.") }
     }
 
     func start(minutes: Int) {
@@ -80,7 +80,7 @@ final class GlassesMirror {
         Task {
             try? await session.postHosted([MirrorWire.start(minutes: minutes)])
             try? await Task.sleep(for: .seconds(4))
-            if starting, turn == self.turn { over("The glasses did not answer. Their firmware may be older than this.") }
+            if starting, turn == self.turn { over("Gli occhiali non hanno risposto. Forse il loro firmware è più vecchio di questa funzione.") }
         }
     }
 
@@ -178,7 +178,7 @@ final class GlassesMirror {
                     if Task.isCancelled { return }
                     post.failed()
                     watching = 0
-                    relayProblem = if case RelayError.server(404, _) = error { "The relay is older than the mirror. Update it." } else { RelayCall.problem(error) }
+                    relayProblem = if case RelayError.server(404, _) = error { "Il programma sul tuo computer è più vecchio dello specchio. Aggiornalo." } else { RelayCall.problem(error) }
                 }
                 for _ in 0..<(relayProblem == nil ? 40 : 100) {
                     try? await Task.sleep(for: .milliseconds(50))

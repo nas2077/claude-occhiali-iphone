@@ -22,7 +22,7 @@ struct DashboardFiles: Sendable {
 
     /// Where a dashboard lies. An id is one Lens gave, so nothing in it can lead anywhere else.
     private func file(_ id: String) throws -> URL {
-        guard let id = UUID(uuidString: id) else { throw Problem(words: "There is no such dashboard.") }
+        guard let id = UUID(uuidString: id) else { throw Problem(words: "Questa schermata non esiste.") }
         return folder.appending(path: id.uuidString + ".iodash", directoryHint: .notDirectory)
     }
 
@@ -42,7 +42,7 @@ struct DashboardFiles: Sendable {
     func save(_ id: String?, text: String) throws -> String {
         _ = try Self.name(of: text)
         let id = try id ?? { () throws -> String in
-            guard list().count < Self.maxFiles else { throw Problem(words: "Lens keeps \(Self.maxFiles) dashboards. Delete one first.") }
+            guard list().count < Self.maxFiles else { throw Problem(words: "L'app tiene \(Self.maxFiles) schermate. Prima eliminane una.") }
             return UUID().uuidString
         }()
         try Data(text.utf8).write(to: file(id), options: .atomic)
@@ -55,7 +55,7 @@ struct DashboardFiles: Sendable {
     }
 
     func rename(_ id: String, to name: String) throws {
-        guard Self.isName(name) else { throw Problem(words: "A name has 1 to \(Self.maxName) plain letters.") }
+        guard Self.isName(name) else { throw Problem(words: "Un nome ha da 1 a \(Self.maxName) lettere semplici.") }
         guard var layout = try JSONSerialization.jsonObject(with: Data(load(id).utf8)) as? [String: Any] else { throw Self.noDashboard }
         layout["name"] = name
         let data = try JSONSerialization.data(withJSONObject: layout, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -72,8 +72,8 @@ struct DashboardFiles: Sendable {
 
     // MARK: What comes from outside
 
-    private static let tooLarge = Problem(words: "The file is too large for a dashboard.")
-    private static let noDashboard = Problem(words: "This is not a dashboard file.")
+    private static let tooLarge = Problem(words: "Il file è troppo grande per una schermata.")
+    private static let noDashboard = Problem(words: "Questo non è un file di schermata.")
 
     /// A file's text. Its size is looked at before it is read.
     static func read(_ url: URL, most: Int = maxFileBytes) throws -> String {
@@ -100,7 +100,7 @@ struct DashboardFiles: Sendable {
         guard text.utf8.count <= maxFileBytes else { throw tooLarge }
         guard let layout = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let format = layout["format"] as? Int, format >= 1, layout["pages"] is [String: Any] else { throw noDashboard }
-        guard format <= version else { throw Problem(words: "This file is from a newer version. Update Lens to open it.") }
+        guard format <= version else { throw Problem(words: "Questo file viene da una versione più nuova. Aggiorna l'app per aprirlo.") }
         return layout
     }
 
@@ -143,7 +143,7 @@ protocol DashboardGlasses: Sendable {
 }
 
 struct NoCustomDashboards: DashboardGlasses {
-    static let words = "The glasses cannot show custom dashboards yet. This needs a firmware update."
+    static let words = "Gli occhiali non sanno ancora mostrare schermate personalizzate. Serve un aggiornamento del firmware."
     func canPreview() async -> Bool { false }
     func preview(_ layout: Data) async throws { throw DashboardFiles.Problem(words: Self.words) }
     func use(_ layout: Data, name: String) async throws { throw DashboardFiles.Problem(words: Self.words) }

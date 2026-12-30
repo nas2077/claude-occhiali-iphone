@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Asked before the glasses take the storage area that the maker's firmware used.
 enum AreaQuestion {
-    static let title = "Keep sound on the glasses while the phone is away?"
-    static let words = "The glasses then keep what they hear for hours and hand it over when the phone is back. They save their settings and dashboards in the same place. For this they overwrite the area where the maker's firmware kept its data. What it saved there is lost, and this cannot be undone. The maker's firmware itself is not touched. You can change this later in Maintenance."
+    static let title = "Tenere l'audio sugli occhiali quando il telefono è lontano?"
+    static let words = "Gli occhiali tengono per ore quello che sentono e lo consegnano quando il telefono torna. Nello stesso posto salvano impostazioni e schermate. Per farlo sovrascrivono la zona dove il firmware del produttore teneva i suoi dati. Quello che aveva salvato lì va perso, e non si può annullare. Il firmware del produttore non viene toccato. Puoi cambiare idea più avanti in Manutenzione."
 }
 
 /// Questions that can come up over any screen: the storage area at a connection, and the compass
@@ -56,19 +56,19 @@ private struct FirstQuestionsShown: ViewModifier {
     func body(content: Content) -> some View {
         content
             .alert(AreaQuestion.title, isPresented: Binding(get: { questions.area && !waiting }, set: { questions.area = $0 })) {
-                Button("Yes") {
+                Button("Sì") {
                     GlassesStorage.answerArea(true)
                     GlassesLink.shared.areaAgreed()
                 }
-                Button("Not now", role: .cancel) { GlassesStorage.answerArea(false) }
+                Button("Non ora", role: .cancel) { GlassesStorage.answerArea(false) }
             } message: {
                 Text(AreaQuestion.words)
             }
-            .alert(questions.link == .nonsense ? "Compass link" : "Replace the compass set-up?",
+            .alert(questions.link == .nonsense ? "Link bussola" : "Sostituire la regolazione della bussola?",
                    isPresented: Binding(get: { questions.compass && !waiting }, set: { questions.compass = $0 })) {
                 if case let .calibration(new, error) = questions.link {
-                    Button("Replace", role: .destructive) { CompassKeeper.shared.restore(new, error: error) }
-                    Button("Cancel", role: .cancel) {}
+                    Button("Sostituisci", role: .destructive) { CompassKeeper.shared.restore(new, error: error) }
+                    Button("Annulla", role: .cancel) {}
                 } else {
                     Button("OK", role: .cancel) {}
                 }

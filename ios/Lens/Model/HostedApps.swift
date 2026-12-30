@@ -76,7 +76,7 @@ final class HostedApps {
         do {
             // Not read whole before it is known to be small enough.
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= HostedPackage.maxFileBytes else { throw HostedPackage.Problem(words: "The file is over 4 MB, more than an app may be.") }
+            guard size <= HostedPackage.maxFileBytes else { throw HostedPackage.Problem(words: "Il file supera i 4 MB, troppo per un'app.") }
             try add(Data(contentsOf: url))
         } catch { message = error.localizedDescription }
         // iOS copies a shared file into Lens's Inbox, and it is Lens that has to clear it away.
@@ -99,11 +99,11 @@ final class HostedApps {
         let package = try HostedPackage(data)
         let old = apps.firstIndex { $0.id == package.id }
         guard old != nil || apps.count < HostedWire.maxApps else {
-            throw HostedPackage.Problem(words: "The glasses list \(HostedWire.maxApps) apps at most. Remove one first.")
+            throw HostedPackage.Problem(words: "Gli occhiali elencano al massimo \(HostedWire.maxApps) app. Prima rimuovine una.")
         }
         let hash = Self.hash(data)
         if let old, apps[old].allowed.file == hash {
-            message = "\(package.name) is already here."
+            message = "\(package.name) c'è già."
             return
         }
         if let old {
@@ -115,7 +115,7 @@ final class HostedApps {
         if let old { apps.remove(at: old) }
         apps.append(App(package: package, allowed: HostedAllowed(file: hash), settings: values.settings(package.id, package.fields)))
         (trouble[package.id], printed[package.id]) = (nil, nil)
-        let lost = package.fields.contains { $0.kind == .secret } ? "what it was allowed has been cleared, and secrets have to be typed again unless the same key signed it" : "what it was allowed has been cleared"
+        let lost = package.fields.contains { $0.kind == .secret } ? "quello che le avevi consentito è stato cancellato, e i segreti vanno riscritti a meno che non l'abbia firmata la stessa chiave" : "quello che le avevi consentito è stato cancellato"
         message = "\(package.name) \(old == nil ? "added" : "replaced; \(lost)")."
         LinkJournal.note("app \(package.id) \(package.version): \(old == nil ? "added" : "replaced")")
         sort()
@@ -130,7 +130,7 @@ final class HostedApps {
         do {
             try values.remove(id)
             try storage(id).remove()
-        } catch { message = "The app is gone, but not all it kept: \(error.localizedDescription)" }
+        } catch { message = "L'app è rimossa, ma non tutto quello che aveva salvato: \(error.localizedDescription)" }
         storages[id] = nil
         changed()
     }
@@ -171,17 +171,17 @@ final class HostedApps {
         homeSays[place] = nil
         guard on else { return allowHome(id, home, pin: nil) }
         if !home.secure { allowHome(id, home, pin: "") }
-        homeSays[place] = "Trying it"
+        homeSays[place] = "La provo"
         Task {
-            var says = "It answers."
+            var says = "Risponde."
             do {
                 try await HostedFetch.knock(home, pin: "")
                 if home.secure { allowHome(id, home, pin: "") }
             } catch HostedHomeTrouble.untrusted(let fingerprint) {
-                says = "This phone does not know its certificate."
+                says = "Questo telefono non conosce il suo certificato."
                 question = Question(app: id, home: home, fingerprint: fingerprint)
             } catch {
-                says = "It is on, but there is a problem now: \((error as? HostedNet.Refusal)?.words ?? error.localizedDescription)."
+                says = "È acceso, ma ora c'è un problema: \((error as? HostedNet.Refusal)?.detta ?? error.localizedDescription)."
                 // Its certificate is looked at again with every request.
                 if home.secure { allowHome(id, home, pin: "") }
             }
@@ -191,7 +191,7 @@ final class HostedApps {
 
     func agree(_ question: Question) {
         allowHome(question.app, question.home, pin: question.fingerprint)
-        homeSays[question.app + " " + question.home.origin] = "Only this certificate is accepted."
+        homeSays[question.app + " " + question.home.origin] = "Si accetta solo questo certificato."
     }
 
     private func allowHome(_ id: String, _ home: HostedHome, pin: String?) {

@@ -102,7 +102,7 @@ final class ListeningPause {
         UserDefaults.standard.removeObject(forKey: Self.key)
         LinkJournal.note("listening again")
         GlassesLink.shared.post(.pause(until: nil))
-        GlassesLink.shared.post(.note("Listening again"))
+        GlassesLink.shared.post(.note("Ascolto di nuovo"))
     }
 
     private func schedule() {

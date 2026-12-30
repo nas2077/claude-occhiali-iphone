@@ -86,17 +86,17 @@ enum CompassLink: Equatable, Sendable {
         self = .calibration(kept, error: error)
     }
 
-    static let refused = "The numbers in this link cannot be a compass set-up. Nothing was changed."
+    static let refused = "I numeri in questo link non possono essere una regolazione della bussola. Non è cambiato niente."
 
     /// What is asked before `new` takes the place of `held`.
     static func question(new: CompassKept, error: Double?, held: Bool, heldError: Double?) -> String {
         func tenths(_ value: Int) -> String { String(format: "%.1f", Double(value) / 10) }
-        func about(_ error: Double?) -> String { error.map { String(format: ", error about %.0f\u{b0}", max(1, $0.rounded(.up))) } ?? "" }
+        func about(_ error: Double?) -> String { error.map { String(format: ", errore circa %.0f\u{b0}", max(1, $0.rounded(.up))) } ?? "" }
         let now = held
-            ? "The set-up that Lens and the glasses have now\(about(heldError)) is replaced."
-            : "Lens knows of no set-up now. If the glasses have one, it is replaced."
-        return now + " From the link: centre \(new.centre.map(tenths).joined(separator: ", ")), field \(tenths(new.radius)) \u{b5}T\(about(error))."
-            + " Wrong numbers make the compass on the glasses wrong until you set it up again. Replace it only if you know where the link comes from."
+            ? "La regolazione che app e occhiali hanno ora\(about(heldError)) viene sostituita."
+            : "L'app non conosce nessuna regolazione. Se gli occhiali ne hanno una, viene sostituita."
+        return now + " Dal link: centro \(new.centre.map(tenths).joined(separator: ", ")), campo \(tenths(new.radius)) \u{b5}T\(about(error))."
+            + " Numeri sbagliati rendono sbagliata la bussola degli occhiali finché non la regoli di nuovo. Sostituiscila solo se sai da dove viene il link."
     }
 }
 
@@ -267,14 +267,14 @@ struct WalkCheck: Codable, Equatable, Sendable {
 
     /// For Maintenance: "Checked while walking: off by about 4° (12 walks)".
     var words: String {
-        guard let mean else { return "Not checked while walking yet." }
-        let walked = "\(walks) walk\(walks == 1 ? "" : "s")"
-        return String(format: "Checked while walking: off by about %.0f° (%@)", abs(mean).rounded(), walked)
+        guard let mean else { return "Non ancora controllata camminando." }
+        let walked = "\(walks) \(walks == 1 ? "camminata" : "camminate")"
+        return String(format: "Controllata camminando: scarto di circa %.0f° (%@)", abs(mean).rounded(), walked)
     }
 
     /// For the journal: the sums only. "walks 20, mean -3.1, spread 2.4; N 4: -2.8, E 6: -3.5 ..."
     var summary: String {
-        let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        let names = ["N", "NE", "E", "SE", "S", "SO", "W", "NO"]
         let each = (0..<8).filter { counts[$0] > 0 }.map { at -> String in
             let mean = sums[at] / Double(counts[at])
             let spread = max(0, squares[at] / Double(counts[at]) - mean * mean).squareRoot()

@@ -58,7 +58,7 @@ final class Timers {
     /// Start one. Returns why not, when three are already running.
     @discardableResult
     func start(seconds: Int, label: String, from asked: Date = Date()) -> String? {
-        guard items.count < GlassesWire.maxTimers else { return "Three timers are already running. Cancel one first." }
+        guard items.count < GlassesWire.maxTimers else { return "Ci sono già tre timer. Prima annullane uno." }
         let end = Date(timeIntervalSince1970: (asked.timeIntervalSince1970 + Double(seconds)).rounded())
         guard end > Date() else { return nil }
         let item = Item(id: UUID(), end: end, seconds: seconds, label: label.trimmingCharacters(in: .whitespaces))
@@ -86,11 +86,11 @@ final class Timers {
             wanted = items
         } else if !label.isEmpty {
             wanted = items.filter { $0.label.localizedCaseInsensitiveContains(label) || label.localizedCaseInsensitiveContains($0.name) }
-            if wanted.isEmpty { return items.isEmpty ? "No timer is running." : "No timer is called \(label)." }
+            if wanted.isEmpty { return items.isEmpty ? "Nessun timer attivo." : "Nessun timer si chiama \(label)." }
         } else {
             wanted = items.max { ($0.end.timeIntervalSince1970 - Double($0.seconds)) < ($1.end.timeIntervalSince1970 - Double($1.seconds)) }.map { [$0] } ?? []
         }
-        guard !wanted.isEmpty else { return "No timer is running." }
+        guard !wanted.isEmpty else { return "Nessun timer attivo." }
         drop(wanted)
         LinkJournal.note("timer cancelled")
         tellGlasses()
@@ -130,7 +130,7 @@ final class Timers {
 
     private func notify(_ item: Item) {
         let content = UNMutableNotificationContent()
-        content.title = "Timer done"
+        content.title = "Timer finito"
         content.body = item.name
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, item.end.timeIntervalSinceNow), repeats: false)

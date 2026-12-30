@@ -30,20 +30,20 @@ struct GlassesView: View {
                 Screen {
                     glance
                     Panel {
-                        pick(nil, symbol: "slider.horizontal.3", title: "Controls", detail: "The picture, translation and the microphone")
+                        pick(nil, symbol: "slider.horizontal.3", title: "Comandi", detail: "Immagine, traduzione e microfono")
                         Rule()
-                        pick(.notifications, symbol: "bell.badge", title: "Phone notifications", detail: link.notifications.on ? "On" : "Off")
+                        pick(.notifications, symbol: "bell.badge", title: "Notifiche del telefono", detail: link.notifications.on ? "Attive" : "Non attive")
                         Rule()
-                        pick(.apps, symbol: "square.grid.2x2", title: "Apps", detail: appsLine)
+                        pick(.apps, symbol: "square.grid.2x2", title: "App", detail: appsLine)
                         Rule()
-                        pick(.dashboards, symbol: "rectangle.3.group", title: "Dashboards", detail: dashboards.line)
+                        pick(.dashboards, symbol: "rectangle.3.group", title: "Schermate", detail: dashboards.line)
                         Rule()
-                        pick(.mirror, symbol: "rectangle.on.rectangle", title: "Mirror", detail: GlassesMirror.shared.on ? "On" : "Off")
+                        pick(.mirror, symbol: "rectangle.on.rectangle", title: "Specchio", detail: GlassesMirror.shared.on ? "Acceso" : "Spento")
                         Rule()
-                        pick(.maintenance, symbol: "wrench.and.screwdriver", title: "Maintenance", detail: "Firmware, backup and battery")
+                        pick(.maintenance, symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Firmware, backup e batteria")
                     }
                 }
-                .navigationTitle("Glasses")
+                .navigationTitle("Occhiali")
                 .refreshable { await Task { await load() }.value }
             }
         } main: { open in
@@ -54,30 +54,30 @@ struct GlassesView: View {
                     Panel {
                         if !open {
                             NavigationLink(value: Page.notifications) {
-                                RowLabel(symbol: "bell.badge", title: "Phone notifications",
-                                         detail: link.notifications.on ? "On" : "Off")
+                                RowLabel(symbol: "bell.badge", title: "Notifiche del telefono",
+                                         detail: link.notifications.on ? "Attive" : "Non attive")
                             }
                             .buttonStyle(.plain)
                             Rule()
                             NavigationLink(value: Page.apps) {
-                                RowLabel(symbol: "square.grid.2x2", title: "Apps", detail: appsLine)
+                                RowLabel(symbol: "square.grid.2x2", title: "App", detail: appsLine)
                             }
                             .buttonStyle(.plain)
                             Rule()
                             NavigationLink(value: Page.dashboards) {
-                                RowLabel(symbol: "rectangle.3.group", title: "Dashboards", detail: dashboards.line)
+                                RowLabel(symbol: "rectangle.3.group", title: "Schermate", detail: dashboards.line)
                             }
                             .buttonStyle(.plain)
                             Rule()
                             NavigationLink(value: Page.mirror) {
-                                RowLabel(symbol: "rectangle.on.rectangle", title: "Mirror", detail: GlassesMirror.shared.on ? "On" : "Off")
+                                RowLabel(symbol: "rectangle.on.rectangle", title: "Specchio", detail: GlassesMirror.shared.on ? "Acceso" : "Spento")
                             }
                             .buttonStyle(.plain)
                             Rule()
                         }
                         Toggle(isOn: Binding(get: { link.confirmBeforeSending }, set: { link.confirmBeforeSending = $0 })) {
-                            RowLabel(symbol: "hand.tap", title: "Press to send what I say",
-                                     detail: link.confirmBeforeSending ? "It waits on the glasses until you press" : "Sent after three seconds; turn the crown to cancel",
+                            RowLabel(symbol: "hand.tap", title: "Premi per mandare quello che dico",
+                                     detail: link.confirmBeforeSending ? "Aspetta sugli occhiali finché non premi" : "Parte dopo tre secondi; gira la rotella per annullare",
                                      leads: false)
                         }
                     }
@@ -86,13 +86,13 @@ struct GlassesView: View {
 
                     if !open {
                         NavigationLink(value: Page.maintenance) {
-                            Panel { RowLabel(symbol: "wrench.and.screwdriver", title: "Maintenance", detail: "Firmware, backup and battery") }
+                            Panel { RowLabel(symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Firmware, backup e batteria") }
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 10)
                     }
                 }
-                .navigationTitle(open ? "Controls" : "Glasses")
+                .navigationTitle(open ? "Comandi" : "Occhiali")
                 .navigationDestination(for: Page.self) { page in
                     Group {
                         switch page {
@@ -125,7 +125,7 @@ struct GlassesView: View {
     }
 
     private var appsLine: String {
-        hosted.apps.isEmpty ? "Run your own on the glasses" : hosted.apps.map(\.package.name).joined(separator: ", ")
+        hosted.apps.isEmpty ? "Metti le tue sugli occhiali" : hosted.apps.map(\.package.name).joined(separator: ", ")
     }
 
     /// One of the pages, picked from the near side of an open phone.
@@ -169,14 +169,14 @@ struct GlassesView: View {
                     Label("\(battery)%", systemImage: battery <= 20 ? "battery.25" : "battery.75")
                         .font(Theme.readout(.subheadline))
                         .foregroundStyle(battery <= 20 ? Theme.alarm : Theme.signal)
-                        .accessibilityLabel("Battery \(battery) percent")
+                        .accessibilityLabel("Batteria \(battery) per cento")
                 }
             }
             .accessibilityElement(children: .combine)
             Rule()
-            Toggle("Connect from this phone", isOn: Binding(get: { link.enabled }, set: { link.enabled = $0 }))
+            Toggle("Collega da questo telefono", isOn: Binding(get: { link.enabled }, set: { link.enabled = $0 }))
             if !link.enabled {
-                Text("Off: your computer keeps the connection, and Lens changes settings through it.")
+                Text("Spento: il collegamento lo tiene il tuo computer, e l’app cambia le impostazioni passando da lì.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
             }
         }
@@ -199,12 +199,12 @@ struct GlassesView: View {
                 }
             }
             .onChange(of: spoken) { _, now in PhoneMicrophone.spokenLanguage = now }
-            Text(BrainMode.isPhone ? "Pick the language the other person speaks. With \u{201C}both ways\u{201D}, what you then say in English comes back in it. What each language needs is in Settings, This phone. It applies the next time you start Translate on the glasses." : "Any language works the pair out by itself: it learns the other person's language from what they say, or say \"in German\" to name it, and what you then say in English comes back in it. Choose a language only to always translate that one. It applies the next time you start Translate on the glasses.")
+            Text(BrainMode.isPhone ? "Scegli la lingua dell’altra persona. Con \u{201C}nei due sensi\u{201D}, quello che poi dici in inglese torna nella sua lingua. Cosa serve per ogni lingua è in Impostazioni, Questo telefono. Vale dal prossimo avvio di Traduci sugli occhiali." : "Con \"Qualsiasi lingua\" la coppia si trova da sola: la lingua dell’altra persona si capisce da come parla, oppure di’ \"in German\" per indicarla, e quello che poi dici in inglese torna in quella lingua. Scegline una solo per tradurre sempre quella. Vale dal prossimo avvio di Traduci sugli occhiali.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
-            Toggle("Show how to say it", isOn: $sayIt)
+            Toggle("Mostra come si dice", isOn: $sayIt)
                 .onChange(of: sayIt) { _, now in TranslateSaid.wanted = now }
                 .padding(.top, 8)
-            Text("What you say in English comes back in the other language with a line to read aloud, such as \"GOO-ten MOR-gen\". A language the glasses cannot draw, such as Hindi, Marathi or Russian, always comes that way; as written it is shown here.")
+            Text("Quello che dici in inglese torna nell’altra lingua con una riga da leggere ad alta voce, per esempio \"GOO-ten MOR-gen\". Le lingue che gli occhiali non sanno disegnare, come hindi, marathi o russo, arrivano sempre così; qui le vedi nella loro scrittura.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 4)
             TranslateSaidView()
         }
@@ -212,13 +212,13 @@ struct GlassesView: View {
         GroupName("Display")
         Panel {
             if link.enabled && !link.connected {
-                Text("Connect the glasses to change how the picture sits.").foregroundStyle(Theme.dim)
+                Text("Collega gli occhiali per regolare l’immagine.").foregroundStyle(Theme.dim)
             } else {
                 display
             }
         }
         if link.connected {
-            Text("Changes reach the glasses as you make them. Setting a brightness turns off automatic brightness.")
+            Text("Le modifiche arrivano agli occhiali mentre le fai. Se regoli la luminosità, quella automatica si spegne.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
         }
 
@@ -229,23 +229,23 @@ struct GlassesView: View {
     private var translateName: some View {
         Image(systemName: "translate").font(.body.weight(.medium)).foregroundStyle(Theme.signal).frame(width: 26)
             .accessibilityHidden(true)
-        Text("Always translate").fixedSize()
+        Text("Traduci sempre").fixedSize()
     }
 
     private var translatePicker: some View {
-        Picker("Always translate", selection: $spoken) {
-            Text(BrainMode.isPhone ? "Pick a language" : "Any language, both ways").tag("auto")
-            Text("English (captions)").tag("en")
-            Text("German").tag("de")
-            Text("German and English, both ways").tag("de-en")
+        Picker("Traduci sempre", selection: $spoken) {
+            Text(BrainMode.isPhone ? "Scegli una lingua" : "Qualsiasi lingua, nei due sensi").tag("auto")
+            Text("Inglese (sottotitoli)").tag("en")
+            Text("Tedesco").tag("de")
+            Text("Tedesco e inglese, nei due sensi").tag("de-en")
             Text("Hindi").tag("hi")
-            Text("Hindi and English, both ways").tag("hi-en")
+            Text("Hindi e inglese, nei due sensi").tag("hi-en")
             Text("Marathi").tag("mr")
-            Text("Marathi and English, both ways").tag("mr-en")
-            Text("French").tag("fr")
-            Text("Spanish").tag("es")
-            Text("Spanish and English, both ways").tag("es-en")
-            Text("Italian").tag("it")
+            Text("Marathi e inglese, nei due sensi").tag("mr-en")
+            Text("Francese").tag("fr")
+            Text("Spagnolo").tag("es")
+            Text("Spagnolo e inglese, nei due sensi").tag("es-en")
+            Text("Italiano").tag("it")
         }
         .labelsHidden()
         .fixedSize()
@@ -254,10 +254,10 @@ struct GlassesView: View {
     /// Connected or not, in a few words, and why not.
     private var state: (String, String) {
         switch link.state {
-        case .connected: ("Connected", link.firmware.map { "Firmware \($0)" } ?? "")
-        case .searching: ("Looking for the glasses", "Keep them nearby and awake.")
-        case .waiting(let reason): ("Not connected", reason)
-        case .off: ("Not connected", "This phone is not asked to connect.")
+        case .connected: ("Collegati", link.firmware.map { "Firmware \($0)" } ?? "")
+        case .searching: ("Cerco gli occhiali", "Tienili vicini e accesi.")
+        case .waiting(let reason): ("Non collegati", reason)
+        case .off: ("Non collegati", "A questo telefono non è chiesto di collegarsi.")
         }
     }
 
@@ -268,19 +268,19 @@ struct GlassesView: View {
 
     private var next: String {
         let coming = (feed.shown?.events ?? []).first { !$0.allDay && (ISO8601DateFormatter.relay.date(from: $0.start) ?? .distantPast) > Date() }
-        guard let coming, let at = ISO8601DateFormatter.relay.date(from: coming.start) else { return "Nothing next on the calendar" }
-        return "\(at.formatted(date: .omitted, time: .shortened))  \(coming.title)"
+        guard let coming, let at = ISO8601DateFormatter.relay.date(from: coming.start) else { return "Niente in programma sul calendario" }
+        return "\(at.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "it_IT"))))  \(coming.title)"
     }
 
     private var foot: String {
-        link.connected ? "On the glasses now" : "Shown when the glasses connect"
+        link.connected ? "Ora sugli occhiali" : "Compare quando gli occhiali si collegano"
     }
 
     @ViewBuilder
     private var display: some View {
         if let current = picture {
             NamedSlider(
-                title: "Brightness",
+                title: "Luminosità",
                 value: Binding(get: { Double(current.brightness) }, set: { picture?.brightness = Int($0.rounded()) }),
                 range: 10...255, shown: "\(Int((Double(current.brightness) / 255 * 100).rounded()))%",
                 low: "sun.min", high: "sun.max", done: apply
@@ -288,29 +288,29 @@ struct GlassesView: View {
             Rule()
             if let row = current.row {
                 NamedSlider(
-                    title: "Screen height",
+                    title: "Altezza dello schermo",
                     value: Binding(get: { Double(60 - row) }, set: { picture?.row = 60 - Int($0.rounded()) }),
-                    range: 0...60, step: 2, shown: row > 40 ? "Low" : (row < 20 ? "High" : "Middle"),
+                    range: 0...60, step: 2, shown: row > 40 ? "Bassa" : (row < 20 ? "Alta" : "Media"),
                     low: "arrow.down.to.line", high: "arrow.up.to.line", done: apply
                 )
                 Rule()
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Picture distance")
-                Picker("Picture distance", selection: Binding(
+                Text("Distanza dell’immagine")
+                Picker("Distanza dell’immagine", selection: Binding(
                     get: { current.distance },
                     set: { picture?.distance = $0; apply() }
                 )) {
-                    Text("Near").tag(0)
-                    Text("Middle").tag(1)
-                    Text("Far").tag(2)
+                    Text("Vicina").tag(0)
+                    Text("Media").tag(1)
+                    Text("Lontana").tag(2)
                 }
                 .pickerStyle(.segmented)
             }
             Rule()
         }
         NamedSlider(
-            title: "Look up to wake",
+            title: "Alza la testa per accendere",
             value: Binding(get: { Double(settings.headUpAngle) }, set: { settings.headUpAngle = Int($0.rounded()) }),
             range: 0...60, shown: "\(settings.headUpAngle)\u{b0}",
             low: "arrow.down.right", high: "arrow.up.right", done: apply
@@ -320,12 +320,12 @@ struct GlassesView: View {
             Button {
                 Task { await save() }
             } label: {
-                if saving { ProgressView().tint(.black).accessibilityLabel("Saving") } else { Text("Save") }
+                if saving { ProgressView().tint(.black).accessibilityLabel("Salvo") } else { Text("Salva") }
             }
             .buttonStyle(SignalButton())
             .disabled(saving || settingsState == nil)
             .padding(.top, 18)
-            Text("Your computer passes these on the next time it reaches the glasses.")
+            Text("Il tuo computer le passa agli occhiali la prossima volta che li raggiunge.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 10)
         }
     }

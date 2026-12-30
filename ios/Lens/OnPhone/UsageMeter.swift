@@ -118,7 +118,7 @@ final class UsageMeter: @unchecked Sendable {
             let room = limit.dollars * (purpose == .cards ? limit.cardsShare : 1)
             let full = price == nil ? one.unpriced >= limit.requests || one.dollars >= room
                 : one.dollars + held.values.reduce(0, +) + most > room
-            if full, limit.off != true { throw AIError(kind: .cap, message: "Today's limit for AI is reached. You can raise it in Settings.") }
+            if full, limit.off != true { throw AIError(kind: .cap, message: "Hai raggiunto il limite IA di oggi. Puoi alzarlo nelle Impostazioni.") }
             one.requests += 1
             one.unpriced += price == nil ? 1 : 0
             keep(one)

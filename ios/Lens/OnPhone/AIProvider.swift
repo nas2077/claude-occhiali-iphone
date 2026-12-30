@@ -94,18 +94,18 @@ struct AIError: LocalizedError, Sendable, Equatable {
     /// For the glasses, in a few words.
     var lens: String {
         switch kind {
-        case .noKey: "No AI key yet"
-        case .key: "AI key not accepted"
-        case .credit: "AI account is out of credit"
-        case .rate, .server: "Busy, try again"
-        case .blocked: "No answer to that"
-        case .reach: "No connection"
-        case .timeout: "Took too long"
-        case .cap: "Daily AI limit reached"
-        case .noWeb: "Can't search the web"
-        case .model: "Check the AI settings"
+        case .noKey: "Manca la chiave IA"
+        case .key: "Chiave IA non accettata"
+        case .credit: "Credito IA finito"
+        case .rate, .server: "Occupato, riprova"
+        case .blocked: "Nessuna risposta"
+        case .reach: "Nessuna connessione"
+        case .timeout: "Ci ha messo troppo"
+        case .cap: "Limite IA di oggi raggiunto"
+        case .noWeb: "Non posso cercare sul web"
+        case .model: "Controlla le impostazioni IA"
         case .settings: message
-        case .length, .request, .cut, .garbled: "Could not answer that"
+        case .length, .request, .cut, .garbled: "Non riesco a rispondere"
         }
     }
 }

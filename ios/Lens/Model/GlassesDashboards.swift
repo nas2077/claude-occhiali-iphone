@@ -87,7 +87,7 @@ final class GlassesDashboards {
     }
 
     private func here() throws -> DashboardDesk {
-        guard GlassesLink.shared.connected, let desk else { throw DashboardFiles.Problem(words: "The glasses are not connected.") }
+        guard GlassesLink.shared.connected, let desk else { throw DashboardFiles.Problem(words: "Gli occhiali non sono collegati.") }
         guard state != nil else { throw DashboardFiles.Problem(words: NoCustomDashboards.words) }
         return desk
     }

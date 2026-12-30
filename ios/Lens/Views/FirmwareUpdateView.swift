@@ -18,70 +18,70 @@ private struct DesktopInstallView: View {
             InstallWarningSection()
             Section {
                 if let info = updater.info {
-                    LabeledContent("Package", value: info.name)
-                    LabeledContent("Package version", value: info.version)
+                    LabeledContent("Pacchetto", value: info.name)
+                    LabeledContent("Versione del pacchetto", value: info.version)
                     LabeledContent("Hash", value: String(info.sha256.prefix(16)) + "…")
                 }
                 if let glasses = updater.glasses {
-                    LabeledContent("Installed version", value: glasses.firmware)
-                    LabeledContent("Battery", value: "\(glasses.battery)%")
+                    LabeledContent("Versione installata", value: glasses.firmware)
+                    LabeledContent("Batteria", value: "\(glasses.battery)%")
                 }
-                Button("Download and check") { Task { await updater.check() } }
+                Button("Scarica e controlla") { Task { await updater.check() } }
                     .disabled(updater.busy || updater.phase == .installing)
             } footer: {
-                Text("Fetches the package from your relay, verifies every file, and asks the glasses whether they would take it. Nothing is written.")
+                Text("Prende il pacchetto dal tuo computer, verifica ogni file e chiede agli occhiali se lo accettano. Non scrive niente.")
             }
 
             Section {
                 switch updater.phase {
                 case .idle:
-                    Text("Not checked yet.").foregroundStyle(.secondary)
+                    Text("Non ancora controllato.").foregroundStyle(.secondary)
                 case .working(let what):
                     HStack { ProgressView(); Text(what) }
                 case .ready:
-                    Label("The glasses are ready for this package.", systemImage: "checkmark.circle").foregroundStyle(.green)
+                    Label("Gli occhiali sono pronti per questo pacchetto.", systemImage: "checkmark.circle").foregroundStyle(.green)
                 case .blocked(let problems):
                     ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(.orange) }
                 case .custom:
-                    Text("The glasses already run the custom firmware. This page is only for glasses on the stock firmware. Go back and use \"Update the glasses\".")
-                    Button("Go back") { dismiss() }
+                    Text("Gli occhiali hanno già il firmware personalizzato. Questa pagina è solo per gli occhiali con il firmware originale. Torna indietro e usa \"Aggiorna gli occhiali\".")
+                    Button("Torna indietro") { dismiss() }
                 case .sending(let fraction):
-                    ProgressView(value: fraction) { Text("Sending: \(Int(fraction * 100))%") }
+                    ProgressView(value: fraction) { Text("Invio: \(Int(fraction * 100))%") }
                     if !updater.note.isEmpty { Text(updater.note).font(.footnote).foregroundStyle(.secondary) }
                 case .installing:
-                    Label("The glasses have the whole package and are installing it. Leave them alone until they restart.", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Gli occhiali hanno tutto il pacchetto e lo stanno installando. Lasciali stare finché non si riavviano.", systemImage: "arrow.triangle.2.circlepath")
                 case .failed(let why):
                     ProblemBanner(text: why)
                 }
             } header: {
-                Text("Status")
+                Text("Stato")
             }
 
             if updater.phase == .ready {
                 Section {
-                    TextField("Type \(updater.confirmation) to confirm", text: $typed)
+                    TextField("Scrivi \(updater.confirmation) per confermare", text: $typed)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body.monospaced())
-                    Button("Install on the glasses", role: .destructive) {
+                    Button("Installa sugli occhiali", role: .destructive) {
                         let text = typed
                         typed = ""
                         Task { await updater.install(typed: text) }
                     }
                     .disabled(typed.lowercased() != updater.confirmation)
                 } footer: {
-                    Text("This writes the glasses' firmware. Keep the glasses awake, charging and next to this phone, and keep Lens open on this screen until they restart. It takes a while. They restart into RayNeo's firmware first and then start io-local.")
+                    Text("Questo scrive il firmware degli occhiali. Tienili accesi, in carica e vicino a questo telefono, e lascia l'app aperta su questa schermata finché non si riavviano. Ci vuole un po'. Si riavviano prima nel firmware di RayNeo e poi fanno partire io-local.")
                 }
             }
 
             Section {
-                NavigationLink("Install without the relay") { FirstInstallView() }
+                NavigationLink("Installa senza il tuo computer") { FirstInstallView() }
             } footer: {
-                Text("Makes the package on this phone, from the published release and RayNeo's own file.")
+                Text("Crea il pacchetto su questo telefono, dalla versione pubblicata e dal file di RayNeo.")
             }
         }
         .onBackdrop()
-        .navigationTitle("Install firmware")
+        .navigationTitle("Installa il firmware")
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(updater.busy)
     }

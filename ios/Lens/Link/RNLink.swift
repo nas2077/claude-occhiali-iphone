@@ -71,13 +71,13 @@ enum RNLink {
                     break
                 }
                 let size = (Int(bytes[2]) << 8 | Int(bytes[3])) + 6
-                guard size >= 10 else { throw Failure("The glasses sent a frame with a bad length.") }
+                guard size >= 10 else { throw Failure("Gli occhiali hanno mandato un pacchetto di lunghezza sbagliata.") }
                 guard buffer.count >= size else { break }
                 let raw = [UInt8](buffer.prefix(size))
                 buffer = Data(buffer.dropFirst(size))
                 let body = Data(raw[4..<(size - 2)])
                 guard crc16(body) == UInt16(raw[size - 2]) << 8 | UInt16(raw[size - 1]) else {
-                    throw Failure("The glasses sent a damaged frame.")
+                    throw Failure("Gli occhiali hanno mandato un pacchetto danneggiato.")
                 }
                 if ack { continue }
                 frames.append(Frame(sequence: UInt16(raw[4]) << 8 | UInt16(raw[5]), business: raw[7], payload: Data(raw[8..<(size - 2)])))
@@ -99,9 +99,9 @@ enum RNLink {
         var fields: [(UInt8, Data)] = []
         var at = 0
         while at < bytes.count {
-            guard bytes.count - at >= 3 else { throw Failure("The glasses sent a cut-off sign-in message.") }
+            guard bytes.count - at >= 3 else { throw Failure("Gli occhiali hanno mandato un messaggio di accesso troncato.") }
             let size = Int(bytes[at + 1]) << 8 | Int(bytes[at + 2])
-            guard size <= bytes.count - at - 3 else { throw Failure("The glasses sent a cut-off sign-in message.") }
+            guard size <= bytes.count - at - 3 else { throw Failure("Gli occhiali hanno mandato un messaggio di accesso troncato.") }
             fields.append((bytes[at], Data(bytes[(at + 3)..<(at + 3 + size)])))
             at += 3 + size
         }
@@ -111,10 +111,10 @@ enum RNLink {
     /// The fields inside the single outer field `tag`.
     static func container(_ payload: Data, tag: UInt8) throws -> [UInt8: Data] {
         let outer = try untlv(payload)
-        guard outer.count == 1, outer[0].tag == tag else { throw Failure("The glasses sent an unexpected sign-in message.") }
+        guard outer.count == 1, outer[0].tag == tag else { throw Failure("Gli occhiali hanno mandato un messaggio di accesso inatteso.") }
         var fields: [UInt8: Data] = [:]
         for (tag, value) in try untlv(outer[0].value) {
-            guard fields.updateValue(value, forKey: tag) == nil else { throw Failure("The glasses sent a sign-in field twice.") }
+            guard fields.updateValue(value, forKey: tag) == nil else { throw Failure("Gli occhiali hanno mandato due volte un campo di accesso.") }
         }
         return fields
     }
@@ -183,13 +183,13 @@ enum RNLink {
         func readVarint() throws -> Int {
             var value = 0
             for shift in stride(from: 0, to: 35, by: 7) {
-                guard at < bytes.count else { throw Failure("The glasses sent a cut-off message.") }
+                guard at < bytes.count else { throw Failure("Gli occhiali hanno mandato un messaggio troncato.") }
                 let byte = bytes[at]
                 at += 1
                 value |= Int(byte & 127) << shift
                 if byte < 128 { return value }
             }
-            throw Failure("The glasses sent a message this app cannot read.")
+            throw Failure("Gli occhiali hanno mandato un messaggio che l'app non sa leggere.")
         }
         var version: Int?, kind: Int?, json: Data?, data = Data()
         while at < bytes.count {
@@ -199,17 +199,17 @@ enum RNLink {
             case (2, 0): kind = try readVarint()
             case (3, 2), (4, 2):
                 let size = try readVarint()
-                guard size <= bytes.count - at else { throw Failure("The glasses sent a cut-off message.") }
+                guard size <= bytes.count - at else { throw Failure("Gli occhiali hanno mandato un messaggio troncato.") }
                 let value = Data(bytes[at..<(at + size)])
                 at += size
                 if key >> 3 == 3 { json = value } else { data = value }
-            default: throw Failure("The glasses sent a message this app cannot read.")
+            default: throw Failure("Gli occhiali hanno mandato un messaggio che l'app non sa leggere.")
             }
         }
         // Stock firmware leaves the JSON out of a request that has nothing to say.
         guard version == 1, let kind,
               let object = json.map({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:] else {
-            throw Failure("The glasses sent a message this app cannot read.")
+            throw Failure("Gli occhiali hanno mandato un messaggio che l'app non sa leggere.")
         }
         let values = object.mapValues { value -> JSONValue in
             if let text = value as? String { return .string(text) }

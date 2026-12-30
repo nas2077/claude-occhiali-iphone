@@ -5,7 +5,7 @@ import Observation
 
 /// Turn-by-turn driving for the glasses. Apple finds the place, plans the route and words the
 /// turns; the street lines around the car come from the road data on your own desktop. The
-/// phone's position goes to Apple for the route and to your desktop for the streets, nowhere else.
+/// phone's position goes to Apple for the route and, rounded to 200 m, to OpenStreetMap for the streets, nowhere else.
 @MainActor
 @Observable
 final class Navigator: NSObject, CLLocationManagerDelegate {
@@ -124,21 +124,21 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         var place = shared
         if let follow = place.follow {
             // A short link: ask where it leads, which is the page for the place.
-            state = .working("Opening the shared link...")
+            state = .working("Apro il link condiviso...")
             var request = URLRequest(url: follow)
             request.httpMethod = "HEAD"
             if let landed = try? await URLSession.shared.data(for: request).1.url,
                let found = SharedPlace.read(url: landed, text: nil), found.follow == nil {
                 place = found
             } else {
-                state = .failed("Lens could not tell which place that link is for.")
+                state = .failed("Non capisco quale posto indica quel link.")
                 return
             }
         }
         if let latitude = place.latitude, let longitude = place.longitude {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)))
-            item.name = place.name.isEmpty ? (place.address.isEmpty ? "Shared place" : place.address) : place.name
-            await start(place.query.isEmpty ? "Shared place" : place.query, request: nil, known: item)
+            item.name = place.name.isEmpty ? (place.address.isEmpty ? "Posto condiviso" : place.address) : place.name
+            await start(place.query.isEmpty ? "Posto condiviso" : place.query, request: nil, known: item)
         } else {
             await start(place.query)
         }
@@ -153,26 +153,26 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     private func start(_ query: String, request: MKLocalSearch.Request?, known: MKMapItem? = nil, con scelto: Mezzo? = nil) async {
         stop()
         mezzo = scelto ?? .scelto
-        state = .working("Finding where you are...")
+        state = .working("Cerco dove sei...")
         guard let here = await locate() else {
-            state = .failed("Lens could not get your location. Allow it in Settings > Privacy > Location Services > Lens.")
+            state = .failed("Non riesco a sapere dove sei. Consenti la posizione in Impostazioni > Privacy e sicurezza > Localizzazione > Occhiali.")
             return
         }
-        state = .working("Looking for \(query)...")
+        state = .working("Cerco \(query)...")
         let search = request ?? MKLocalSearch.Request()
         if request == nil { search.naturalLanguageQuery = query }
         search.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
         var result = known
         if result == nil { result = (try? await MKLocalSearch(request: search).start().mapItems).flatMap { Self.scegli($0, per: query, da: here) } }
         guard let found = result else {
-            state = .failed("Apple Maps found nothing for \"\(query)\".")
+            state = .failed("Mappe di Apple non ha trovato niente per \"\(query)\".")
             return
         }
         target = found
         destination = found.name ?? query
-        state = .working("Planning the route...")
+        state = .working("Preparo il percorso...")
         guard await plan(from: here) else {
-            state = .failed("Apple Maps could not plan a route there.")
+            state = .failed("Mappe di Apple non è riuscita a fare un percorso fin lì.")
             return
         }
         PlaceSearch.remember(query)
@@ -266,7 +266,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         let remaining = max(0, total - spot.along)
         if remaining < 30 {
             state = .arrived
-            instruction = "You have arrived"
+            instruction = "Sei arrivato"
             locator.stopUpdatingLocation()
         }
         // A step's words are for what to do at its end ("in 670 ft, turn left"), so the next thing to
@@ -275,13 +275,13 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         let next = ahead.map { steps[$0] }
         let after = ahead.flatMap { $0 + 1 < steps.count ? steps[$0 + 1].words : nil } ?? ""
         let turnIn = next.map { $0.end - spot.along } ?? remaining
-        let words = state == .arrived ? "You have arrived" : (next?.words ?? "Continue to \(destination)")
+        let words = state == .arrived ? "Sei arrivato" : (next?.words ?? "Continua verso \(destination)")
         let seconds = total > 0 ? travelTime * remaining / total : 0
         let imperial = Locale.current.measurementSystem != .metric
         let arrival = Date().addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)
         instruction = words
         toTurn = NavMap.length(turnIn, imperial: imperial)
-        totals = "\(NavMap.length(remaining, imperial: imperial)), about \(max(1, Int((seconds / 60).rounded()))) min"
+        totals = "\(NavMap.length(remaining, imperial: imperial)), circa \(max(1, Int((seconds / 60).rounded()))) min"
 
         // Keep the wearer well inside the map: move its anchor before they near the edge.
         if anchor.map({ NavMap.distance($0, here) > 300 }) ?? true {
@@ -311,25 +311,25 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     }
 
     private func fetchRoads(for wanted: NavMap.Place, heading: Double) {
-        guard !fetching, let relay = Relay.current else { return }
+        guard !fetching else { return }
         // The map shows more of what is ahead than behind, and the desktop sends the nearest
         // streets first, so ask about a spot a little way ahead.
         let radians = heading * .pi / 180
-        let centre = NavMap.Place(
+        let centre = Strade.centro(NavMap.Place(
             lat: wanted.lat + 200 * cos(radians) / 111_320,
             lon: wanted.lon + 200 * sin(radians) / (111_320 * cos(wanted.lat * .pi / 180))
-        )
+        ))
         fetching = true
         Task {
             defer { fetching = false }
             // Further than the map reaches, so turning the map never shows an empty corner.
-            guard let lines = try? await relay.roads(lat: centre.lat, lon: centre.lon, radius: 620) else {
+            guard let lines = try? await Strade.intorno(centre, raggio: 700) else {
                 streets = false
                 return
             }
             streets = true
             guard anchor == wanted else { return }
-            roads = lines.compactMap { NavMap.road(kind: $0.kind, metres: $0.points, centre: centre, anchor: wanted) }
+            roads = lines.compactMap { NavMap.road(kind: $0.tipo, metres: $0.punti, centre: centre, anchor: wanted) }
             roadsFor = wanted
             if let last = locator.location { update(last) }
         }

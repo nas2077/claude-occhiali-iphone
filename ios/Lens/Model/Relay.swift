@@ -598,7 +598,7 @@ struct Relay: Sendable {
         request.timeoutInterval = 120
         let (data, response) = try await RelayCall.data(for: request, in: Self.session)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Your relay did not hand over the update.")
+            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Il tuo computer non ha consegnato l'aggiornamento.")
         }
         return data
     }
@@ -612,7 +612,7 @@ struct Relay: Sendable {
     func hostedApp(_ name: String) async throws -> Data {
         let (data, response) = try await RelayCall.data(for: try request("/api/hosted-apps/\(name)"), in: Self.session)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Your relay did not hand over \(name).")
+            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Il tuo computer non ha consegnato \(name).")
         }
         return data
     }
@@ -622,7 +622,7 @@ struct Relay: Sendable {
         request.timeoutInterval = 300
         let (data, response) = try await RelayCall.data(for: request, in: Self.session)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Your relay did not hand over \(name).")
+            throw RelayError.server((response as? HTTPURLResponse)?.statusCode ?? 0, "Il tuo computer non ha consegnato \(name).")
         }
         return data
     }

@@ -39,16 +39,16 @@ final class FirmwareUpdater {
     private func load() async throws -> (Relay.FirmwarePackageInfo, FirmwarePackage) {
         if let info, let package { return (info, package) }
         guard let relay = Relay.current else { throw RelayError.badURL }
-        phase = .working("Getting the package from your relay…")
+        phase = .working("Prendo il pacchetto dal tuo computer…")
         let info = try await relay.firmwarePackage()
         var members: [String: Data] = [:]
         var manifest = Data()
         for (index, member) in info.members.enumerated() {
-            phase = .working("Getting file \(index + 1) of \(info.members.count)…")
+            phase = .working("Prendo il file \(index + 1) di \(info.members.count)…")
             let data = try await relay.firmwareMember(member.name)
             guard data.count == member.size,
                   SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == member.sha256 else {
-                throw RNLink.Failure("\(member.name) arrived damaged. Try again.")
+                throw RNLink.Failure("\(member.name) è arrivato danneggiato. Riprova.")
             }
             if member.name == "OtaFileInfo.json" { manifest = data } else { members[member.name] = data }
         }
@@ -60,7 +60,7 @@ final class FirmwareUpdater {
 
     /// Run `work` on a fresh connection, with the dashboard link out of the way.
     private func withGlasses(_ work: (GlassesSession) async throws -> Void) async throws {
-        phase = .working("Connecting to the glasses…")
+        phase = .working("Mi collego agli occhiali…")
         try await Self.alone(work)
     }
 
@@ -79,7 +79,7 @@ final class FirmwareUpdater {
         do {
             let (info, package) = try await load()
             try await withGlasses { session in
-                phase = .working("Asking the glasses…")
+                phase = .working("Chiedo agli occhiali…")
                 let ready = try await FirmwareInstall.check(session, packageBytes: info.size)
                 glasses = ready
                 let problems = ready.problems(for: package)

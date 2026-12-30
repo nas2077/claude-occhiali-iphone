@@ -17,15 +17,15 @@ struct InstallWebProblem: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch kind {
-        case .offline: "This iPhone has no internet connection."
-        case .mobileData: "This iPhone is on mobile data or in Low Data Mode, and that was not allowed for this. Use Wi-Fi, or allow it."
-        case .broken: "The connection to \(server) broke off."
-        case .otherHost: "\(server) sent Lens on to another address, which Lens does not follow."
-        case .insecure: "The connection to \(server) was not secure, so nothing was taken from it."
-        case .tooLong: "\(server) sent more than there should be."
-        case .busy(let minutes): "\(server) has had too many requests from this network." + (minutes.map { " Try again in \($0) minute\($0 == 1 ? "" : "s")." } ?? " Try again later.")
-        case .status(404), .status(410): "\(server) does not have this file."
-        case .status(let code): "\(server) answered with error \(code)."
+        case .offline: "Questo iPhone non ha connessione a internet."
+        case .mobileData: "Questo iPhone è sui dati mobili o in modalità Risparmio dati, e non l'hai consentito. Usa il Wi-Fi, oppure consentilo."
+        case .broken: "La connessione con \(server) si è interrotta."
+        case .otherHost: "\(server) ha mandato l'app a un altro indirizzo, che l'app non segue."
+        case .insecure: "La connessione con \(server) non era sicura, quindi non ho preso niente."
+        case .tooLong: "\(server) ha mandato più del dovuto."
+        case .busy(let minutes): "\(server) ha ricevuto troppe richieste da questa rete." + (minutes.map { " Riprova tra \($0) \($0 == 1 ? "minuto" : "minuti")." } ?? " Riprova più tardi.")
+        case .status(404), .status(410): "\(server) non ha questo file."
+        case .status(let code): "\(server) ha risposto con l'errore \(code)."
         }
     }
 }

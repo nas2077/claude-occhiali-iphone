@@ -31,8 +31,8 @@ enum StockVersion: Equatable, Sendable {
     var stop: String? {
         switch self {
         case .supported, .newer, .custom: nil
-        case .older(let name): "Your glasses run RayNeo's \(name). io-local is made for 1.0.8.22, and nobody has tried it from an older version. Nothing was changed."
-        case .unknown(let name): "Your glasses say they run \"\(name.prefix(60))\", which Lens does not know. Nothing was changed."
+        case .older(let name): "I tuoi occhiali hanno la versione \(name) di RayNeo. io-local è fatto per la 1.0.8.22, e nessuno l'ha provato partendo da una versione più vecchia. Non è cambiato niente."
+        case .unknown(let name): "I tuoi occhiali dicono di avere \"\(name.prefix(60))\", che l'app non conosce. Non è cambiato niente."
         }
     }
 }
@@ -60,14 +60,14 @@ struct StockFile: Sendable {
         return host
     }
 
-    static let wrong = InstallFault.damaged("This is not the file Lens knows, RayNeo's original for 1.0.8.22, or it is not whole. It was deleted here, and nothing was changed.")
-    static let wrongPicked = InstallFault.damaged("This is not the file Lens knows, RayNeo's original for 1.0.8.22. Nothing was changed.")
+    static let wrong = InstallFault.damaged("Non è il file che l'app conosce, l'originale di RayNeo per la 1.0.8.22, oppure non è intero. L'ho cancellato da qui, e non è cambiato niente.")
+    static let wrongPicked = InstallFault.damaged("Non è il file che l'app conosce, l'originale di RayNeo per la 1.0.8.22. Non è cambiato niente.")
 
     /// Fetch it to `part`, going on from what is there. Throws an `InstallWebProblem` that `passes`
     /// when the connection is gone for longer; what came so far then stays in `part` for another try.
     func download(to part: URL, mark: Mark, mobileData: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
-        guard let address, let host else { throw InstallFault.damaged("This Lens does not know the address of RayNeo's file. Choose the file instead.") }
-        let web = InstallWeb(server: "RayNeo's server", hosts: [host.lowercased()], mobileData: mobileData, configuration: configuration)
+        guard let address, let host else { throw InstallFault.damaged("L'app non conosce l'indirizzo del file di RayNeo. Scegli tu il file.") }
+        let web = InstallWeb(server: "Il server di RayNeo", hosts: [host.lowercased()], mobileData: mobileData, configuration: configuration)
         var left = waits[...]
         while true {
             try Task.checkCancellation()
@@ -98,7 +98,7 @@ struct StockFile: Sendable {
         try await Task.detached(priority: .userInitiated) {
             let opened = picked.startAccessingSecurityScopedResource()
             defer { if opened { picked.stopAccessingSecurityScopedResource() } }
-            var trouble: NSError?, outcome: Result<Void, any Error> = .failure(InstallFault.damaged("The file could not be opened."))
+            var trouble: NSError?, outcome: Result<Void, any Error> = .failure(InstallFault.damaged("Il file non si è aperto."))
             NSFileCoordinator().coordinate(readingItemAt: picked, options: .withoutChanges, error: &trouble) { url in
                 outcome = Result {
                     let file = try InstallFile(create: copy)

@@ -84,7 +84,7 @@ actor GlassesSession {
             for await chunk in stream {
                 await self?.receive(chunk)
             }
-            await self?.fail(RNLink.Failure("The glasses disconnected."))
+            await self?.fail(RNLink.Failure("Gli occhiali si sono scollegati."))
         }
     }
 
@@ -94,7 +94,7 @@ actor GlassesSession {
         do {
             frames = try reader.feed(chunk)
         } catch {
-            return fail(error as? RNLink.Failure ?? RNLink.Failure("The glasses sent something unreadable."))
+            return fail(error as? RNLink.Failure ?? RNLink.Failure("Gli occhiali hanno mandato qualcosa di illeggibile."))
         }
         for frame in frames {
             if frame.business == GlassesAudio.pushBusiness {
@@ -156,7 +156,7 @@ actor GlassesSession {
     private func timedOut(_ id: Int) {
         guard let waiting, waiting.id == id else { return }
         self.waiting = nil
-        waiting.done.resume(throwing: RNLink.Failure("The glasses did not answer."))
+        waiting.done.resume(throwing: RNLink.Failure("Gli occhiali non hanno risposto."))
     }
 
     /// Time is up for a batch of storage questions: what did arrive is handed back.
@@ -168,7 +168,7 @@ actor GlassesSession {
 
     func close() {
         pump?.cancel()
-        fail(RNLink.Failure("The link was closed."))
+        fail(RNLink.Failure("Il collegamento è stato chiuso."))
     }
 
     // MARK: Sending
@@ -219,7 +219,7 @@ actor GlassesSession {
                 do {
                     try await self.transport.send(frame)
                 } catch {
-                    self.fail(RNLink.Failure("Could not send to the glasses."))
+                    self.fail(RNLink.Failure("Non riesco a mandare agli occhiali."))
                 }
             }
         }
@@ -238,7 +238,7 @@ actor GlassesSession {
     func signIn(name: String = "Lens") async throws {
         startPump()
         let descriptor = try await transport.pairingInfo()
-        guard descriptor.count == 20 else { throw RNLink.Failure("These do not look like the glasses.") }
+        guard descriptor.count == 20 else { throw RNLink.Failure("Questi non sembrano gli occhiali.") }
         let glasses = Data(descriptor.prefix(6))
         let pairing = RNLink.Business.pairing.rawValue
 
@@ -247,10 +247,10 @@ actor GlassesSession {
         }
         let hello = try RNLink.container(first.payload, tag: 17)
         guard hello[17] == glasses, let version = hello[16], version == Data([1]) || version == Data([2]) else {
-            throw RNLink.Failure("The glasses answered as a different device.")
+            throw RNLink.Failure("Gli occhiali hanno risposto come un altro dispositivo.")
         }
         guard (hello[26] ?? Data()).isEmpty, hello[25] == nil else {
-            throw RNLink.Failure("These glasses are tied to an account. Lens only signs in as a guest.")
+            throw RNLink.Failure("Questi occhiali sono legati a un account. L'app entra solo come ospite.")
         }
         let mine = random()
         let challenge = RNLink.tlv(24, RNLink.tlv(16, mine) + RNLink.tlv(17, RNLink.proof(random: mine, phone: phone, glasses: glasses)))
@@ -259,7 +259,7 @@ actor GlassesSession {
         }
         let answer = try RNLink.container(second.payload, tag: 25)
         guard let theirs = answer[16], answer[17] == RNLink.proof(random: theirs, phone: phone, glasses: glasses) else {
-            throw RNLink.Failure("The glasses failed the sign-in check.")
+            throw RNLink.Failure("Gli occhiali non hanno superato il controllo di accesso.")
         }
     }
 
@@ -275,9 +275,9 @@ actor GlassesSession {
 
     private func put(json: String, value: String, what: String) async throws {
         let data = Data(value.utf8)
-        guard data.count <= GlassesWire.maxValueBytes else { throw RNLink.Failure("\(what) is too long for the glasses.") }
+        guard data.count <= GlassesWire.maxValueBytes else { throw RNLink.Failure("\(what) è troppo lungo per gli occhiali.") }
         let reply = try await app(kind: 5, json: json, data: data)
-        guard reply.json["result"]?.bool == true else { throw RNLink.Failure("The glasses refused \(what). Their firmware may be older than this app.") }
+        guard reply.json["result"]?.bool == true else { throw RNLink.Failure("Gli occhiali hanno rifiutato \(what). Forse il loro firmware è più vecchio di questa app.") }
     }
 
     /// Set one text field of the dashboard.
@@ -302,7 +302,7 @@ actor GlassesSession {
         let frame = try await request(.nativeApp, DashboardWire.message(.list, [UInt8(clamping: part)]), patience: patience) { frame in
             DashboardWire.half(in: frame)?.part == part
         }
-        guard let half = DashboardWire.half(in: frame) else { throw RNLink.Failure("The glasses did not answer.") }
+        guard let half = DashboardWire.half(in: frame) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
         return half
     }
 
@@ -316,7 +316,7 @@ actor GlassesSession {
             guard let answer = DashboardWire.answer(in: frame) else { return false }
             return answer.to == ask.rawValue && (id == nil || answer.id == id)
         }
-        guard let answer = DashboardWire.answer(in: frame) else { throw RNLink.Failure("The glasses did not answer.") }
+        guard let answer = DashboardWire.answer(in: frame) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
         return answer
     }
 
@@ -350,7 +350,7 @@ actor GlassesSession {
 
     /// Write settings and return what the glasses report back.
     func writeSettings(_ settings: Data) async throws -> Data {
-        guard (12...13).contains(settings.count), settings.prefix(2) == Data([1, 0x03]) else { throw RNLink.Failure("Those are not glasses settings.") }
+        guard (12...13).contains(settings.count), settings.prefix(2) == Data([1, 0x03]) else { throw RNLink.Failure("Queste non sono impostazioni degli occhiali.") }
         return try await request(.system, settings, match: Self.isSettings).payload
     }
 
@@ -362,7 +362,7 @@ actor GlassesSession {
         let frame = try await request(.system, OwnSettings.message(change, tag: tag), patience: patience) { frame in
             frame.business == RNLink.Business.system.rawValue && OwnSettings(frame.payload) != nil
         }
-        guard let settings = OwnSettings(frame.payload) else { throw RNLink.Failure("The glasses did not answer.") }
+        guard let settings = OwnSettings(frame.payload) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
         return settings
     }
 
@@ -503,7 +503,7 @@ actor GlassesSession {
                 do {
                     for frame in frames { try await self.transport.send(frame) }
                 } catch {
-                    self.fail(RNLink.Failure("Could not send to the glasses."))
+                    self.fail(RNLink.Failure("Non riesco a mandare agli occhiali."))
                 }
             }
         }
@@ -560,11 +560,11 @@ actor GlassesSession {
             unanswered = 0
             let answer = try await ask(11, "{\"o\":\(at),\"a\":1}", data)
             guard let next = answer.json["next"]?.int, next >= 0, next <= bytes.count else {
-                throw RNLink.Failure("The glasses stopped taking the update (\(answer.json["err"]?.string ?? "no reason given")).")
+                throw RNLink.Failure("Gli occhiali hanno smesso di ricevere l'aggiornamento (\(answer.json["err"]?.string ?? "motivo non detto")).")
             }
             if next != end {
                 setbacks += 1
-                guard setbacks < 200 else { throw RNLink.Failure("The update kept getting lost on the way. Bring the phone closer and try again.") }
+                guard setbacks < 200 else { throw RNLink.Failure("L'aggiornamento continuava a perdersi per strada. Avvicina il telefono e riprova.") }
             }
             at = next
             progress(Double(at) / Double(bytes.count))
@@ -577,19 +577,19 @@ actor GlassesSession {
     private static func refusal(_ answer: RNLink.Envelope, size: Int) -> String {
         switch answer.json["err"]?.string {
         case "low_battery":
-            "The glasses' battery is at \(answer.json["bat"]?.int ?? 0)%. Charge them past 20% first."
+            "La batteria degli occhiali è al \(answer.json["bat"]?.int ?? 0)%. Prima caricali oltre il 20%."
         case "bad_size":
             if let most = answer.json["max"]?.int, size > most, most < 600_000 {
-                "The firmware on the glasses is from before updates this large could be sent from Lens. Install this one the old way, after a Roll Back; from then on updates happen here."
+                "Il firmware degli occhiali è di prima che l'app potesse mandare aggiornamenti così grandi. Installa questo alla vecchia maniera, dopo un Roll Back; poi gli aggiornamenti si fanno da qui."
             } else {
-                "The update is not a size the glasses accept."
+                "Gli occhiali non accettano un aggiornamento di quelle dimensioni."
             }
-        case "not_mux": "These glasses were not set up to run io-local beside the stock firmware."
-        case "unsupported": "The firmware on the glasses cannot take updates from Lens."
+        case "not_mux": "Questi occhiali non sono stati preparati per far girare io-local accanto al firmware originale."
+        case "unsupported": "Il firmware degli occhiali non accetta aggiornamenti dall'app."
         case "sha256_mismatch", "crc32_mismatch", "begin_crc32_mismatch", "incomplete":
-            "The update did not arrive whole, so the glasses did not write it. Try again."
-        case let other?: "The glasses refused the update (\(other))."
-        case nil: "The glasses refused the update."
+            "L'aggiornamento non è arrivato intero, quindi gli occhiali non l'hanno scritto. Riprova."
+        case let other?: "Gli occhiali hanno rifiutato l'aggiornamento (\(other))."
+        case nil: "Gli occhiali hanno rifiutato l'aggiornamento."
         }
     }
 

@@ -19,7 +19,7 @@ struct NavigateView: View {
                     status
                     if navigator.state == .idle { intro }
                 }
-                .navigationTitle("Drive")
+                .navigationTitle("Guida")
             }
         } main: { open in
             NavigationStack {
@@ -29,7 +29,7 @@ struct NavigateView: View {
                     choices(open: open)
                     if !navigator.running { scelte }
                 }
-                .navigationTitle(open ? "Where to" : "Drive")
+                .navigationTitle(open ? "Dove andiamo" : "Guida")
             }
         }
         .onAppear {
@@ -43,7 +43,7 @@ struct NavigateView: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(typing ? Theme.signal : Theme.dim)
                 .accessibilityHidden(true)
-            TextField("Where to?", text: $query, prompt: Text("Where to? A place or an address").foregroundStyle(Theme.dim))
+            TextField("Dove vai?", text: $query, prompt: Text("Dove vai? Un posto o un indirizzo").foregroundStyle(Theme.dim))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -56,7 +56,7 @@ struct NavigateView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim)
                 }
-                .accessibilityLabel("Clear")
+                .accessibilityLabel("Cancella")
             }
         }
         .padding(.horizontal, 18)
@@ -85,7 +85,7 @@ struct NavigateView: View {
     @ViewBuilder
     private var status: some View {
         if !link.connected {
-            Label("The glasses are not connected. Directions show here and reach them when they connect.", systemImage: "eyeglasses.slash")
+            Label("Gli occhiali non sono collegati. Le indicazioni compaiono qui e arrivano a loro quando si collegano.", systemImage: "eyeglasses.slash")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
         }
 
@@ -120,14 +120,14 @@ struct NavigateView: View {
                     Rule()
                 }
                 Button(action: go) {
-                    RowLabel(symbol: "magnifyingglass", title: "Search for \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}", leads: false)
+                    RowLabel(symbol: "magnifyingglass", title: "Cerca \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}", leads: false)
                 }
                 .buttonStyle(.plain)
                 .disabled(isWorking)
             }
         } else if !navigator.running {
             if !places.upcoming.isEmpty {
-                GroupName("From your calendar")
+                GroupName("Dal tuo calendario")
                 Panel {
                     ForEach(Array(places.upcoming.enumerated()), id: \.element.id) { at, entry in
                         if at > 0 { Rule() }
@@ -142,7 +142,7 @@ struct NavigateView: View {
                 }
             }
             if !places.recent.isEmpty {
-                GroupName("Recent")
+                GroupName("Recenti")
                 Panel {
                     ForEach(Array(places.recent.enumerated()), id: \.element) { at, place in
                         if at > 0 { Rule() }
@@ -153,7 +153,7 @@ struct NavigateView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(isWorking)
-                        .contextMenu { Button("Remove", role: .destructive) { places.forget(place) } }
+                        .contextMenu { Button("Togli", role: .destructive) { places.forget(place) } }
                     }
                 }
             }
@@ -168,8 +168,8 @@ struct NavigateView: View {
 
     private var intro: some View {
         Panel {
-            Text("Turn by turn, on the glasses").font(Theme.heading)
-            Text("Type a place\(Self.sharing ? ", or share one from Maps to \u{201C}Drive with Lens\u{201D}" : ""). The next turn and a map of the streets ahead show on the glasses.")
+            Text("Indicazioni svolta per svolta, sugli occhiali").font(Theme.heading)
+            Text("Scrivi un posto\(Self.sharing ? ", oppure condividilo da Mappe con \u{201C}Drive with Lens\u{201D}" : ""). Sugli occhiali compaiono la prossima svolta e la mappa delle strade davanti a te.")
                 .font(.callout).foregroundStyle(Theme.dim).padding(.top, 6)
         }
     }
@@ -177,7 +177,7 @@ struct NavigateView: View {
     /// The route under way: the next turn large, the way the glasses show it.
     private var route: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(navigator.state == .arrived ? "Arrived" : "To \(navigator.destination)", systemImage: "location.north.line.fill")
+            Label(navigator.state == .arrived ? "Sei a destinazione" : "Verso \(navigator.destination)", systemImage: "location.north.line.fill")
                 .font(Theme.label)
                 .lineLimit(1)
             Text(navigator.toTurn)
@@ -188,10 +188,10 @@ struct NavigateView: View {
             Text(navigator.instruction).font(.title3.weight(.semibold)).foregroundStyle(.white).padding(.top, 2)
             Text(navigator.totals).font(Theme.readout(.footnote)).opacity(0.8).padding(.top, 10)
             if !navigator.streets {
-                Text("No street lines from your relay: the glasses show the route only.")
+                Text("Le vie intorno non arrivano: gli occhiali mostrano solo il percorso.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 6)
             }
-            Button("End route") { navigator.stop() }
+            Button("Termina percorso") { navigator.stop() }
                 .buttonStyle(QuietButton(colour: Theme.alarm))
                 .padding(.top, 18)
         }

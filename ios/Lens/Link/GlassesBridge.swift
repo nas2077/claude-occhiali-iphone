@@ -193,7 +193,7 @@ actor GlassesBridge {
     private let answerSettle: Duration
     /// How long what was heard stays on the glasses before it is sent by itself. `nil` waits for a press.
     private var sendAfter: Duration?
-    private static let sendingNotice = "Sending in a moment - turn to cancel"
+    private static let sendingNotice = "Invio tra poco - gira per annullare"
     private let sink: AsyncStream<Event>.Continuation
     private let events: AsyncStream<Event>
 
@@ -276,7 +276,7 @@ actor GlassesBridge {
         LinkJournal.note("the link to the glasses ended\(translating ? " while translating" : "")")
         await voice.cancel()
         await voice.stopTranslating()
-        throw RNLink.Failure("The glasses disconnected.")
+        throw RNLink.Failure("Gli occhiali si sono scollegati.")
     }
 
     /// Put the glasses in a known state: nothing half-said left over from before.
@@ -307,7 +307,7 @@ actor GlassesBridge {
         guard !timersRefused else { return }
         do {
             try await session.put(.timers, GlassesWire.timers(timers, now: now()))
-        } catch let failure as RNLink.Failure where failure.message.hasPrefix("The glasses refused") {
+        } catch let failure as RNLink.Failure where failure.message.hasPrefix("Gli occhiali hanno rifiutato") {
             timersRefused = true
         }
     }
@@ -332,7 +332,7 @@ actor GlassesBridge {
         guard sent[field.rawValue] != value else { return }
         do {
             try await session.put(field, value)
-        } catch let failure as RNLink.Failure where field.isExtra && failure.message.hasPrefix("The glasses refused") {
+        } catch let failure as RNLink.Failure where field.isExtra && failure.message.hasPrefix("Gli occhiali hanno rifiutato") {
             // Older firmware does not know this field. It is not asked again until the next
             // connection, and the rest of the dashboard goes ahead without it.
         }
@@ -397,7 +397,7 @@ actor GlassesBridge {
                 do {
                     snapshot.glance = try await backend.glance()
                 } catch {
-                    snapshot.problem = "Can't reach your relay."
+                    snapshot.problem = "Non raggiungo il computer."
                 }
                 if snapshot.problem == nil {
                     // Agents come from Herdr and meetings from disk; either can be missing without the rest failing.
@@ -437,13 +437,13 @@ actor GlassesBridge {
             try await put(.notifyApp, apps)
         case .agentOutput(let text):
             let lines = GlassesWire.lines(text)
-            try await put(.agentOutput, lines.isEmpty ? ["Nothing in its window."] : lines, force: true)
+            try await put(.agentOutput, lines.isEmpty ? ["La sua finestra è vuota."] : lines, force: true)
         case .heard(let text, let token):
             guard token == voiceToken else { return }
             draft = GlassesWire.text(text, bytes: GlassesWire.Field.draft.capacity)
             if draft.isEmpty {
                 target = nil
-                try await note("Didn't catch that.")
+                try await note("Non ho capito.")
             }
             try await put(.draft, draft)
             try await setVoice(.idle)
@@ -492,7 +492,7 @@ actor GlassesBridge {
             do {
                 let kind = GlassesWire.liveKind(kind, line: index)
                 try await session.put(.live, GlassesWire.live(seq: liveSeq, kind: kind, seconds: seconds, words: words))
-            } catch let failure as RNLink.Failure where failure.message.hasPrefix("The glasses refused") {
+            } catch let failure as RNLink.Failure where failure.message.hasPrefix("Gli occhiali hanno rifiutato") {
                 liveRefused = true
                 return
             }
@@ -563,7 +563,7 @@ actor GlassesBridge {
         let asked = needs[pane].map { GlassesWire.needs(tag: $0.tag, options: $0.asked.options ?? [], words: $0.asked.text ?? "") } ?? ""
         do {
             try await session.put(row: GlassesWire.agentNeeds, index: index, count: agents.count, rev: rev, asked)
-        } catch let failure as RNLink.Failure where failure.message.hasPrefix("The glasses refused") {
+        } catch let failure as RNLink.Failure where failure.message.hasPrefix("Gli occhiali hanno rifiutato") {
             // Older firmware: the agent's page there is as it was, and answers go as prompts.
             needsRefused = true
         }
@@ -572,7 +572,7 @@ actor GlassesBridge {
     /// Ask the desktop what the agent last said and what it is waiting on.
     private func readSummary(_ agent: AgentInfo) {
         Task { [backend, sink] in
-            let summary = (try? await backend.agentSummary(pane: agent.pane)) ?? AgentSummary(text: "Couldn't read what it said.")
+            let summary = (try? await backend.agentSummary(pane: agent.pane)) ?? AgentSummary(text: "Non riesco a leggere la risposta.")
             sink.yield(.agentSummary(pane: agent.pane, summary: summary))
         }
     }
@@ -607,7 +607,7 @@ actor GlassesBridge {
                     try await backend.todoDone(title: title)
                     sink.yield(.refresh)
                 } catch {
-                    sink.yield(.note("Couldn't mark that done. It is back on the list."))
+                    sink.yield(.note("Non sono riuscito a segnarlo fatto. È di nuovo in lista."))
                 }
             }
 
@@ -622,7 +622,7 @@ actor GlassesBridge {
             // Its whole window too, for the Output screen. The glasses show the last one until this lands.
             try await put(.agentOutput, [], force: true)
             Task { [backend, sink] in
-                sink.yield(.agentOutput((try? await backend.agentOutput(pane: agent.pane)) ?? "Couldn't read its window."))
+                sink.yield(.agentOutput((try? await backend.agentOutput(pane: agent.pane)) ?? "Non riesco a leggere la sua finestra."))
             }
 
         case .agentReply:
@@ -636,7 +636,7 @@ actor GlassesBridge {
             // The answer is to what the glasses were showing, and to nothing else.
             guard let held = needs[agent.pane], held.tag == tag, let mark = held.asked.mark,
                   (held.asked.options ?? []).contains(choice) else {
-                try await note("That has changed. Read it again.")
+                try await note("È cambiato. Rileggilo.")
                 return readSummary(agent)
             }
             // One answer to one asking: a second press finds nothing to answer.
@@ -645,7 +645,7 @@ actor GlassesBridge {
                 do {
                     try await backend.agentAnswer(pane: agent.pane, choice: choice, mark: mark)
                     sink.yield(.answeredAgent(pane: agent.pane, mark: mark))
-                    sink.yield(.note("Sent \(choice) to \(agent.name)."))
+                    sink.yield(.note("Mandato \(choice) a \(agent.name)."))
                     // A moment for the agent to move on before its screen is read again.
                     try? await Task.sleep(for: answerSettle)
                 } catch {
@@ -653,7 +653,7 @@ actor GlassesBridge {
                     if let words = RelayCall.problem(error) { sink.yield(.note(words)) }
                 }
                 // Either way, what it is waiting on now.
-                let summary = (try? await backend.agentSummary(pane: agent.pane)) ?? AgentSummary(text: "Couldn't read what it said.")
+                let summary = (try? await backend.agentSummary(pane: agent.pane)) ?? AgentSummary(text: "Non riesco a leggere la risposta.")
                 sink.yield(.agentSummary(pane: agent.pane, summary: summary))
             }
 
@@ -714,7 +714,7 @@ actor GlassesBridge {
             case .agent(let agent):
                 prompt(agent, text)
             case .ask:
-                try await put(.status, "Thinking...")
+                try await put(.status, "Ci penso...")
                 Task { [backend, sink] in
                     do {
                         sink.yield(.answer(question: text, answer: try await backend.ask(text)))
@@ -768,7 +768,7 @@ actor GlassesBridge {
         Task { [backend, sink] in
             do {
                 try await backend.agentPrompt(pane: agent.pane, text: text)
-                sink.yield(.note("Sent to \(agent.name)."))
+                sink.yield(.note("Mandato a \(agent.name)."))
             } catch {
                 if let words = RelayCall.problem(error) { sink.yield(.note(words)) }
             }
@@ -801,7 +801,7 @@ actor GlassesBridge {
     private func tally(_ glance: GlanceFeed) -> String {
         let count = glance.todoCount ?? glance.todos?.count ?? 0
         let met = glance.meetingsToday ?? 0
-        return "\(count) to-do\(count == 1 ? "" : "s") - \(met) meeting\(met == 1 ? "" : "s") written up today"
+        return "\(count) da fare - \(met) \(met == 1 ? "riunione scritta" : "riunioni scritte") oggi"
     }
 
     /// The newest thing worth reading, while it is new: a note from the meeting in progress, a meeting
@@ -809,7 +809,7 @@ actor GlassesBridge {
     private func highlight(_ glance: GlanceFeed) -> String {
         if glance.recording == true, let note = glance.note, !note.isEmpty, age(glance.noteAt) < 300 { return note }
         if let title = glance.recentTitle, !title.isEmpty, age(glance.recentAt) < 600 {
-            return "Written up: \(title). \(glance.recentSummary ?? "")"
+            return "Scritta: \(title). \(glance.recentSummary ?? "")"
         }
         if let answer = glance.lastAnswer, !answer.isEmpty, age(glance.lastAt) < 600 { return answer }
         return ""

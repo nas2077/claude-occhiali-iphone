@@ -14,15 +14,15 @@ enum NotifyApps {
 
     /// The apps offered by name. Anything else is covered by "all other apps".
     static let known: [App] = [
-        App(id: "com.apple.MobileSMS", name: "Messages"),
-        App(id: "com.apple.mobilephone", name: "Phone"),
+        App(id: "com.apple.MobileSMS", name: "Messaggi"),
+        App(id: "com.apple.mobilephone", name: "Telefono"),
         App(id: "com.apple.facetime", name: "FaceTime"),
         App(id: "com.microsoft.skype.teams", name: "Teams"),
         App(id: "com.microsoft.Office.Outlook", name: "Outlook"),
         App(id: "com.apple.mobilemail", name: "Mail"),
         App(id: "com.google.Gmail", name: "Gmail"),
-        App(id: "com.apple.mobilecal", name: "Calendar"),
-        App(id: "com.apple.reminders", name: "Reminders"),
+        App(id: "com.apple.mobilecal", name: "Calendario"),
+        App(id: "com.apple.reminders", name: "Promemoria"),
         App(id: "com.tinyspeck.chatlyio", name: "Slack"),
         App(id: "net.whatsapp.WhatsApp", name: "WhatsApp"),
         App(id: "org.whispersystems.signal", name: "Signal"),

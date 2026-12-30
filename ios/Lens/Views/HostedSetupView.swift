@@ -18,10 +18,10 @@ struct HostedSetupView: View {
                     Section {
                         row(field)
                         if let wrong = wrong[field.key] { Text(wrong).font(.footnote).foregroundStyle(Theme.alarm) }
-                    } header: { Text(field.required ? "\(field.label) (needed)" : field.label) } footer: { footer(field) }
+                    } header: { Text(field.required ? "\(field.label) (obbligatorio)" : field.label) } footer: { footer(field) }
                 }
                 Section {} footer: {
-                    Text("These questions were written by whoever made \(app.package.name). The answers stay on this iPhone, and the app gets them when it runs.")
+                    Text("Queste domande le ha scritte chi ha fatto \(app.package.name). Le risposte restano su questo iPhone, e l'app le riceve quando gira.")
                 }
             }
             .onBackdrop()
@@ -29,8 +29,8 @@ struct HostedSetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Salva") { save() } }
             }
         }
         .onAppear { typed = app.settings.typed }
@@ -54,14 +54,14 @@ struct HostedSetupView: View {
                     if shown.contains(field.key) { TextField(field.label, text: text(field)) } else { SecureField(field.label, text: text(field)) }
                 }
                 .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
-                Button(shown.contains(field.key) ? "Hide" : "Show", systemImage: shown.contains(field.key) ? "eye.slash" : "eye") { shown.formSymmetricDifference([field.key]) }
+                Button(shown.contains(field.key) ? "Nascondi" : "Mostra", systemImage: shown.contains(field.key) ? "eye.slash" : "eye") { shown.formSymmetricDifference([field.key]) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
             }
         case .toggle:
             Toggle(field.label, isOn: Binding(get: { typed[field.key] == "true" }, set: { typed[field.key] = $0 ? "true" : "false" }))
         case .choice(let options):
             Picker(field.label, selection: text(field)) {
-                if !options.contains(where: { $0.value == typed[field.key] }) { Text("Choose").tag(typed[field.key] ?? "") }
+                if !options.contains(where: { $0.value == typed[field.key] }) { Text("Scegli").tag(typed[field.key] ?? "") }
                 ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
             }
         case .number(let min, let max, let step):
@@ -76,9 +76,9 @@ struct HostedSetupView: View {
         VStack(alignment: .leading, spacing: 4) {
             if !field.help.isEmpty { Text(field.help) }
             switch field.kind {
-            case .secret: Text("Kept in this iPhone's keychain. It is in no backup.")
-            case .address: Text("After you save, switch the address on for this app. It is off until then.")
-            case .number(let min?, let max?, _): Text("From \(HostedValue.words(min)) to \(HostedValue.words(max)).")
+            case .secret: Text("Tenuto nel portachiavi di questo iPhone. Non entra in nessun backup.")
+            case .address: Text("Dopo aver salvato, attiva l'indirizzo per questa app. Fino ad allora è spento.")
+            case .number(let min?, let max?, _): Text("Da \(HostedValue.words(min)) a \(HostedValue.words(max)).")
             default: EmptyView()
             }
         }
@@ -98,6 +98,6 @@ struct HostedSetupView: View {
         do {
             try HostedApps.shared.fill(app.id, values)
             dismiss()
-        } catch { problem = "Not saved: \(error.localizedDescription)" }
+        } catch { problem = "Non salvato: \(error.localizedDescription)" }
     }
 }

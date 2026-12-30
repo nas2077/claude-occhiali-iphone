@@ -72,10 +72,10 @@ final class CompassKeeper: NSObject, CLLocationManagerDelegate {
 
     /// "Compass: set up · error about 7°", for Maintenance.
     var statusWords: String {
-        guard setUp else { return seen == nil && !GlassesLink.shared.connected ? "Compass: not known until the glasses connect" : "Compass: not set up" }
-        var words = "Compass: set up"
-        if let error { words += String(format: " · error about %.0f°", max(1, error.rounded(.up))) }
-        if let heading = seen?.heading { words += " · facing \(heading)°" + (seen?.trueNorth == true ? " true" : " magnetic") }
+        guard setUp else { return seen == nil && !GlassesLink.shared.connected ? "Bussola: si saprà quando gli occhiali si collegano" : "Bussola: non regolata" }
+        var words = "Bussola: regolata"
+        if let error { words += String(format: " · errore circa %.0f°", max(1, error.rounded(.up))) }
+        if let heading = seen?.heading { words += " · direzione \(heading)°" + (seen?.trueNorth == true ? " vero" : " magnetico") }
         return words
     }
 
@@ -83,14 +83,14 @@ final class CompassKeeper: NSObject, CLLocationManagerDelegate {
         var words = walk.words
         if walk.done {
             if let trim, abs(trim) >= 0.05 {
-                words += String(format: ". Corrected by %.0f°.", abs(trim).rounded())
+                words += String(format: ". Corretto di %.0f°.", abs(trim).rounded())
             } else if walk.correction == nil, let spread = walk.spread, spread > WalkCheck.agree {
-                words += ". The walks did not agree, so nothing was corrected."
+                words += ". Le camminate non concordavano, quindi non ho corretto niente."
             } else {
-                words += ". No correction needed."
+                words += ". Nessuna correzione necessaria."
             }
         } else if walk.walks > 0 {
-            words += ", \(WalkCheck.wanted - walk.walks) to go."
+            words += ", ancora \(WalkCheck.wanted - walk.walks)."
         }
         return words
     }

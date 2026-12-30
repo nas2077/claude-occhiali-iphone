@@ -25,7 +25,7 @@ final class DashboardLibrary {
 
     var line: String {
         let names = ((try? files.get())?.list() ?? []).map(\.name)
-        return names.isEmpty ? "Design your own home page" : names.joined(separator: ", ")
+        return names.isEmpty ? "Disegna la tua pagina iniziale" : names.joined(separator: ", ")
     }
 
     /// Take in a file opened from Files or the share sheet.
@@ -53,7 +53,7 @@ final class DashboardLibrary {
     func answer(_ ask: [String: Any]) async throws -> Any? {
         let files = try files.get()
         func text(_ key: String) throws -> String {
-            guard let value = ask[key] as? String else { throw DashboardFiles.Problem(words: "The page sent something Lens does not know.") }
+            guard let value = ask[key] as? String else { throw DashboardFiles.Problem(words: "La pagina ha mandato qualcosa che l'app non conosce.") }
             return value
         }
         switch try text("do") {
@@ -71,7 +71,7 @@ final class DashboardLibrary {
             return picked
         case "share":
             let words = try text("text")
-            guard words.utf8.count <= DashboardFiles.maxFileBytes else { throw DashboardFiles.Problem(words: "It is too large to share.") }
+            guard words.utf8.count <= DashboardFiles.maxFileBytes else { throw DashboardFiles.Problem(words: "È troppo grande per condividerlo.") }
             shared()
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -87,7 +87,7 @@ final class DashboardLibrary {
             let layout = try DashboardFiles.layout(text("bytes"))
             do { try await glasses.preview(layout, page: ask["page"] as? Int ?? 0) } catch { return ["shown": false, "message": error.localizedDescription] }
             return ["shown": true, "message": ""]
-        default: throw DashboardFiles.Problem(words: "The page asked for something Lens does not know.")
+        default: throw DashboardFiles.Problem(words: "La pagina ha chiesto qualcosa che l'app non conosce.")
         }
         return nil
     }

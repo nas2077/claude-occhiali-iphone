@@ -72,14 +72,14 @@ final class PhoneSetup: @unchecked Sendable {
     /// Where text goes, for the pages that ask before listening and in Settings.
     var goes: String {
         guard usesAccount else {
-            return answers ? "Nowhere: Apple's model on this iPhone answers." : "Nowhere yet: nothing is set up that could answer."
+            return answers ? "Da nessuna parte: risponde il modello di Apple su questo iPhone." : "Ancora da nessuna parte: non c'è niente di configurato che possa rispondere."
         }
         if kept.mio == true { return "Al tuo Claude, col tuo abbonamento." }
         return switch kept.ai.provider {
-        case .anthropic: "To Claude, from Anthropic, with your own key."
-        case .openai: "To OpenAI, with your own key."
-        case .gemini: "To Gemini, from Google, with your own key."
-        case .compatible: "To your own AI server, \(URL(string: kept.ai.base)?.host() ?? "")."
+        case .anthropic: "A Claude, di Anthropic, con la tua chiave."
+        case .openai: "A OpenAI, con la tua chiave."
+        case .gemini: "A Gemini, di Google, con la tua chiave."
+        case .compatible: "Al tuo server IA, \(URL(string: kept.ai.base)?.host() ?? "")."
         }
     }
 

@@ -60,10 +60,10 @@ enum SpeechFailure: LocalizedError, Sendable, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notOnDevice(let language): "This phone cannot turn \(Self.name(language)) into text by itself."
-        case .needsDownload(let language): "\(Self.name(language)) has to be downloaded from Apple first."
-        case .behind: "This phone could not keep up with what was said. Some of it was missed."
-        case .recogniser(let code): "Speech recognition stopped (\(code))."
+        case .notOnDevice(let language): "Questo telefono non sa trasformare da solo in testo: \(Self.name(language))."
+        case .needsDownload(let language): "Prima va scaricato da Apple: \(Self.name(language))."
+        case .behind: "Questo telefono non è riuscito a stare al passo. Una parte è andata persa."
+        case .recogniser(let code): "Il riconoscimento vocale si è fermato (\(code))."
         }
     }
 

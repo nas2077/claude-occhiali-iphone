@@ -89,7 +89,7 @@ final class PhoneMicrophone: GlassesVoice {
 
     func listen() async throws -> String {
         try agreed()
-        guard !busy, !samplePreparing else { throw RNLink.Failure("The phone is already listening.") }
+        guard !busy, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
         listening = true
         defer {
             listening = false
@@ -147,10 +147,10 @@ final class PhoneMicrophone: GlassesVoice {
     func beginSample() async throws {
         try agreed()
         guard !busy, !samplePreparing else {
-            throw RNLink.Failure("The microphone is busy with the glasses. Try again when that is done.")
+            throw RNLink.Failure("Il microfono è occupato dagli occhiali. Riprova quando hanno finito.")
         }
         guard GlassesLink.shared.connected else {
-            throw RNLink.Failure("Connect the glasses first. Lens records only through the glasses' microphone.")
+            throw RNLink.Failure("Prima collega gli occhiali. Si registra solo dal microfono degli occhiali.")
         }
         samplePreparing = true
         defer { samplePreparing = false }
@@ -191,7 +191,7 @@ final class PhoneMicrophone: GlassesVoice {
     func startTranslating(line: @escaping @Sendable (String, String) -> Void) async throws {
         try agreed()
         guard translation == nil else { return }
-        guard !listening, sampling == nil, !samplePreparing else { throw RNLink.Failure("The phone is already listening.") }
+        guard !listening, sampling == nil, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
         preparing = true
         defer { preparing = false }
         pauseCards()
@@ -264,7 +264,7 @@ final class PhoneMicrophone: GlassesVoice {
                             line("", (error as? AIError)?.lens ?? error.localizedDescription)
                         } else if self.failures == 2 {
                             LinkJournal.note("translation could not reach the desktop")
-                            line("", Relay.current == nil ? RelayAddress.missing : "Can't reach your relay.")
+                            line("", Relay.current == nil ? RelayAddress.missing : "Non raggiungo il tuo computer.")
                         }
                         return
                     }
@@ -285,7 +285,7 @@ final class PhoneMicrophone: GlassesVoice {
                             self.carried = ""
                             self.draftText = ""
                             self.sayUntil = .now + .seconds(3)
-                            line("Say it in English to hear it in \(pair)", TranslateSaid.lens(pair))
+                            line("Dillo in inglese per sentirlo in \(pair)", TranslateSaid.lens(pair))
                             return
                         }
                     }
@@ -306,7 +306,7 @@ final class PhoneMicrophone: GlassesVoice {
                             // Hindi and Marathi are in a script the glasses cannot draw.
                             let drawn = !(from.hasPrefix("hi") || from.hasPrefix("mr"))
                             let shown = auto ? GlassesWire.text(result.english, bytes: 240).count * 2 > result.english.count : drawn
-                            line(heard, shown ? result.english : "How to say that did not come. Say it again.")
+                            line(heard, shown ? result.english : "Non è arrivato come si dice. Ripeti.")
                             return
                         }
                         self.sayUntil = .now + .seconds(cards.reduce(0) { $0 + TranslateSaid.hold($1) })

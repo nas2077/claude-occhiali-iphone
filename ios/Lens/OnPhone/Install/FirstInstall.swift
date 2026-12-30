@@ -31,7 +31,7 @@ enum InstallSending: Equatable, Sendable {
 /// The glasses did not answer the questions in the way Lens knows. Not for a connection that failed.
 struct InstallUnfamiliar: LocalizedError, Equatable {
     var detail: String
-    var errorDescription: String? { "These glasses did not answer the questions about updates in the way Lens knows (\(detail)) Nothing was changed." }
+    var errorDescription: String? { "Questi occhiali non hanno risposto alle domande sugli aggiornamenti come l'app si aspetta (\(detail)) Non è cambiato niente." }
 }
 
 /// The glasses' side of a first install: the app's own link, or a stand-in in the tests.
@@ -71,10 +71,10 @@ final class FirstInstall {
         case chosen(URL)
     }
 
-    static let trialWord = "trial"
-    static let firstWarning = "Do not let RayNeo's app update the glasses before you install io-local. io-local is made for RayNeo's version 1.0.8.22. From a newer version the install is only a trial."
+    static let trialWord = "prova"
+    static let firstWarning = "Non lasciare che l'app di RayNeo aggiorni gli occhiali prima di installare io-local. io-local è fatto per la versione 1.0.8.22 di RayNeo. Da una versione più nuova l'installazione è solo una prova."
     static func trialWarning(_ version: String) -> String {
-        "Your glasses run RayNeo's \(version). This puts them back on 1.0.8.22, with io-local beside it. Very few people have tried to go back from a newer version. The glasses may refuse, and then nothing changes. If it goes wrong they may not start again, and there may be no way back. Do this only if you can accept losing them."
+        "I tuoi occhiali hanno la versione \(version) di RayNeo. Questo li riporta alla 1.0.8.22, con io-local accanto. Pochissimi hanno provato a tornare indietro da una versione più nuova. Gli occhiali possono rifiutare, e allora non cambia niente. Se va male potrebbero non accendersi più, e forse non si torna indietro. Fallo solo se puoi accettare di perderli."
     }
     /// What the glasses are first asked to have room for; the real size is asked before the install.
     static let usualSize = 12_500_000
@@ -129,7 +129,7 @@ final class FirstInstall {
     func begin() async {
         guard !busy, stage != .installing else { return }
         drop()
-        stage = .working("Asking the glasses…", nil)
+        stage = .working("Chiedo agli occhiali…", nil)
         do {
             let look = try await glasses.look(packageBytes: Self.usualSize)
             try Task.checkCancellation()
@@ -141,7 +141,7 @@ final class FirstInstall {
         } catch let odd as InstallUnfamiliar {
             stage = .stopped(odd.localizedDescription)
         } catch {
-            end(error, "Asking the glasses")
+            end(error, "Chiedo agli occhiali")
         }
     }
 
@@ -178,7 +178,7 @@ final class FirstInstall {
 
     private func prepare() async {
         guard let source, let from = look?.firmware else { return }
-        var step = "Getting io-local from GitHub"
+        var step = "Scarico io-local da GitHub"
         let files = FileManager.default
         do {
             stage = .working("\(step)…", nil)
@@ -191,14 +191,14 @@ final class FirstInstall {
             }
             guard let release, let pieces else { return }
 
-            step = "Looking for free space"
+            step = "Controllo lo spazio libero"
             let stockCopy = folder.appendingPathComponent("rayneo.zip")
             let needed = InstallBuilder.spaceNeeded(for: release.install) + Int64(release.install.stock.size - StockFile.length(stockCopy))
             if let free = freeSpace(folder), free < needed {
-                throw InstallFault.damaged("It needs \(needed / 1_000_000 + 1) MB free, and this iPhone has \(max(0, free) / 1_000_000) MB.")
+                throw InstallFault.damaged("Servono \(needed / 1_000_000 + 1) MB liberi, e questo iPhone ne ha \(max(0, free) / 1_000_000).")
             }
 
-            step = "Getting RayNeo's file"
+            step = "Scarico il file di RayNeo"
             switch source {
             case .download(let mobileData):
                 stage = .working("\(step)…", 0)
@@ -210,11 +210,11 @@ final class FirstInstall {
                     }
                 }
             case .chosen(let url):
-                stage = .working("Checking the file…", nil)
+                stage = .working("Controllo il file…", nil)
                 try await stock.take(url, to: stockCopy)
             }
 
-            step = "Making the package"
+            step = "Preparo il pacchetto"
             stage = .working("\(step)…", nil)
             let (mux, payload) = (folder.appendingPathComponent("mux.bin"), folder.appendingPathComponent("payload.bin"))
             try pieces.mux.write(to: mux)
@@ -232,8 +232,8 @@ final class FirstInstall {
             self.pieces = nil
             clear()
             stage = .ready
-        } catch let problem as InstallWebProblem where problem.passes && step == "Getting RayNeo's file" {
-            stage = .paused("\(problem.localizedDescription) What came so far is kept while this page is open.")
+        } catch let problem as InstallWebProblem where problem.passes && step == "Scarico il file di RayNeo" {
+            stage = .paused("\(problem.localizedDescription) Quello che è arrivato resta finché questa pagina è aperta.")
         } catch {
             end(error, step)
         }
@@ -260,7 +260,7 @@ final class FirstInstall {
             self.package = nil
             stage = .installing
         } catch {
-            stage = .failed("Sending to the glasses: \(error is CancellationError ? "It was stopped." : error.localizedDescription)")
+            stage = .failed("Invio agli occhiali: \(error is CancellationError ? "È stato fermato." : error.localizedDescription)")
         }
     }
 
@@ -283,7 +283,7 @@ final class FirstInstall {
         if error is CancellationError { stage = .start; return }
         // A problem of the builder names its own step.
         stage = .failed(error is InstallProblem ? error.localizedDescription
-            : "\(step): \((error as? InstallFault)?.words ?? error.localizedDescription) Nothing was sent to the glasses.")
+            : "\(step): \((error as? InstallFault)?.words ?? error.localizedDescription) Agli occhiali non è stato mandato niente.")
     }
 
     private func drop() {

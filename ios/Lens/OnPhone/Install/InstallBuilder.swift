@@ -7,10 +7,10 @@ struct InstallPackage: Sendable {
     /// audit passed. The glasses are sent the files in the zip and never the zip.
     enum Match: String, Sendable {
         /// The zip itself is the published one, byte for byte.
-        case sameZip = "the same zip"
+        case sameZip = "lo stesso zip"
         /// The zip was packed differently, as another version of iOS may do, but every file in it is
         /// the published one, byte for byte.
-        case sameContents = "the same contents, packed differently"
+        case sameContents = "lo stesso contenuto, compresso in modo diverso"
     }
 
     let url: URL
@@ -30,7 +30,7 @@ struct InstallPackage: Sendable {
     func contents() throws -> (list: Data, members: [String: Data]) {
         do {
             let data = try InstallBytes.mapped(url)
-            guard InstallBytes.sha256(data) == sha256 else { throw InstallFault.damaged("The saved package has changed.") }
+            guard InstallBytes.sha256(data) == sha256 else { throw InstallFault.damaged("Il pacchetto salvato è cambiato.") }
             let zip = try InstallZip(data), names = InstallLayout()
             var members: [String: Data] = [:]
             for member in zip.members where member.name != names.listMember { members[member.name] = try zip.read(member.name) }
@@ -87,7 +87,7 @@ struct InstallBuilder: Sendable {
     }
 
     private func make(_ progress: (Step) -> Void) throws -> InstallPackage {
-        guard Self.busy.try() else { throw InstallProblem(step: .release, words: "Another package is being made.") }
+        guard Self.busy.try() else { throw InstallProblem(step: .release, words: "Si sta già preparando un altro pacchetto.") }
         defer { Self.busy.unlock() }
         /// Whatever goes wrong inside belongs to this step.
         func step<T>(_ step: Step, _ body: () throws -> T) throws -> T {
@@ -106,19 +106,19 @@ struct InstallBuilder: Sendable {
         try step(.space) {
             let needed = Self.spaceNeeded(for: release)
             if let free = freeSpace(workIn), free < needed {
-                throw InstallFault.damaged("It needs \(needed / 1_000_000 + 1) MB free, and this iPhone has \(max(0, free) / 1_000_000) MB.")
+                throw InstallFault.damaged("Servono \(needed / 1_000_000 + 1) MB liberi, e questo iPhone ne ha \(max(0, free) / 1_000_000).")
             }
             do {
                 try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             } catch CocoaError.fileWriteOutOfSpace {
                 throw InstallFault.full
             } catch {
-                throw InstallFault.damaged("There is no place to work in.")
+                throw InstallFault.damaged("Non c'è un posto dove lavorare.")
             }
         }
         let (mux, payload) = try step(.pieces) {
-            (try piece(self.mux, release.mux, most: layout.muxMost, "The boot switcher"),
-             try piece(self.payload, release.payload, most: layout.payloadMost, "The io-local firmware"))
+            (try piece(self.mux, release.mux, most: layout.muxMost, "Il selettore di avvio"),
+             try piece(self.payload, release.payload, most: layout.payloadMost, "Il firmware io-local"))
         }
         let stockCopy = folder.appendingPathComponent("stock.zip")
         let zip = try step(.stock) {
@@ -148,7 +148,7 @@ struct InstallBuilder: Sendable {
         let audit = try step(.audit) {
             let findings = InstallAudit(layout: layout).run(stock: stockCopy, candidate: made, workIn: folder)
             if let bad = findings.first(where: { !$0.passed }) {
-                throw InstallFault.damaged("This check failed: \(bad.name). \(bad.reason)")
+                throw InstallFault.damaged("Un controllo non è passato: \(bad.name). \(bad.reason)")
             }
             return findings
         }
@@ -175,13 +175,13 @@ struct InstallBuilder: Sendable {
         if data.count == release.result.size, InstallBytes.sha256(data) == release.result.sha256 { return .sameZip }
         let made = try InstallZip(data)
         guard !release.members.isEmpty, made.members.map(\.name) == release.members.map(\.name) else {
-            throw InstallFault.damaged("The finished package does not have the published files.")
+            throw InstallFault.damaged("Il pacchetto finito non ha i file pubblicati.")
         }
         for (member, wanted) in zip(made.members, release.members) {
             var hash = SHA256()
             if member.size == wanted.size { try made.unpack(member) { hash.update(bufferPointer: $0) } }
             guard member.size == wanted.size, InstallBytes.hex(hash.finalize()) == wanted.sha256 else {
-                throw InstallFault.damaged("\(member.name) in the finished package is not the published one.")
+                throw InstallFault.damaged("\(member.name) nel pacchetto finito non è quello pubblicato.")
             }
         }
         return .sameContents
@@ -190,7 +190,7 @@ struct InstallBuilder: Sendable {
     /// The description may only say what this layout allows: the numbers in it are not trusted further.
     private func checkRelease() throws {
         guard release.layout == layout.name, release.stock.sha256 == layout.stockSHA256 else {
-            throw InstallFault.damaged("This release is not made for RayNeo's 1.0.8.22.")
+            throw InstallFault.damaged("Questa versione non è fatta per la 1.0.8.22 di RayNeo.")
         }
         guard release.image.size == layout.total, release.image.patches.map(\.at).sorted() == layout.patchPlaces,
               release.image.patches.allSatisfy({ InstallBytes.unhex($0.was)?.count == 4 && InstallBytes.unhex($0.bytes)?.count == 4 }),
@@ -198,14 +198,14 @@ struct InstallBuilder: Sendable {
               release.members.filter({ $0.name == layout.mainMember }) == [.init(name: layout.mainMember, size: release.image.size, sha256: release.image.sha256)],
               release.members.filter({ $0.name == layout.listMember }).map(\.sha256) == [release.image.manifestSHA256],
               (1...InstallZip.mostBytes).contains(release.stock.size), (1...2 * InstallZip.mostBytes).contains(release.result.size) else {
-            throw InstallFault.damaged("Its numbers do not fit together.")
+            throw InstallFault.damaged("I suoi numeri non tornano.")
         }
     }
 
     /// One of the project's own files, small enough to hold.
     private func piece(_ url: URL, _ wanted: InstallRelease.Piece, most: Int, _ name: String) throws -> Data {
-        guard (64...most).contains(wanted.size) else { throw InstallFault.damaged("\(name) has a size it cannot have.") }
-        let wrong = InstallFault.damaged("\(name) is not the one in the release, or it is damaged.")
+        guard (64...most).contains(wanted.size) else { throw InstallFault.damaged("\(name) ha una dimensione impossibile.") }
+        let wrong = InstallFault.damaged("\(name) non è quello della versione pubblicata, oppure è danneggiato.")
         var data = Data(capacity: wanted.size)
         try InstallBytes.stream(url) {
             guard data.count + $0.count <= wanted.size else { throw wrong }
@@ -220,7 +220,7 @@ struct InstallBuilder: Sendable {
     private func copyStock(to copy: URL) throws {
         let opened = stock.startAccessingSecurityScopedResource()
         defer { if opened { stock.stopAccessingSecurityScopedResource() } }
-        let wrong = InstallFault.damaged("This is not RayNeo's original file for 1.0.8.22, or it is not whole.")
+        let wrong = InstallFault.damaged("Non è il file originale di RayNeo per la 1.0.8.22, oppure non è intero.")
         let file = try InstallFile(create: copy)
         var hash = SHA256()
         try InstallBytes.stream(stock) {
@@ -235,10 +235,10 @@ struct InstallBuilder: Sendable {
     /// file, each in its place, and 0xFF between them.
     private func writeImage(from zip: InstallZip, mux: Data, payload: Data, to url: URL) throws {
         let main = try zip.member(layout.mainMember)
-        guard main.size <= layout.mux else { throw InstallFault.damaged("RayNeo's firmware is longer than expected.") }
+        guard main.size <= layout.mux else { throw InstallFault.damaged("Il firmware di RayNeo è più lungo del previsto.") }
         let radio = try zip.read(layout.radioMember)
         guard radio.count == layout.radioSize, InstallBytes.sha256(radio) == layout.radioSHA256 else {
-            throw InstallFault.damaged("The radio part in RayNeo's file is not the expected one.")
+            throw InstallFault.damaged("La parte radio nel file di RayNeo non è quella attesa.")
         }
         let file = try InstallFile(create: url)
         try zip.unpack(main) { try file.write($0) }
@@ -246,7 +246,7 @@ struct InstallBuilder: Sendable {
         for patch in release.image.patches {
             guard let was = InstallBytes.unhex(patch.was), let new = InstallBytes.unhex(patch.bytes),
                   patch.at + 4 <= stock.data.count, try stock.bytes(patch.at..<(patch.at + 4)) == was else {
-                throw InstallFault.damaged("RayNeo's firmware has other bytes than expected at \(String(patch.at, radix: 16)).")
+                throw InstallFault.damaged("Il firmware di RayNeo ha byte diversi dal previsto a \(String(patch.at, radix: 16)).")
             }
             try file.overwrite(new, at: patch.at)
         }
@@ -265,7 +265,7 @@ struct InstallBuilder: Sendable {
         let image = try InstallBytes.mapped(url)
         guard image.count == release.image.size, InstallBytes.sha256(image) == release.image.sha256,
               InstallBytes.hex(Insecure.MD5.hash(data: image)) == release.image.md5 else {
-            throw InstallFault.damaged("The finished firmware is not the published one.")
+            throw InstallFault.damaged("Il firmware finito non è quello pubblicato.")
         }
     }
 
@@ -273,7 +273,7 @@ struct InstallBuilder: Sendable {
     /// again, which for RayNeo's list changes these two values and drops the newline at its end; so
     /// that is done to the text, and a list that is written in any other way is refused.
     private func newList(from old: Data) throws -> Data {
-        let odd = InstallFault.damaged("RayNeo's file list is not written as expected.")
+        let odd = InstallFault.damaged("L'elenco dei file di RayNeo non è scritto come previsto.")
         guard var text = String(data: old, encoding: .utf8) else { throw odd }
         let row = #"\{\n    "Name": "\#(NSRegularExpression.escapedPattern(for: layout.mainMember))",\n    "Size": [0-9]+,\n    "Md5": "[0-9a-f]{32}","#
         guard let place = text.range(of: row, options: .regularExpression),
@@ -286,7 +286,7 @@ struct InstallBuilder: Sendable {
         """)
         while text.last == "\n" { text.removeLast() }
         let new = Data(text.utf8)
-        guard InstallBytes.sha256(new) == release.image.manifestSHA256 else { throw InstallFault.damaged("The new file list is not the published one.") }
+        guard InstallBytes.sha256(new) == release.image.manifestSHA256 else { throw InstallFault.damaged("Il nuovo elenco dei file non è quello pubblicato.") }
         return new
     }
 }

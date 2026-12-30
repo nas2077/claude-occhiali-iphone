@@ -24,12 +24,12 @@ enum CompassSetup {
         /// What the wearer is asked to do for a pose.
         var instruction: String {
             switch self {
-            case .north: return "Face NORTH, hold still, then press"
-            case .east: return "Face EAST, hold still, then press"
-            case .south: return "Face SOUTH, hold still, then press"
-            case .west: return "Face WEST, hold still, then press"
-            case .down: return "Face NORTH and look down at the floor a few steps ahead, hold still, then press"
-            case .tilt: return "Face NORTH and lean your head towards your right shoulder, hold still, then press"
+            case .north: return "Guarda a NORD, stai fermo, poi premi"
+            case .east: return "Guarda a EST, stai fermo, poi premi"
+            case .south: return "Guarda a SUD, stai fermo, poi premi"
+            case .west: return "Guarda a OVEST, stai fermo, poi premi"
+            case .down: return "Guarda a NORD e abbassa gli occhi sul pavimento qualche passo avanti, stai fermo, poi premi"
+            case .tilt: return "Guarda a NORD e piega la testa verso la spalla destra, stai fermo, poi premi"
             case .tumbleStart, .tumbleEnd, .clear: return ""
             }
         }
@@ -81,9 +81,9 @@ enum CompassSetup {
 
         var words: String {
             switch self {
-            case .eastWest: return "East and west look swapped. Face each direction again by the phone's Compass app and press."
-            case .northSouth: return "North and south look swapped. Face each direction again by the phone's Compass app and press."
-            case .either: return "Two directions look swapped: east and west, or north and south. Face all four again by the phone's Compass app and press."
+            case .eastWest: return "Est e ovest sembrano invertiti. Guarda di nuovo ogni direzione con la Bussola del telefono e premi."
+            case .northSouth: return "Nord e sud sembrano invertiti. Guarda di nuovo ogni direzione con la Bussola del telefono e premi."
+            case .either: return "Due direzioni sembrano invertite: est e ovest, oppure nord e sud. Rifai tutte e quattro con la Bussola del telefono e premi."
             }
         }
     }
@@ -132,7 +132,7 @@ enum CompassSetup {
     static func state(json: Data, data: Data) throws -> State? {
         guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return nil }
         if (object["ok"] as? Int) == 0, object["err"] as? String == "none" {
-            throw RNLink.Failure("The glasses' compass is not running. Restart the glasses, then try again; if it stays like this their log says why.")
+            throw RNLink.Failure("La bussola degli occhiali non è attiva. Riavvia gli occhiali e riprova; se resta così, il loro registro dice perché.")
         }
         guard (object["ok"] as? Int) == 1,
               let phase = (object["st"] as? Int).flatMap(Phase.init(rawValue:)) else { return nil }
@@ -171,7 +171,7 @@ enum CompassSetup {
         let got = try await session.storage([GlassesBackup.Ask(k: kind, j: json)], patience: patience)
         guard let answer = got.first(where: { $0.kind == kind }),
               let state = try state(json: answer.json, data: answer.data) else {
-            throw RNLink.Failure("The glasses did not answer. Their firmware has no compass yet: update the glasses, then try again.")
+            throw RNLink.Failure("Gli occhiali non hanno risposto. Il loro firmware non ha ancora la bussola: aggiorna gli occhiali e riprova.")
         }
         return state
     }
@@ -183,7 +183,7 @@ enum CompassSetup {
             [GlassesBackup.Ask(k: kind, j: step.map { "{\"mark\":\($0.rawValue)}" } ?? "{}")], patience: patience)
         guard let answer = got.first(where: { $0.kind == kind }),
               let state = try state(json: answer.json, data: answer.data) else {
-            throw RNLink.Failure("The glasses did not answer. Their firmware cannot set up the compass yet: update the glasses, then try again.")
+            throw RNLink.Failure("Gli occhiali non hanno risposto. Il loro firmware non sa ancora regolare la bussola: aggiorna gli occhiali e riprova.")
         }
         return state
     }
@@ -207,34 +207,34 @@ enum CompassSetup {
             try await Task.sleep(for: pause)
             now = try await ask(session, nil)
         }
-        throw RNLink.Failure("The glasses did not finish measuring. Try again.")
+        throw RNLink.Failure("Gli occhiali non hanno finito di misurare. Riprova.")
     }
 
     /// How the turning in the hand went, in plain words.
     static func fitWords(_ state: State) -> String {
         guard let fit = state.fit, fit.believed else {
-            return "Not enough directions were covered. Do this step again and turn the glasses over fully, upside down too, for about half a minute."
+            return "Non hai coperto abbastanza direzioni. Rifai questo passo girando del tutto gli occhiali, anche sottosopra, per circa mezzo minuto."
         }
         if fit.rms <= 1.5 {
-            return String(format: "Good: the glasses' own magnetism was measured cleanly (%d directions, the earth's field %.0f µT).", fit.used, fit.radius)
+            return String(format: "Bene: il magnetismo degli occhiali è misurato pulito (%d direzioni, campo terrestre %.0f µT).", fit.used, fit.radius)
         }
-        return String(format: "Measured, but unevenly (off by %.1f µT). It will do. For a better result do this step again away from metal and electronics.", fit.rms)
+        return String(format: "Misurato, ma in modo irregolare (scarto %.1f µT). Va bene. Per un risultato migliore rifai il passo lontano da metallo ed elettronica.", fit.rms)
     }
 
     /// How a pose went.
     static func markWords(_ state: State) -> String {
-        state.result == 1 ? "Saved" : "Hold still and try again"
+        state.result == 1 ? "Salvato" : "Stai fermo e riprova"
     }
 
     /// The end result, once north, east, south and west are kept; `nil` before.
     static func resultWords(_ state: State) -> String? {
         guard state.allDirections, let map = state.map else { return nil }
         if let swap = state.swap { return swap.words }
-        guard map.believed else { return "The directions did not agree: try again away from metal." }
-        var words = String(format: "Compass set up: error about %.0f degrees.", max(1, map.worst.rounded(.up)))
+        guard map.believed else { return "Le direzioni non concordavano: riprova lontano dal metallo." }
+        var words = String(format: "Bussola regolata: errore circa %.0f gradi.", max(1, map.worst.rounded(.up)))
         let checks = map.checks.compactMap { $0 }.map(abs)
         if let most = checks.max(), most > 15 {
-            words += String(format: " Looking down or leaning your head changes the reading by up to %.0f degrees.", most)
+            words += String(format: " Guardare in basso o piegare la testa cambia la lettura fino a %.0f gradi.", most)
         }
         return words
     }

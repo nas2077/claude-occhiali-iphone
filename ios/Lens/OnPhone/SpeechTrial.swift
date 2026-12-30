@@ -81,44 +81,44 @@ final class SpeechTrial: @unchecked Sendable {
         /// What it came to, in plain words, for the owner to read first. The bar is the design's: 98 of 100 lines within 3 s.
         /// Only speech can fail it: noise and silence make no lines, and where nobody is known to have spoken it says so.
         var plain: String {
-            let early = over ? "" : "This one has not finished: it still runs, or iOS ended Lens after minute \(minutes.count). "
-            guard let spent else { return early + "This is from an earlier Lens, which took noise for speech and a minute for locked after a moment of it. Run it again to know." }
-            if spent.locked < 60 { return early + "The phone was locked for \(Int(spent.locked)) seconds of it: too little to tell whether it works locked." }
+            let early = over ? "" : "Questa prova non è finita: o è ancora in corso, o iOS ha chiuso l'app dopo il minuto \(minutes.count). "
+            guard let spent else { return early + "Viene da una versione precedente dell'app, che scambiava il rumore per parlato e un attimo di blocco per un minuto intero. Rifalla per saperlo." }
+            if spent.locked < 60 { return early + "Il telefono è stato bloccato per \(Int(spent.locked)) secondi: troppo poco per dire se funziona da bloccato." }
             if lockedLines == 0 {
-                guard let lockedVoice else { return early + "No text came while the phone was locked, and this phone could not tell whether anybody spoke. Try again where people talk." }
-                if lockedVoice < 30 { return early + "Nobody spoke for long while the phone was locked (\(Int(lockedVoice)) seconds): too little to tell. Try again where people talk." }
-                return early + "It does not work locked: somebody spoke for \(Int(lockedVoice)) seconds and none of it was turned into text."
+                guard let lockedVoice else { return early + "Con il telefono bloccato non è arrivato testo, e il telefono non ha potuto capire se qualcuno parlava. Riprova dove la gente parla." }
+                if lockedVoice < 30 { return early + "Con il telefono bloccato nessuno ha parlato a lungo (\(Int(lockedVoice)) secondi): troppo poco per dirlo. Riprova dove la gente parla." }
+                return early + "Da bloccato non funziona: qualcuno ha parlato per \(Int(lockedVoice)) secondi e niente è diventato testo."
             }
             let share = lockedPrompt * 100 / lockedLines
-            let count = "With the phone locked, \(lockedPrompt) of \(lockedLines) lines (\(share)%) were settled within 3 seconds."
-            let stopped = errors.isEmpty ? "" : " Speech recognition stopped with an error \(errors.values.reduce(0, +)) times."
+            let count = "Con il telefono bloccato, \(lockedPrompt) righe su \(lockedLines) (\(share)%) sono arrivate entro 3 secondi."
+            let stopped = errors.isEmpty ? "" : " Il riconoscimento vocale si è fermato con un errore \(errors.values.reduce(0, +)) volte."
             if let lockedDeaf, lockedDeaf > 0 {
-                return early + "It works locked, but not all the time: \(lockedDeaf) times somebody spoke for more than 10 seconds and no text came. " + count + stopped
+                return early + "Da bloccato funziona, ma non sempre: \(lockedDeaf) volte qualcuno ha parlato per più di 10 secondi e non è arrivato testo. " + count + stopped
             }
-            if lockedLines < 20 { return early + "What was said came out as text, but it was only \(lockedLines) lines: too few to be sure. " + count + stopped }
-            if share >= 98, errors.isEmpty { return early + "It works locked. " + count }
-            return early + "It works locked, but text can come late. " + count + stopped
+            if lockedLines < 20 { return early + "Quello che è stato detto è diventato testo, ma erano solo \(lockedLines) righe: troppo poche per essere sicuri. " + count + stopped }
+            if share >= 98, errors.isEmpty { return early + "Da bloccato funziona. " + count }
+            return early + "Da bloccato funziona, ma il testo può arrivare in ritardo. " + count + stopped
         }
 
         /// For the phone's log and the screen.
         var text: String {
-            func share(_ part: Int, _ all: Int) -> String { all == 0 ? "none" : "\(part) of \(all) (\(part * 100 / all)%)" }
+            func share(_ part: Int, _ all: Int) -> String { all == 0 ? "nessuna" : "\(part) su \(all) (\(part * 100 / all)%)" }
             func time(_ seconds: Double) -> String { "\(Int(seconds) / 60):\(String(format: "%02d", Int(seconds) % 60))" }
-            let place = spent.map { "locked (protected files shut) \(time($0.locked)), unlocked with Lens not in front \(time($0.away)), Lens in front \(time($0.front)), Lens not running \(time($0.asleep))" }
-                ?? "\(minutes.count(where: \.locked)) min locked at some moment, \(minutes.count(where: \.background)) min in the background at some moment"
-            let voices = voice.map { "\(Int($0)) s, \(Int(lockedVoice ?? 0)) s while locked; without text for over 10 s of it while locked: \(lockedDeaf ?? 0) times" } ?? "not measured"
+            let place = spent.map { "bloccato (file protetti chiusi) \(time($0.locked)), sbloccato con l'app non in primo piano \(time($0.away)), app in primo piano \(time($0.front)), app non in funzione \(time($0.asleep))" }
+                ?? "\(minutes.count(where: \.locked)) min bloccato in qualche momento, \(minutes.count(where: \.background)) min in secondo piano in qualche momento"
+            let voices = voice.map { "\(Int($0)) s, \(Int(lockedVoice ?? 0)) s da bloccato; di questi, per oltre 10 s senza testo da bloccato: \(lockedDeaf ?? 0) volte" } ?? "non misurato"
             return """
-                speech trial\(over ? "" : ", not finished"): \(minutes.count) of \(asked) min, \(language)
+                prova del parlato\(over ? "" : ", non finita"): \(minutes.count) min su \(asked), \(language)
                 \(place)
-                words \(words)\(lockedWords.map { ", \($0) of them while locked" } ?? ""); a voice in \(voices)
-                loud sound, voice or not: \(Int(minutes.reduce(0) { $0 + $1.speech })) s
-                lines settled within 3 s: \(share(prompt, lines)), locked \(share(lockedPrompt, lockedLines)); slowest \(String(format: "%.1f", slowest)) s
-                stretches of speech \(stretches), without a word \(wordless); sessions \(sessions), restarts \(restarts)
-                second looks at sound without words \(looks ?? 0), words found by them \(revived ?? 0)
-                first words within 3 s: \(share(earlyPrompt ?? 0, early ?? 0))
-                gaps over 10 s: \(soundGaps) in the sound (longest \(Int(longestSoundGap)) s), \(wordGaps) in the words
-                errors: \(errors.isEmpty ? "none" : errors.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-                words a minute: \(minutes.map { "\($0.words)\($0.mark)" }.joined(separator: " "))
+                parole \(words)\(lockedWords.map { ", di cui \($0) da bloccato" } ?? ""); voce in \(voices)
+                suono forte, voce o no: \(Int(minutes.reduce(0) { $0 + $1.speech })) s
+                righe arrivate entro 3 s: \(share(prompt, lines)), da bloccato \(share(lockedPrompt, lockedLines)); la più lenta \(String(format: "%.1f", slowest)) s
+                tratti di parlato \(stretches), senza parole \(wordless); sessioni \(sessions), riavvii \(restarts)
+                secondi controlli sull'audio senza parole \(looks ?? 0), parole trovate così \(revived ?? 0)
+                prime parole entro 3 s: \(share(earlyPrompt ?? 0, early ?? 0))
+                vuoti oltre 10 s: \(soundGaps) nell'audio (il più lungo \(Int(longestSoundGap)) s), \(wordGaps) nelle parole
+                errori: \(errors.isEmpty ? "nessuno" : errors.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+                parole al minuto: \(minutes.map { "\($0.words)\($0.mark)" }.joined(separator: " "))
                 """
         }
     }
