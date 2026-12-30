@@ -81,6 +81,7 @@ jobs:
           rustup toolchain install stable --profile minimal -t thumbv8m.main-none-eabihf -c llvm-tools >/dev/null 2>&1
           set -o pipefail
           tr -d '\r' < io-local/build-candidate.sh > io-local/costruisci.sh
+          (cd io-local/firmware && cargo fetch --locked 2>&1 | tail -3)
           bash io-local/costruisci.sh 2>&1 | tail -25
           (umask 077; openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/k.pem")
           python3 -B io-local/tools/make_release.py --key "$RUNNER_TEMP/k.pem" --min-lens 1 --out "$RUNNER_TEMP/firmware"
