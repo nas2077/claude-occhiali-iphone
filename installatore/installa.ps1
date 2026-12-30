@@ -19,8 +19,14 @@ if (-not (Test-Path rp-pairing.plist)) {
     if (-not (Test-Porta 27015)) { Start-Process 'shell:AppsFolder\AppleInc.AppleDevices_nzyj5cx40ttqa!App' }
     for ($i = 0; $i -lt 60 -and -not (Test-Porta 27015); $i++) { Start-Sleep 2 }
     $env:USBMUXD_SOCKET_ADDRESS = '127.0.0.1:27015'
-    & .\altkeeper.exe pair-usb
-    if ($LASTEXITCODE -ne 0) { throw 'L''iPhone non si è abbinato.' }
+    for ($i = 0; $i -lt 720; $i++) {
+        $detto = & cmd /c '.\altkeeper.exe pair-usb 2>&1'
+        if ($LASTEXITCODE -eq 0) { break }
+        if ("$detto" -ne $prima) { Write-Host "Aspetto l'iPhone... $detto"; $prima = "$detto" }
+        Start-Sleep 5
+    }
+    if (-not (Test-Path rp-pairing.plist)) { throw 'L''iPhone non si è abbinato.' }
+    Write-Host 'iPhone abbinato.'
 }
 if (-not (Test-Path account.json)) {
     & .\altkeeper.exe login (Read-Host 'Apple ID')
