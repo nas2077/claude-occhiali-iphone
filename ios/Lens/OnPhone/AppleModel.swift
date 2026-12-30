@@ -161,7 +161,11 @@ private struct AppleAsk {
         let session = LanguageModelSession(tools: tools, instructions: request.system)
         // No limit on the length: Apple warns that one leaves an answer broken off. The time is limited instead.
         // Always its likeliest answer: these are facts and forms, not stories.
+        #if compiler(>=6.4)
         let options = GenerationOptions(samplingMode: .greedy)
+        #else
+        let options = GenerationOptions(sampling: .greedy)
+        #endif
         do {
             if let schema {
                 let made = try await session.respond(to: request.user, schema: schema, options: options).content.jsonString
@@ -234,6 +238,7 @@ private struct AppleAsk {
     /// iOS 27 has new errors in place of those of iOS 26.
     static func failure(_ error: any Error) -> AIError {
         func made(_ kind: AIError.Kind, _ words: String) -> AIError { AIError(kind: kind, message: "Il modello sul telefono \(words).") }
+        #if compiler(>=6.4)
         if #available(iOS 27, macOS 27, *), let error = error as? LanguageModelError {
             switch error {
             case .contextSizeExceeded: return made(.length, "non regge un testo così lungo")
@@ -244,6 +249,7 @@ private struct AppleAsk {
             default: return made(.request, "non ha potuto accettare la richiesta")
             }
         }
+        #endif
         if let error = error as? LanguageModelSession.GenerationError {
             switch error {
             case .exceededContextWindowSize: return made(.length, "non regge un testo così lungo")
