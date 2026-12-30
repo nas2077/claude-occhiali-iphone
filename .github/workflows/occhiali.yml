@@ -1,4 +1,4 @@
-# Parte solo con «[compila]» nel messaggio del commit: su un repo privato i minuti Mac gratis sono circa 190 al mese.
+# Parte solo con «[compila]» nel messaggio del commit. Il repo è pubblico: i minuti Mac sono gratis.
 # Compila l'app iPhone senza firma e la fa girare su un iPhone finto, con una foto per ogni pagina.
 name: occhiali
 on:
@@ -13,8 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 40
     strategy:
-      fail-fast: true
-      max-parallel: 1   # l'iPhone finto parte solo se l'app si compila
+      fail-fast: false
       matrix: { cosa: [telefono, finto] }
     defaults: { run: { working-directory: ios } }
     steps:
