@@ -10,4 +10,5 @@ La password dell'Apple ID va solo a `gsa.apple.com`. Un servizio esterno (`ani.s
 Un Apple ID gratuito tiene al massimo 3 app. L'iPhone deve avere la modalità sviluppatore attiva e stare la sera sul Wi-Fi di casa.
 La chiave di Claude entra nell'app qui sul PC (`prepara.py`), mai su GitHub.
 
-`altkeeper.exe` è lgg/altkeeper 250f27c più `altkeeper-503.patch`: dal dicembre 2026 Apple risponde 503 a chi si presenta con `macOS;` o `com.apple.dt.Xcode`; la correzione è quella di isideload 1.0.2. Prova del 30/12/2026 con un account inventato: programma vecchio 503, nuovo 200.
+`altkeeper.exe` è lgg/altkeeper 250f27c più `altkeeper-nostro.patch`: dal dicembre 2026 Apple risponde 503 a chi si presenta con `macOS;` o `com.apple.dt.Xcode`; la correzione è quella di isideload 1.0.2. Prova del 30/12/2026 con un account inventato: programma vecchio 503, nuovo 200.
+La stessa correzione fa passare la copia dell app dal cavo classico (`install-usb`): il tunnel si piantava a 0%. App installata sull iPhone vero il 30/12/2026.

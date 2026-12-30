@@ -1,3 +1,94 @@
+diff --git a/src/main.rs b/src/main.rs
+index 2992d3e..1c06485 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -418,6 +418,21 @@ async fn main() -> Result<(), String> {
+             Ok(())
+         }
+         "phone" => cmd_phone(phone_addr(opt("--phone"))?).await,
++        "install-usb" => {
++            let app = args.first().cloned().ok_or(crate::tr!("uso: altkeeper install-usb <App.app firmata>", "usage: altkeeper install-usb <signed App.app>"))?;
++            let last = std::sync::atomic::AtomicU64::new(u64::MAX);
++            let done = phone::install_usb(Path::new(&app), |p| {
++                if last.swap(p, std::sync::atomic::Ordering::Relaxed) != p && p % 10 == 0 {
++                    println!("{p}%");
++                }
++            })
++            .await?;
++            if !done {
++                return Err(crate::tr!("nessun iPhone collegato via USB", "no iPhone connected over USB").into());
++            }
++            println!("{}", crate::tr!("App installata.", "App installed."));
++            Ok(())
++        }
+         "pair-usb" => {
+             let out = args.first().cloned().unwrap_or_else(|| PAIRING_FILE.into());
+             phone::pair_usb(&out).await?;
+diff --git a/src/phone.rs b/src/phone.rs
+index d0ff96e..712873a 100644
+--- a/src/phone.rs
++++ b/src/phone.rs
+@@ -128,6 +128,35 @@ pub async fn connect(addr: SocketAddr, pairing_path: &str) -> Result<PhoneLink,
+ /// usbmuxd raggiungibile con `USBMUXD_SOCKET_ADDRESS`). Usa il tunnel CoreDeviceProxy: serve
+ /// solo che il telefono si fidi già del computer ("Registra"), non il pairing remoto.
+ /// `Ok(None)` = nessun telefono su USB (o usbmuxd non c'è): si prosegue in Wi-Fi.
++/// Installa un'app già firmata per la via classica del cavo (usbmuxd e lockdown), senza il
++/// tunnel software, che sulla copia dei file si pianta. `Ok(false)`: nessun iPhone col cavo.
++pub async fn install_usb(
++    app: &Path,
++    progress: impl Fn(u64) + Send + Sync,
++) -> Result<bool, String> {
++    let addr = UsbmuxdAddr::from_env_var().map_err(dbg)?;
++    let Ok(Ok(mut mux)) = tokio::time::timeout(Duration::from_secs(2), addr.connect(1)).await
++    else {
++        return Ok(false);
++    };
++    let Ok(Ok(devs)) = tokio::time::timeout(Duration::from_secs(3), mux.get_devices()).await
++    else {
++        return Ok(false);
++    };
++    let Some(dev) = devs.iter().find(|d| d.connection_type == Connection::Usb) else {
++        return Ok(false);
++    };
++    let provider = dev.to_provider(addr, "altkeeper");
++    tokio::time::timeout(
++        Duration::from_secs(300),
++        isideload::sideload::install::install_app(&provider, app, progress),
++    )
++    .await
++    .map_err(|_| crate::tr!("l'iPhone ha smesso di rispondere durante la copia", "the iPhone stopped responding while copying").to_string())?
++    .map_err(|e| e.to_string())?;
++    Ok(true)
++}
++
+ pub async fn connect_usb(say: &mut impl FnMut(&str)) -> Result<Option<PhoneLink>, String> {
+     if crate::env::is_set("NO_USB") {
+         return Ok(None);
+diff --git a/src/web.rs b/src/web.rs
+index feb533e..2281030 100644
+--- a/src/web.rs
++++ b/src/web.rs
+@@ -782,8 +782,19 @@ async fn install_ipa(app: &Arc<App>, upload: &UploadedIpa) -> Result<(), String>
+     )
+     .await?;
+ 
+-    app.push_line("Installing the signed app over Wi-Fi…");
+     let _work = crate::altserver::phone_lock();
++    app.push_line("Installing the signed app…");
++    let last_usb = std::sync::atomic::AtomicI64::new(-1);
++    if phone::install_usb(&signed_app.path, |percent| {
++        if let Some(step) = progress_step(percent, last_usb.load(Ordering::Relaxed)) {
++            last_usb.store(step, Ordering::Relaxed);
++            app.push_line(&format!("Installation progress: {step}%"));
++        }
++    })
++    .await?
++    {
++        return Ok(());
++    }
+     let (_, mut link) = phone::connect_auto(app.phone, PAIRING_FILE, |_: &str| {}).await?;
+     // Il telefono manda decine di notifiche con la stessa percentuale: una riga ogni 10%.
+     let last_logged = std::sync::atomic::AtomicI64::new(-1);
 diff --git a/vendor/isideload/src/anisette/mod.rs b/vendor/isideload/src/anisette/mod.rs
 index 64debb2..b375523 100644
 --- a/vendor/isideload/src/anisette/mod.rs

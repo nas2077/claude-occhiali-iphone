@@ -59,5 +59,5 @@ try {
 $azione = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\rinnova.ps1`""
 $quando = New-ScheduledTaskTrigger -Daily -At 21:17
 $come = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 30)
-Register-ScheduledTask -TaskName 'Occhiali: rinnovo app' -Action $azione -Trigger $quando -Settings $come -Force | Out-Null
+Register-ScheduledTask -TaskName 'Occhiali rinnovo app' -Action $azione -Trigger $quando -Settings $come -Force | Out-Null
 Write-Host 'Fatto: l''app è sull''iPhone e si rinnova da sola.'
