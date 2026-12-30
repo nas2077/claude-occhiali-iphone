@@ -1,0 +1,2 @@
+@_exported import Foundation
+public struct UTType: Sendable, Hashable { public init?(_ s: String) {}; public init?(filenameExtension: String, conformingTo: UTType? = nil) {}; public init(exportedAs: String, conformingTo: UTType? = nil) {}; public init(importedAs: String, conformingTo: UTType? = nil) {}; public static let data = UTType(exportedAs: ""), json = data, text = data, plainText = data, zip = data, image = data, audio = data, item = data; public var identifier: String { "" } }
