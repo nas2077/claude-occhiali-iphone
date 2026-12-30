@@ -1917,7 +1917,7 @@ async fn sensors_task() {
         io_local_app_dashboard::uptime(io_local_hal::time::now_ms() as u32);
         while let Some(label) = io_local_app_dashboard::timer_rings() {
             let mut sender = heapless::String::<40>::new();
-            let _ = sender.push_str("Timer done");
+            let _ = sender.push_str("Timer finito");
             let mut preview = heapless::String::<{ io_local_protocol::notify::NOTIFY_PREVIEW_BYTES }>::new();
             let _ = preview.push_str(label.as_str());
             post_os_event(OsEvent::NotifyMsg(NotifyMessage::Toast(NotificationToast {

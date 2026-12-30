@@ -43,7 +43,7 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
     let mut words = String::<160>::new();
     match page {
         Page::Today => {
-            push_clipped(&mut screen.header, "TODAY");
+            push_clipped(&mut screen.header, "OGGI");
             if let Some((left, label, count)) = board.timer(uptime_ms()) {
                 let _ = match (left / 3600, left / 60 % 60, left % 60) {
                     (0, minutes, seconds) => write!(words, "Timer {}:{:02}", minutes, seconds),
@@ -53,7 +53,7 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
                     let _ = write!(words, " - {}", label);
                 }
                 if count > 1 {
-                    let _ = write!(words, " (+{} more)", count - 1);
+                    let _ = write!(words, " (+{} altri)", count - 1);
                 }
                 row(&mut screen.lines, &words, Tone::Bright, measure);
             }
@@ -63,9 +63,9 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
                 }
                 words.clear();
                 if start <= now {
-                    let _ = words.push_str("Now - ");
+                    let _ = words.push_str("Ora - ");
                     let _ = words.push_str(title);
-                    let _ = words.push_str(" - ends in ");
+                    let _ = words.push_str(" - finisce tra ");
                     home::span_words(end - now, &mut words);
                     row(&mut screen.lines, &words, Tone::Bright, measure);
                 } else {
@@ -76,44 +76,44 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
                 }
             }
             if screen.lines.is_empty() {
-                row(&mut screen.lines, "Nothing more today.", Tone::Dim, measure);
+                row(&mut screen.lines, "Per oggi basta.", Tone::Dim, measure);
             }
         }
         Page::Todos => {
-            let _ = write!(screen.header, "TO-DOS - {}", board.todos().len());
+            let _ = write!(screen.header, "COSE DA FARE - {}", board.todos().len());
             for todo in board.todos().iter().take(BODY_LINES) {
                 words.clear();
                 let _ = words.push_str(&todo.title);
                 if !todo.due.is_empty() {
                     let _ = words.push_str(" - ");
-                    let _ = words.push_str(&todo.due);
+                    italiano::due(&todo.due, &mut words);
                 }
                 row(&mut screen.lines, &words, Tone::Normal, measure);
             }
-            push_clipped(&mut screen.footer, "Press: open");
+            push_clipped(&mut screen.footer, "Premi: apri");
         }
         Page::Card => {
             let (kind, card) = board.newest_card().unwrap_or((LiveKind::Card, String::new()));
             push_clipped(
                 &mut screen.header,
                 match kind {
-                    LiveKind::Task => "TO-DO",
-                    LiveKind::Reminder => "REMINDER",
-                    _ => "LAST CARD",
+                    LiveKind::Task => "DA FARE",
+                    LiveKind::Reminder => "PROMEMORIA",
+                    _ => "ULTIMA SCHEDA",
                 },
             );
             wrap(&mut screen.lines, &card, Tone::Bright, BODY_LINES, measure);
-            push_clipped(&mut screen.footer, "Press: all cards");
+            push_clipped(&mut screen.footer, "Premi: tutte le schede");
         }
         Page::Answer => {
-            push_clipped(&mut screen.header, "ANSWER");
+            push_clipped(&mut screen.header, "RISPOSTA");
             wrap(&mut screen.lines, text(FIELD_LAST_QUESTION), Tone::Dim, 1, measure);
             wrap(&mut screen.lines, text(FIELD_LAST_ANSWER), Tone::Normal, BODY_LINES, measure);
-            push_clipped(&mut screen.footer, "Press: ask again");
+            push_clipped(&mut screen.footer, "Premi: chiedi ancora");
         }
         Page::Notices => {
             let unread = board.unread();
-            let _ = write!(screen.header, "{} NEW", unread);
+            let _ = write!(screen.header, "{} NUOVE", unread);
             for notice in board.notices().iter().take(unread.clamp(1, BODY_LINES)) {
                 words.clear();
                 for part in [notice.app.as_str(), notice.from.as_str()] {
@@ -125,7 +125,7 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
                 let _ = words.push_str(&notice.body);
                 row(&mut screen.lines, &words, Tone::Normal, measure);
             }
-            push_clipped(&mut screen.footer, "Press: open");
+            push_clipped(&mut screen.footer, "Premi: apri");
         }
         // Drawn from its own layout, not from lines of words.
         Page::Made => {}

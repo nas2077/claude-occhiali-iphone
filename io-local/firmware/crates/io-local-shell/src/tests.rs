@@ -1234,12 +1234,12 @@ fn quick_panel_crown_step_and_dual_eye_stereo_render_with_charge_ring() {
     shell.handle_input(ShellInput::CrownRotate(1), &mut reg);
     assert!(
         shell.system().brightness > before_brightness,
-        "CrownRotate on hovered Brightness must increase brightness"
+        "CrownRotate on hovered Luminosità must increase brightness"
     );
     assert_eq!(
         shell.pointer().hovered(),
         Some(QuickAction::Brightness.widget_id()),
-        "CrownRotate on Brightness must keep Brightness hovered"
+        "CrownRotate on Luminosità must keep Luminosità hovered"
     );
 
     // Double-click again closes QuickPanel with spring animation
@@ -1678,7 +1678,7 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
     let focus_label_alpha = backend
         .text_draws
         .iter()
-        .find(|(txt, ..)| txt == "Focus")
+        .find(|(txt, ..)| txt == "Distanza")
         .map(|&(_, _, _, _, a)| a)
         .expect("Quick Panel should still render dimmed behind charge ring");
     assert!(
@@ -1777,7 +1777,7 @@ fn quick_panel_click_pulse_bounces_icon_and_converges_cleanly_with_brightness_me
         .icon_sizes
         .iter()
         .find_map(|&(ic, sz)| (ic == Icon::Brightness).then_some(sz))
-        .expect("Brightness icon missing");
+        .expect("Luminosità icon missing");
     assert!(
         backend.stroke_lines.iter().any(|l| {
             (l.y0 - l.y1).abs() < 0.1
@@ -1786,7 +1786,7 @@ fn quick_panel_click_pulse_bounces_icon_and_converges_cleanly_with_brightness_me
                 && l.luma >= luma::TEXT
                 && l.depth > depth::SURFACE + 2.0
         }),
-        "hovered Brightness luminance meter must brighten and lift in parallax"
+        "hovered Luminosità luminance meter must brighten and lift in parallax"
     );
 
     // Click Brightness via TempleTap (routes through QuickPanel::activate_widget) -> fires click_pulse!
@@ -1836,7 +1836,7 @@ fn quick_panel_click_pulse_bounces_icon_and_converges_cleanly_with_brightness_me
     );
     assert!(
         max_icon_sz > hovered_base_icon_sz * 1.12,
-        "expected clicked Brightness icon to bounce visibly (base={hovered_base_icon_sz}, peak={max_icon_sz})"
+        "expected clicked Luminosità icon to bounce visibly (base={hovered_base_icon_sz}, peak={max_icon_sz})"
     );
     let at_350ms = shell
         .quick_panel()
@@ -2620,14 +2620,15 @@ fn the_menu_is_one_press_from_home_and_a_double_press_goes_back() {
     assert!(shell.recommended_sleep_ms() <= 500);
 
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(shell.active_app(), AppId::Dashboard, "a double press in the menu is home");
-    assert!(!shell.quick_panel().is_open());
-
-    // On home a double press is the quick panel, as it always was.
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert!(shell.quick_panel().is_open());
     assert_eq!(shell.active_app(), AppId::Dashboard);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)), "a double press in the menu is Claude");
+
+    // On home too, without leaving it.
+    let entered = reg.views.len();
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+    assert_eq!(reg.views.len(), entered + 1);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
+    assert_eq!(shell.active_app(), AppId::Dashboard);
     assert!(!shell.quick_panel().is_open());
 
     // A long press in the menu is home too, not sleep.
@@ -2645,7 +2646,7 @@ fn the_menu_is_one_press_from_home_and_a_double_press_goes_back() {
 }
 
 #[test]
-fn a_double_press_in_settings_is_home_and_elsewhere_the_quick_panel() {
+fn a_double_press_calls_claude_from_everywhere_and_from_the_dark() {
     let mut reg = MockRegistry::default();
     let mut shell = IoLocalShell::new_active(&mut reg);
     shell.set_home(AppId::Dashboard, &mut reg);
@@ -2653,16 +2654,25 @@ fn a_double_press_in_settings_is_home_and_elsewhere_the_quick_panel() {
     shell.open_settings(&mut reg);
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
     assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert!(!shell.quick_panel().is_open());
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
 
-    // In an app of its own the quick panel is kept.
+    // From an app of its own.
     shell.open_menu(&mut reg);
     reg.pending_cmd = Some(ShellCmd::OpenApp { app: AppId::Reader, anchor: (270.0, 70.0) });
     shell.handle_input(ShellInput::CrownShortPress, &mut reg);
     assert_eq!(shell.active_app(), AppId::Reader);
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert!(shell.quick_panel().is_open());
-    assert_eq!(shell.active_app(), AppId::Reader);
+    assert_eq!(shell.active_app(), AppId::Dashboard);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
+
+    // With the display dark: it lights up and Claude is there.
+    shell.sleep(false);
+    assert_ne!(shell.power_state(), PowerState::Active);
+    let entered = reg.views.len();
+    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+    assert_eq!(shell.power_state(), PowerState::Active);
+    assert_eq!(reg.views[entered..].iter().filter(|view| **view == Some(DashboardView::Claude)).count(), 1);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)), "nothing puts the first page back over it");
 
     // With no home app the menu is the bottom of everything and keeps the quick panel.
     let mut reg = MockRegistry::default();

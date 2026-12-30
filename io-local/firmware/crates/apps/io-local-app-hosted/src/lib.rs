@@ -213,13 +213,13 @@ impl HostedAppHost {
         if self.apps.is_empty() {
             draw_menu_icon(p, MenuIcon::Apps, VIEWPORT_CX, 62.0, 48.0, 2.4, luma::TEXT, 255);
             let (title, line) = if self.connected {
-                ("No apps yet", "Add one in Lens: Glasses, Apps")
+                ("Ancora nessuna app", "Aggiungila dall'app sul telefono")
             } else {
-                ("Phone not connected", "Apps run on the phone, in Lens")
+                ("Telefono non collegato", "Le app girano sul telefono")
             };
             p.draw_text(title, VIEWPORT_CX, 122.0, 22, luma::BRIGHT, 255, centre);
             p.draw_text(line, VIEWPORT_CX, 152.0, 16, luma::TEXT, 255, centre);
-            p.draw_text("Hold: dashboard", VIEWPORT_CX, 210.0, 16, luma::TEXT, 255, centre);
+            p.draw_text("Tieni premuto: home", VIEWPORT_CX, 210.0, 16, luma::TEXT, 255, centre);
             return;
         }
         // Three rows in view, the chosen one in the middle while there are more either way.
@@ -508,7 +508,7 @@ impl IoLocalApp for HostedAppHost {
                     draw_menu_icon(painter, icon(app.icon), VIEWPORT_CX, 70.0, 48.0, 2.4, luma::TEXT, 255);
                     painter.draw_text(app.name.as_str(), VIEWPORT_CX, 124.0, 22, luma::BRIGHT, 255, TextAlign::Center);
                 }
-                painter.draw_text("Waiting for the phone", VIEWPORT_CX, 154.0, 16, luma::TEXT, 255, TextAlign::Center);
+                painter.draw_text("Aspetto il telefono", VIEWPORT_CX, 154.0, 16, luma::TEXT, 255, TextAlign::Center);
             }
             Phase::Running => {
                 painter.with_clip(RectF::new(0.0, 0.0, VIEWPORT_W, VIEWPORT_H), |p| {

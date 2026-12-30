@@ -71,7 +71,7 @@ pub enum SettingRow {
     TapSensitivity = 3,
     /// Which movement of the head turns the display on.
     WakeMode = 4,
-    /// "Hold to open": resting the head on an item of the app menu opens it.
+    /// "Guarda per aprire": resting the head on an item of the app menu opens it.
     HoldToOpen = 5,
     /// The quiet home setting.
     LightHome = 6,
@@ -79,14 +79,14 @@ pub enum SettingRow {
     Parallax = 7,
     /// The corner read-out of frame rate and sensors.
     DebugHud = 8,
-    /// "Motion": Full, things glide, fill and write themselves; Reduced, they change at once.
+    /// "Animazioni": Full, things glide, fill and write themselves; Reduced, they change at once.
     Motion = 9,
-    /// "Factory depth": the two eyes' pictures set as the factory measured this pair, not by
+    /// "Misure di fabbrica": the two eyes' pictures set as the factory measured this pair, not by
     /// the fixed steps every pair has.
     FactoryDepth = 10,
     /// How far the crown is turned for one step: Light, Medium or Firm.
     CrownFeel = 11,
-    /// "Extra memory": its clock is kept on, at a small cost.
+    /// "Memoria extra": its clock is kept on, at a small cost.
     ExtraMemory = 12,
     /// Which dashboard is home: the built-in one, or one of those made in Lens.
     Dashboard = 13,
@@ -143,22 +143,22 @@ impl SettingRow {
     #[inline]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Brightness => "Brightness",
-            Self::DistancePreset => "Focus",
-            Self::LookAround => "Look Around",
-            Self::TapSensitivity => "Sensitivity",
-            Self::WakeMode => "Auto Wake",
-            Self::HoldToOpen => "Hold to open",
-            Self::LightHome => "Quiet Home",
-            Self::Parallax => "Parallax",
-            Self::DebugHud => "Debug HUD",
-            Self::Motion => "Motion",
-            Self::FactoryDepth => "Factory depth",
-            Self::CrownFeel => "Crown",
-            Self::ExtraMemory => "Extra memory",
-            Self::Dashboard => "Dashboard",
-            Self::AboutSystem => "About",
-            Self::StockRollback => "Roll Back",
+            Self::Brightness => "Luminosità",
+            Self::DistancePreset => "Distanza",
+            Self::LookAround => "Guarda intorno",
+            Self::TapSensitivity => "Sensibilità tocco",
+            Self::WakeMode => "Accensione",
+            Self::HoldToOpen => "Guarda per aprire",
+            Self::LightHome => "Home essenziale",
+            Self::Parallax => "Profondità",
+            Self::DebugHud => "Dati tecnici",
+            Self::Motion => "Animazioni",
+            Self::FactoryDepth => "Misure di fabbrica",
+            Self::CrownFeel => "Rotella",
+            Self::ExtraMemory => "Memoria extra",
+            Self::Dashboard => "Schermata",
+            Self::AboutSystem => "Informazioni",
+            Self::StockRollback => "Torna a RayNeo",
         }
     }
 
@@ -392,20 +392,20 @@ impl SettingsApp {
 
     pub fn format_about_summary(sys: &SystemSnapshot, out: &mut String<80>) {
         out.clear();
-        let font_label = if sys.font_ready { "CJK font" } else { "ASCII" };
-        let ble_label = if sys.ble_connected { "BLE linked" } else { "BLE standby" };
-        let _ = write!(out, "OS 0.5 - {font_label} - {ble_label} - Compass: ");
+        let font_label = if sys.font_ready { "caratteri ok" } else { "caratteri base" };
+        let ble_label = if sys.ble_connected { "collegati" } else { "in attesa" };
+        let _ = write!(out, "{font_label} - {ble_label} - bussola ");
         // The heading only while the compass is being read; "true" once the phone has said
         // how far magnetic north is from true north here.
         match (sys.compass_set_up, sys.compass_deg) {
             (false, _) => {
-                let _ = out.push_str("not set up");
+                let _ = out.push_str("da tarare");
             }
             (true, None) => {
-                let _ = out.push_str("set up");
+                let _ = out.push_str("tarata");
             }
             (true, Some(deg)) => {
-                let _ = write!(out, "set up, {deg}\u{b0}{}", if sys.compass_true { " true" } else { "" });
+                let _ = write!(out, "tarata, {deg}\u{b0}{}", if sys.compass_true { " veri" } else { "" });
             }
         }
     }
@@ -542,7 +542,7 @@ impl SettingsApp {
 
     fn value(&self, row: SettingRow, sys: &SystemSnapshot, out: &mut String<24>) {
         out.clear();
-        let on_off = |on: bool| if on { "On" } else { "Off" };
+        let on_off = |on: bool| if on { "Sì" } else { "No" };
         let word = match row {
             SettingRow::Brightness => {
                 let _ = write!(out, "{}%", Self::brightness_to_pct(sys.brightness));
@@ -556,10 +556,10 @@ impl SettingsApp {
                 let _ = write!(out, "L{} R{}", sys.battery_left_pct.min(100), sys.battery_right_pct.min(100));
                 return;
             }
-            SettingRow::Dashboard if sys.dashboard == 0 => "Built in",
+            SettingRow::Dashboard if sys.dashboard == 0 => "Di serie",
             SettingRow::Dashboard => sys.dashboard_name.as_str(),
             SettingRow::AboutSystem => {
-                if sys.ble_connected { "Linked" } else { "Offline" }
+                if sys.ble_connected { "Collegati" } else { "Scollegati" }
             }
             SettingRow::DistancePreset => match sys.distance_preset {
                 0 => "1.5 m",
@@ -567,36 +567,36 @@ impl SettingsApp {
                 _ => "2.5 m",
             },
             SettingRow::TapSensitivity => match sys.tap_sensitivity {
-                0 => "Low",
-                2 => "High",
-                _ => "Medium",
+                0 => "Bassa",
+                2 => "Alta",
+                _ => "Media",
             },
             SettingRow::CrownFeel => match sys.crown_level {
-                0 => "Light",
-                2 => "Firm",
-                _ => "Medium",
+                0 => "Leggera",
+                2 => "Dura",
+                _ => "Media",
             },
             SettingRow::WakeMode => match sys.wake_mode {
-                WakeMode::HeadUp => "Head up",
-                WakeMode::HeadDown => "Head down",
-                WakeMode::Off => "Off",
+                WakeMode::HeadUp => "Testa su",
+                WakeMode::HeadDown => "Testa giù",
+                WakeMode::Off => "No",
             },
             SettingRow::LookAround => on_off(sys.look_around),
             SettingRow::HoldToOpen => on_off(sys.dwell_open),
             SettingRow::DebugHud => on_off(sys.debug_hud),
             SettingRow::FactoryDepth => on_off(sys.factory_depth),
-            SettingRow::ExtraMemory if sys.extra_memory && sys.extra_memory_note >= 16 => "Not available",
+            SettingRow::ExtraMemory if sys.extra_memory && sys.extra_memory_note >= 16 => "Non c'è",
             SettingRow::ExtraMemory => on_off(sys.extra_memory),
             SettingRow::Motion => {
-                if sys.motion_full { "Full" } else { "Reduced" }
+                if sys.motion_full { "Complete" } else { "Ridotte" }
             }
             SettingRow::LightHome => {
-                if sys.light_home { "On" } else { "Standard" }
+                if sys.light_home { "Sì" } else { "No" }
             }
             SettingRow::StockRollback => match (self.rollback_armed, self.rollback_chosen) {
-                (false, _) => "Stock OS",
-                (true, false) => "[Cancel]  Roll back",
-                (true, true) => "Cancel  [Roll back]",
+                (false, _) => "Originale",
+                (true, false) => "[Annulla]  Torna",
+                (true, true) => "Annulla  [Torna]",
             },
         };
         let _ = out.push_str(word);
@@ -846,30 +846,30 @@ impl IoLocalApp for SettingsApp {
         let mut about = String::<80>::new();
         let row = self.selected_row();
         let hint = if self.editing {
-            "Turn: adjust  \u{b7}  press: done"
+            "Gira: regola  \u{b7}  premi: fatto"
         } else if self.is_rollback_chosen() {
-            "Press: go back to the stock firmware"
+            "Premi: torna al sistema RayNeo"
         } else if self.rollback_armed {
-            "Turn: choose  \u{b7}  press: cancel"
+            "Gira: scegli  \u{b7}  premi: annulla"
         } else if self.tilt.walking() {
-            "Walking  \u{b7}  turn the crown to move"
+            "Cammini  \u{b7}  usa la rotella"
         } else if row == SettingRow::AboutSystem {
             Self::format_about_summary(sys, &mut about);
             about.as_str()
         } else if row == SettingRow::FactoryDepth {
-            "On: distances as measured for this pair"
+            "Sì: distanze misurate per questo paio"
         } else if row == SettingRow::ExtraMemory {
-            "64 MB for apps, about 2 mA"
+            "64 MB per le app, circa 2 mA"
         } else if row == SettingRow::CrownFeel {
-            "How far to turn for one step"
+            "Quanto girare per ogni passo"
         } else if row.kind() == RowKind::Value {
-            "Press: adjust  \u{b7}  press twice: back"
+            "Premi: regola  \u{b7}  tieni premuto: home"
         } else {
-            "Press: change  \u{b7}  press twice: back"
+            "Premi: cambia  \u{b7}  tieni premuto: home"
         };
         painter.draw_text(hint, LABEL_X, FOOT_Y, 16, TEXT, 255, TextAlign::Left);
         let mut place = String::<12>::new();
-        let _ = write!(place, "{} of {}", sel + 1, SETTINGS_COUNT);
+        let _ = write!(place, "{} di {}", sel + 1, SETTINGS_COUNT);
         painter.draw_text(place.as_str(), RIGHT, FOOT_Y, 16, TEXT, 255, TextAlign::Right);
     }
 }

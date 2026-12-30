@@ -115,12 +115,12 @@ impl Page {
     /// Two words at most, for the edge of home.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Today => "Today",
-            Self::Todos => "To-dos",
-            Self::Card => "Last card",
-            Self::Answer => "Answer",
-            Self::Notices => "New",
-            Self::Made => "My page",
+            Self::Today => "Oggi",
+            Self::Todos => "Da fare",
+            Self::Card => "Ultima scheda",
+            Self::Answer => "Risposta",
+            Self::Notices => "Nuove",
+            Self::Made => "La mia pagina",
         }
     }
 }

@@ -11,3 +11,8 @@ rustflags = [
     # bytes. This keeps the old path in it.
     "--remap-path-prefix=crates/io-local-mux=crates/orange-mux",
 ]
+
+# The drivers' crates name symbols that only the glasses have. Linux leaves them out because
+# nothing on the desk calls them; the Windows linker has to be told that this is all right.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/FORCE:UNRESOLVED"]

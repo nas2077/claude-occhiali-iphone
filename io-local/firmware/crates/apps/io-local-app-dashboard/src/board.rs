@@ -183,6 +183,8 @@ pub struct Agent {
 
 /// The answers to an agent that is waiting, in the order of their numbers on the wire.
 pub const ANSWERS: [&str; 4] = ["Yes", "Continue", "No", "Stop"];
+/// The same as the wearer reads them.
+pub const ANSWERS_SHOWN: [&str; 4] = ["Sì", "Continua", "No", "Stop"];
 pub const ANSWER_NO: u8 = 2;
 pub const ANSWER_STOP: u8 = 3;
 /// The longest pause, in minutes. A time further off than this is one that has passed.
@@ -1308,7 +1310,7 @@ mod tests {
             ("listening", Voice::Listening),
             ("thinking", Voice::Thinking),
             ("translating", Voice::Translating),
-            ("idle", Voice::Idle),
+            ("fermo", Voice::Idle),
             ("anything else", Voice::Idle),
         ] {
             board.apply(FIELD_VOICE, 0, 0, 0, text.as_bytes());

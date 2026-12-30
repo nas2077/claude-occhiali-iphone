@@ -10,6 +10,7 @@
 //! the glasses ask it to listen, show what it heard, and send or discard that on the next press.
 
 mod board;
+mod italiano;
 pub mod focus;
 pub mod home;
 pub mod horizon;
@@ -71,9 +72,9 @@ pub fn update_for_banner(field: u8, index: u8, count: u8, rev: u8, value: &[u8])
     }
     let (kind, words) = board().newest_card()?;
     let title = match kind {
-        LiveKind::Task => "To-do",
-        LiveKind::Reminder => "Reminder",
-        _ => "Card",
+        LiveKind::Task => "Da fare",
+        LiveKind::Reminder => "Promemoria",
+        _ => "Scheda",
     };
     Some(CardBanner { title, ms: banner_ms(words.len()), words })
 }
@@ -156,7 +157,7 @@ fn timer_words() -> String<24> {
 
 /// What turning the crown on the resting dashboard brings up: the things the app menu (one
 /// press from there) has no item for. To-dos, Live, Agents and the day are opened from it.
-const MENU: [&str; 4] = ["Notifications", "Ask", "Translate", "Pause 30 min"];
+const MENU: [&str; 4] = ["Notifiche", "Claude", "Traduci", "Pausa 30 min"];
 const MENU_NOTICES: u8 = 0;
 const MENU_ASK: u8 = 1;
 const MENU_TRANSLATE: u8 = 2;
@@ -263,7 +264,7 @@ pub struct DashboardApp {
     at: u8,
     /// The agent that is open.
     agent: u8,
-    /// Selected answer for the open agent: 0 is "Speak", then the one-press answers.
+    /// Selected answer for the open agent: 0 is "Parla", then the one-press answers.
     option: u8,
     /// First line shown of the open agent's output.
     scroll: u8,
@@ -273,6 +274,8 @@ pub struct DashboardApp {
     flash_left_s: f32,
     /// Ask the phone for everything the next time there is a chance to.
     refresh_due: bool,
+    /// Claude was called with a double press: start listening at the next chance.
+    speak_due: bool,
     /// The clock and link state last seen, so the screen redraws when they change.
     seen: (u8, u8, bool),
     /// A mark of all that the resting dashboard shows, taken each tick while it is in front.
@@ -341,14 +344,14 @@ fn pause_words(sys: &SystemSnapshot) -> String<16> {
     use core::fmt::Write;
     let mut words = String::new();
     if let Some((left, _)) = board().paused(sys.hour as u16 * 60 + sys.minute as u16) {
-        let _ = write!(words, "PAUSED {}m", left);
+        let _ = write!(words, "IN PAUSA {}m", left);
     }
     words
 }
 
 /// The answers that can be given to what an agent is waiting on, by their numbers.
 fn answers(needs: &Needs<'_>) -> Vec<u8, 4> {
-    (0..ANSWERS.len() as u8).filter(|answer| needs.answers & (1 << answer) != 0).collect()
+    (0..ANSWERS_SHOWN.len() as u8).filter(|answer| needs.answers & (1 << answer) != 0).collect()
 }
 
 impl DashboardApp {
@@ -364,6 +367,7 @@ impl DashboardApp {
             flash: String::new(),
             flash_left_s: 0.0,
             refresh_due: false,
+            speak_due: false,
             seen: (0, 0, false),
             home_mark: None,
             rewind: 0,
@@ -647,7 +651,7 @@ impl DashboardApp {
         if (self.rewind as u32) < most {
             self.rewind += 1;
         } else {
-            self.say("That is as far back as it goes.");
+            self.say("Più indietro non c'è altro.");
         }
     }
 
@@ -771,11 +775,11 @@ impl DashboardApp {
         arg: u8,
     ) -> bool {
         if !sys.ble_connected {
-            self.say("Phone not connected.");
+            self.say("Telefono non collegato.");
             return false;
         }
         let Some(rev) = rev else {
-            self.say("Updating. Try again.");
+            self.say("Sto aggiornando, riprova.");
             return false;
         };
         let action = DashboardAction {
@@ -785,7 +789,7 @@ impl DashboardApp {
             arg,
         };
         if cmds.push(ShellCmd::SendDashboardAction(action)).is_err() {
-            self.say("Busy. Try again.");
+            self.say("Occupato, riprova.");
             return false;
         }
         true
@@ -814,7 +818,7 @@ impl DashboardApp {
             self.edge.moved(sys.now_ms);
             // Turning the crown throws a draft away, or stops listening, instead of sending it.
             if self.act(sys, cmds, DashboardActionKind::DiscardDraft, 0, Some(0), 0) {
-                self.say("Discarded.");
+                self.say("Annullato.");
             }
             return;
         }
@@ -917,7 +921,7 @@ impl DashboardApp {
             Stage::Thinking => return,
             Stage::Draft => {
                 if self.act(sys, cmds, DashboardActionKind::SendDraft, 0, Some(0), 0) {
-                    self.say("Sending...");
+                    self.say("Invio...");
                 }
                 return;
             }
@@ -968,7 +972,7 @@ impl DashboardApp {
                     return;
                 };
                 let mut done = String::<64>::new();
-                push_clipped(&mut done, "Done: ");
+                push_clipped(&mut done, "Fatto: ");
                 push_clipped(&mut done, &todo.title);
                 let rev = board().todo_rev();
                 if self.act(sys, cmds, DashboardActionKind::TodoDone, self.at, rev, 0) {
@@ -995,10 +999,10 @@ impl DashboardApp {
                 if let Some(needs) = self.open_needs() {
                     let answers = answers(&needs);
                     if self.sent.is_some() {
-                        self.say("Sent. Waiting for the agent.");
+                        self.say("Inviato. Aspetto l'agente.");
                     } else if let Some(answer) = answers.get(self.option as usize).copied() {
                         if self.needs_age_s < NEEDS_SETTLE_S {
-                            self.say("Read it, then press again.");
+                            self.say("Leggi, poi premi ancora.");
                         } else if self.act(sys, cmds, DashboardActionKind::AgentApprove, self.agent, rev, needs.tag << 2 | answer) {
                             self.sent = Some(answer);
                         }
@@ -1018,7 +1022,7 @@ impl DashboardApp {
                         return;
                     };
                     let mut sent = String::<64>::new();
-                    push_clipped(&mut sent, "Sent: ");
+                    push_clipped(&mut sent, "Inviato: ");
                     push_clipped(&mut sent, reply);
                     if self.act(sys, cmds, DashboardActionKind::AgentReply, self.agent, rev, choice) {
                         self.say(&sent);
@@ -1054,38 +1058,38 @@ impl DashboardApp {
 
         if stage != Stage::Idle {
             let target = if self.view == View::Ask {
-                "ASK"
+                "CLAUDE"
             } else {
-                board.agents().get(self.agent as usize).map_or("AGENT", |a| a.title.as_str())
+                board.agents().get(self.agent as usize).map_or("AGENTE", |a| a.title.as_str())
             };
-            push_clipped(&mut screen.header, "SPEAK - ");
+            push_clipped(&mut screen.header, "PARLA - ");
             push_clipped(&mut screen.header, target);
             match stage {
                 Stage::Listening => {
-                    wrap(&mut screen.lines, "Listening on your phone...", Tone::Bright, 1, measure);
-                    wrap(&mut screen.lines, "Speak. It sends when you pause.", Tone::Dim, 2, measure);
-                    hint = "Press: stop - turn: cancel";
+                    wrap(&mut screen.lines, "Ti ascolto...", Tone::Bright, 1, measure);
+                    wrap(&mut screen.lines, "Parla. Quando ti fermi, invio.", Tone::Dim, 2, measure);
+                    hint = "Premi: stop - gira: annulla";
                 }
                 Stage::Thinking => {
-                    wrap(&mut screen.lines, "Writing down what you said...", Tone::Normal, 2, measure);
-                    hint = "Turn: cancel";
+                    wrap(&mut screen.lines, "Scrivo quello che hai detto...", Tone::Normal, 2, measure);
+                    hint = "Gira: annulla";
                 }
                 _ => {
                     wrap(&mut screen.lines, text(FIELD_DRAFT), Tone::Bright, BODY_LINES, measure);
-                    hint = "Press: send - turn: discard";
+                    hint = "Premi: invia - gira: annulla";
                 }
             }
         } else {
             match self.view {
                 View::Glance => {
                     screen.home = true;
-                    let hour = if sys.hour % 12 == 0 { 12 } else { sys.hour % 12 };
+                    let hour = sys.hour;
                     let mode = text(FIELD_MODE);
                     let _ = write!(screen.header, "{}:{:02}", hour, sys.minute);
                     // Paused, the top line says so after this, in place of the usual word.
                     if !mode.is_empty() || paused.is_none() {
                         push_clipped(&mut screen.header, " - ");
-                        push_clipped(&mut screen.header, if mode.is_empty() { "BEACON" } else { mode });
+                        push_clipped(&mut screen.header, if mode.is_empty() { "PRONTO" } else { mode });
                     }
                     let highlight = text(FIELD_HIGHLIGHT);
                     if !highlight.is_empty() {
@@ -1100,7 +1104,7 @@ impl DashboardApp {
                             push_clipped(&mut row, &todo.title);
                             if !todo.due.is_empty() {
                                 push_clipped(&mut row, " - ");
-                                push_clipped(&mut row, &todo.due);
+                                italiano::due(&todo.due, &mut row);
                             }
                             let rows = screen.lines.len() + 1;
                             wrap(&mut screen.lines, &row, Tone::Normal, rows.min(shown), measure);
@@ -1113,9 +1117,9 @@ impl DashboardApp {
                         }
                         if screen.lines.is_empty() {
                             let waiting = if sys.ble_connected {
-                                "Waiting for Lens on your phone."
+                                "Aspetto l'app sul telefono."
                             } else {
-                                "Phone not connected. Open Lens."
+                                "Telefono non collegato. Apri l'app."
                             };
                             wrap(&mut screen.lines, waiting, Tone::Dim, 2, measure);
                         }
@@ -1123,36 +1127,36 @@ impl DashboardApp {
                     hint = text(FIELD_AGENTS);
                 }
                 View::Menu => {
-                    push_clipped(&mut screen.header, "MORE");
+                    push_clipped(&mut screen.header, "ALTRO");
                     let counts = [board.unread(), 0, 0, 0];
                     list(&mut screen.lines, MENU.len(), self.menu_at as usize, measure, |row, out| {
                         let resume = row == MENU_PAUSE as usize && paused.is_some();
-                        push_clipped(out, if resume { "Resume listening" } else { MENU[row] });
+                        push_clipped(out, if resume { "Riprendi ascolto" } else { MENU[row] });
                         if counts[row] > 0 {
                             let _ = write!(out, " ({})", counts[row]);
                         }
                     });
                     hint = match (self.menu_at == MENU_PAUSE, paused.is_some()) {
-                        (false, _) => "Press: open - turn up: home",
-                        (true, false) => "Press: keep nothing heard for 30 min",
-                        (true, true) => "Press: listen again now",
+                        (false, _) => "Premi: apri - gira su: home",
+                        (true, false) => "Premi: non ascolto per 30 min",
+                        (true, true) => "Premi: torno ad ascoltare",
                     };
                 }
                 View::Todos => {
                     let todos = board.todos();
-                    let _ = write!(screen.header, "TO-DOS - {}", todos.len());
+                    let _ = write!(screen.header, "COSE DA FARE - {}", todos.len());
                     if todos.is_empty() {
-                        wrap(&mut screen.lines, "Nothing to do.", Tone::Dim, 1, measure);
-                        hint = "Turn up: home";
+                        wrap(&mut screen.lines, "Niente da fare.", Tone::Dim, 1, measure);
+                        hint = "Gira su: home";
                     } else {
                         list(&mut screen.lines, todos.len(), self.at as usize, measure, |row, out| {
                             push_clipped(out, &todos[row].title);
                             if !todos[row].due.is_empty() {
                                 push_clipped(out, " - ");
-                                push_clipped(out, &todos[row].due);
+                                italiano::due(&todos[row].due, out);
                             }
                         });
-                        hint = "Press: done - turn up: home";
+                        hint = "Premi: fatto - gira su: home";
                     }
                 }
                 View::Meetings => {
@@ -1164,55 +1168,55 @@ impl DashboardApp {
                             screen.header = day.header;
                             screen.lines = day.lines;
                             hint = match meetings.len() {
-                                0 => "No meetings written up yet - turn up: home",
-                                1 => "Turn: 1 meeting written up",
-                                _ => "Turn: the meetings written up",
+                                0 => "Nessuna riunione scritta - gira su: home",
+                                1 => "Gira: 1 riunione scritta",
+                                _ => "Gira: le riunioni scritte",
                             };
                         }
                         Some(meeting) => {
-                            let _ = write!(screen.header, "MEETING {}/{} - ", self.at, meetings.len());
-                            push_clipped(&mut screen.header, &meeting.when);
+                            let _ = write!(screen.header, "RIUNIONE {}/{} - ", self.at, meetings.len());
+                            italiano::due(&meeting.when, &mut screen.header);
                             wrap(&mut screen.lines, &meeting.title, Tone::Bright, 1, measure);
                             if self.show_actions {
                                 let actions = if meeting.actions.is_empty() {
-                                    "No action items."
+                                    "Niente da fare dopo."
                                 } else {
                                     meeting.actions.as_str()
                                 };
                                 wrap(&mut screen.lines, actions, Tone::Normal, BODY_LINES, measure);
-                                hint = "Press: summary - turn: next";
+                                hint = "Premi: riassunto - gira: avanti";
                             } else {
                                 wrap(&mut screen.lines, &meeting.summary, Tone::Normal, BODY_LINES, measure);
-                                hint = "Press: action items - turn: next";
+                                hint = "Premi: cose da fare - gira: avanti";
                             }
                         }
                     }
                 }
                 View::Agents => {
                     let agents = board.agents();
-                    let _ = write!(screen.header, "AGENTS - {}", agents.len());
+                    let _ = write!(screen.header, "AGENTI - {}", agents.len());
                     if agents.is_empty() {
-                        wrap(&mut screen.lines, "No agents running.", Tone::Dim, 1, measure);
-                        hint = "Turn up: home";
+                        wrap(&mut screen.lines, "Nessun agente al lavoro.", Tone::Dim, 1, measure);
+                        hint = "Gira su: home";
                     } else {
                         list(&mut screen.lines, agents.len(), self.at as usize, measure, |row, out| {
                             push_clipped(out, &agents[row].title);
                             push_clipped(out, " - ");
                             push_clipped(out, status_words(&agents[row].status));
                         });
-                        hint = "Press: open - turn up: home";
+                        hint = "Premi: apri - gira su: home";
                     }
                 }
                 View::Agent => match board.agents().get(self.agent as usize) {
                     None => {
-                        push_clipped(&mut screen.header, "AGENT");
-                        wrap(&mut screen.lines, "That agent has gone.", Tone::Dim, 1, measure);
-                        hint = "Turn up: agents";
+                        push_clipped(&mut screen.header, "AGENTE");
+                        wrap(&mut screen.lines, "Quell'agente ha finito.", Tone::Dim, 1, measure);
+                        hint = "Gira su: agenti";
                     }
                     Some(agent) if agent.needs().is_some() => {
                         let needs = agent.needs().unwrap_or(Needs { text: "", answers: 0, tag: 0 });
                         push_clipped(&mut screen.header, &agent.title);
-                        push_clipped(&mut screen.header, " - Needs you:");
+                        push_clipped(&mut screen.header, " - Serve la tua risposta:");
                         // The very thing being approved, as the agent put it. The words only:
                         // the lens draws a long one smaller, so that all of it shows (see `render`).
                         wrap(&mut screen.lines, needs.text, Tone::Bright, BODY_LINES, measure);
@@ -1224,15 +1228,15 @@ impl DashboardApp {
                         let mut options = String::<96>::new();
                         let (option, sent) = self.chosen();
                         if let Some(sent) = sent {
-                            push_clipped(&mut options, "Sent: ");
-                            for c in ANSWERS[sent as usize % ANSWERS.len()].chars() {
+                            push_clipped(&mut options, "Inviato: ");
+                            for c in ANSWERS_SHOWN[sent as usize % ANSWERS_SHOWN.len()].chars() {
                                 let _ = options.push(c.to_ascii_lowercase());
                             }
-                            hint = "Waiting for the agent - turn up: agents";
+                            hint = "Aspetto l'agente - gira su: agenti";
                         } else {
                             let answers = answers(&needs);
                             for choice in 0..=answers.len() {
-                                let label = answers.get(choice).map_or("Output", |answer| ANSWERS[*answer as usize]);
+                                let label = answers.get(choice).map_or("Schermo", |answer| ANSWERS_SHOWN[*answer as usize]);
                                 if choice > 0 {
                                     push_clipped(&mut options, "  ");
                                 }
@@ -1245,9 +1249,9 @@ impl DashboardApp {
                                 }
                             }
                             hint = if answers.is_empty() {
-                                "Answer it on the desktop - turn up: agents"
+                                "Rispondi dal computer - gira su: agenti"
                             } else {
-                                "Turn: choose - press: send it"
+                                "Gira: scegli - premi: invia"
                             };
                         }
                         let _ = screen.lines.push(Line {
@@ -1260,7 +1264,7 @@ impl DashboardApp {
                         push_clipped(&mut screen.header, " - ");
                         push_clipped(&mut screen.header, status_words(&agent.status));
                         let reply = if agent.reply.is_empty() {
-                            "Reading what it said..."
+                            "Leggo cosa ha detto..."
                         } else {
                             agent.reply.as_str()
                         };
@@ -1270,8 +1274,8 @@ impl DashboardApp {
                         let replies = board.quick_replies();
                         for choice in 0..=replies.len() + 1 {
                             let label = match choice {
-                                0 => "Speak",
-                                more if more > replies.len() => "Output",
+                                0 => "Parla",
+                                more if more > replies.len() => "Schermo",
                                 _ => replies[choice - 1].as_str(),
                             };
                             if choice > 0 {
@@ -1289,53 +1293,53 @@ impl DashboardApp {
                             text: options,
                             tone: Tone::Bright,
                         });
-                        hint = "Press: choose - turn up: agents";
+                        hint = "Premi: scegli - gira su: agenti";
                     }
                 },
                 View::Output => {
                     let rows = board.output();
-                    let title = board.agents().get(self.agent as usize).map_or("AGENT", |agent| agent.title.as_str());
+                    let title = board.agents().get(self.agent as usize).map_or("AGENTE", |agent| agent.title.as_str());
                     push_clipped(&mut screen.header, title);
                     if rows.is_empty() {
-                        wrap(&mut screen.lines, "Reading its window...", Tone::Dim, 1, measure);
+                        wrap(&mut screen.lines, "Leggo la sua finestra...", Tone::Dim, 1, measure);
                     } else {
                         let first = (self.scroll as usize).min(rows.len().saturating_sub(BODY_LINES));
                         let end = rows.len().min(first + BODY_LINES);
-                        let _ = write!(screen.header, " - lines {}-{} of {}", first + 1, end, rows.len());
+                        let _ = write!(screen.header, " - righe {}-{} di {}", first + 1, end, rows.len());
                         for row in &rows[first..end] {
                             let mut text = String::<96>::new();
                             fit(&mut text, row, measure);
                             let _ = screen.lines.push(Line { text, tone: Tone::Normal });
                         }
                     }
-                    hint = "Turn: scroll - press: back";
+                    hint = "Gira: scorri - premi: indietro";
                 }
                 View::Translate => {
                     let on = board.voice() == Voice::Translating;
                     push_clipped(
                         &mut screen.header,
-                        if on { "TRANSLATE - listening on phone" } else { "TRANSLATE - off" },
+                        if on { "TRADUCI - ascolto" } else { "TRADUCI - spento" },
                     );
                     let english = text(FIELD_TRANSLATION);
                     if english.is_empty() {
                         let idle = if on {
-                            "Waiting for speech..."
+                            "Aspetto che qualcuno parli..."
                         } else {
-                            "Turns speech near your phone into English."
+                            "Traduce in italiano chi parla vicino a te."
                         };
                         wrap(&mut screen.lines, idle, Tone::Dim, 2, measure);
                     } else {
                         wrap(&mut screen.lines, english, Tone::Bright, 4, measure);
                         wrap(&mut screen.lines, text(FIELD_HEARD), Tone::Dim, BODY_LINES, measure);
                     }
-                    hint = if on { "Press: stop - turn: menu" } else { "Press: start - turn: menu" };
+                    hint = if on { "Premi: ferma - gira: menu" } else { "Premi: avvia - gira: menu" };
                 }
                 View::Notices => {
                     let notices = board.notices();
-                    let _ = write!(screen.header, "NOTIFICATIONS - {}", notices.len());
+                    let _ = write!(screen.header, "NOTIFICHE - {}", notices.len());
                     if notices.is_empty() {
-                        wrap(&mut screen.lines, "Nothing from your phone yet.", Tone::Dim, 1, measure);
-                        hint = "Turn up: menu";
+                        wrap(&mut screen.lines, "Ancora niente dal telefono.", Tone::Dim, 1, measure);
+                        hint = "Gira su: menu";
                     } else {
                         // One line each, and under the selected one what it said.
                         let at = (self.at as usize).min(notices.len() - 1);
@@ -1353,8 +1357,8 @@ impl DashboardApp {
                             push_clipped(&mut whole, &notice.from);
                             push_clipped(&mut whole, " - ");
                             match notice.age_min(now) {
-                                0 => push_clipped(&mut whole, "now"),
-                                DAY_MIN.. => push_clipped(&mut whole, "1 d+"),
+                                0 => push_clipped(&mut whole, "ora"),
+                                DAY_MIN.. => push_clipped(&mut whole, "1 g+"),
                                 ago => home::span_words(ago, &mut whole),
                             }
                             let mut text = String::<96>::new();
@@ -1366,28 +1370,28 @@ impl DashboardApp {
                                 wrap(&mut screen.lines, &notice.body, Tone::Normal, rows, measure);
                             }
                         }
-                        hint = "Turn: next - press: dashboard";
+                        hint = "Gira: avanti - premi: home";
                     }
                 }
                 View::Live => {
-                    push_clipped(&mut screen.header, "LIVE");
+                    push_clipped(&mut screen.header, "DAL VIVO");
                     if self.rewind > 0 {
-                        push_clipped(&mut screen.header, " - REWIND ");
+                        push_clipped(&mut screen.header, " - INDIETRO ");
                         live::span_words(self.rewound_s(), &mut screen.header);
                     }
                     if let (Some((_, until)), 0) = (paused, self.rewind) {
-                        wrap(&mut screen.lines, "Listening is paused.", Tone::Bright, 1, measure);
+                        wrap(&mut screen.lines, "Ascolto in pausa.", Tone::Bright, 1, measure);
                         let mut words = String::<96>::new();
-                        push_clipped(&mut words, "Nothing heard is kept or sent until ");
+                        push_clipped(&mut words, "Non tengo e non invio niente fino alle ");
                         home::clock_words(until, true, &mut words);
-                        push_clipped(&mut words, ". Resume from the menu.");
+                        push_clipped(&mut words, ". Riprendi dal menu.");
                         wrap(&mut screen.lines, &words, Tone::Dim, 3, measure);
-                        hint = if board.live().is_empty() { "Press: home" } else { "Turn up: rewind 15 s - press: home" };
+                        hint = if board.live().is_empty() { "Premi: home" } else { "Gira su: indietro 15 s - premi: home" };
                     } else if board.live().is_empty() {
-                        wrap(&mut screen.lines, "Nothing heard yet.", Tone::Normal, 1, measure);
-                        let idle = "What is said near your phone shows here, and cards as they come up.";
+                        wrap(&mut screen.lines, "Non ho ancora sentito niente.", Tone::Normal, 1, measure);
+                        let idle = "Qui appare quello che si dice vicino a te.";
                         wrap(&mut screen.lines, idle, Tone::Dim, 3, measure);
-                        hint = "Press: home";
+                        hint = "Premi: home";
                     } else {
                         // The words only: the lens draws this page itself (see `live::draw`).
                         let rows = live::rows(self.live_lines(), measure, measure, TEXT_WIDTH, TEXT_WIDTH);
@@ -1401,23 +1405,23 @@ impl DashboardApp {
                             let _ = screen.lines.push(Line { text, tone });
                         }
                         hint = if self.rewind > 0 {
-                            "Turn: 15 s steps - press: back to live"
+                            "Gira: passi di 15 s - premi: dal vivo"
                         } else {
-                            "Turn up: rewind 15 s - press: home"
+                            "Gira su: indietro 15 s - premi: home"
                         };
                     }
                 }
                 View::Ask => {
-                    push_clipped(&mut screen.header, "ASK");
+                    push_clipped(&mut screen.header, "CLAUDE");
                     let answer = text(FIELD_LAST_ANSWER);
                     if answer.is_empty() {
-                        let idle = "Ask a question out loud. Your phone listens.";
+                        let idle = "Fai una domanda a voce. Ti ascolto.";
                         wrap(&mut screen.lines, idle, Tone::Dim, 2, measure);
                     } else {
                         wrap(&mut screen.lines, text(FIELD_LAST_QUESTION), Tone::Dim, 1, measure);
                         wrap(&mut screen.lines, answer, Tone::Normal, BODY_LINES, measure);
                     }
-                    hint = "Press: speak - turn: menu";
+                    hint = "Premi: parla - gira: menu";
                 }
             }
         }
@@ -1439,7 +1443,7 @@ impl DashboardApp {
         // Every page says so while the phone is keeping nothing it hears.
         if let Some((left, _)) = paused {
             let mut words = String::<24>::new();
-            let _ = write!(words, "{}PAUSED {}m", if screen.header.is_empty() { "" } else { " - " }, left);
+            let _ = write!(words, "{}IN PAUSA {}m", if screen.header.is_empty() { "" } else { " - " }, left);
             while screen.header.len() + words.len() > screen.header.capacity() {
                 screen.header.pop();
             }
@@ -1459,8 +1463,8 @@ fn stepped(at: u8, back: bool, count: usize) -> u8 {
 
 fn status_words(status: &str) -> &str {
     match status {
-        "blocked" => "needs you",
-        "" => "idle",
+        "blocked" => "ti aspetta",
+        "" => "fermo",
         other => other,
     }
 }
@@ -1665,11 +1669,13 @@ impl IoLocalApp for DashboardApp {
             Some(DashboardView::Live) => View::Live,
             Some(DashboardView::Agents) => View::Agents,
             Some(DashboardView::Day) => View::Meetings,
+            Some(DashboardView::Claude) => View::Ask,
             None => View::Glance,
         };
         // A view opened from the app menu has what the resting dashboard had a moment ago:
         // asking for it all again would have the lists change under the wearer's first press.
         self.refresh_due = sys.launch_view.is_none();
+        self.speak_due = sys.launch_view == Some(DashboardView::Claude);
         // Lines that came while the app was shut are not people talking now.
         self.live_seen = board().live_count();
     }
@@ -1805,6 +1811,12 @@ impl IoLocalApp for DashboardApp {
             self.rewind_idle_s += dt_s;
             if self.rewind_idle_s >= REWIND_IDLE_S || self.view != View::Live {
                 self.rewind = 0;
+            }
+        }
+        if self.speak_due {
+            self.speak_due = false;
+            if self.view == View::Ask && self.stage() == Stage::Idle {
+                self.act(sys, cmds, DashboardActionKind::Listen, 0, Some(0), LISTEN_ASK);
             }
         }
         if self.refresh_due && sys.ble_connected {
@@ -2165,7 +2177,7 @@ fn draw_drive<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, screen: &Scr
     // On foot (the phone says so by sending the way to go) the title says so too.
     let title = if parts.next().is_some_and(|bearing| !bearing.is_empty()) { "Walking" } else { "Driving" };
     painter.draw_text(title, 10.0, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-    if let Some(paused) = screen.header.as_bytes().windows(7).rposition(|at| at == b"PAUSED ").map(|at| &screen.header[at..]) {
+    if let Some(paused) = screen.header.as_bytes().windows(9).rposition(|at| at == b"IN PAUSA ").map(|at| &screen.header[at..]) {
         let x = 22.0 + painter.measure_text(title, SMALL_SIZE).0;
         painter.draw_text(paused, x, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
     }

@@ -33,7 +33,7 @@ use core::fmt::Write as _;
 use heapless::{String, Vec};
 use io_local_anim::DefaultAnimBank;
 use io_local_app_sdk::{
-    AppId, AppInput, AppRegistry, SettingDelta, ShellCmd, ShellCmdQueue, SystemSnapshot,
+    AppId, AppInput, AppRegistry, DashboardView, SettingDelta, ShellCmd, ShellCmdQueue, SystemSnapshot,
 };
 use io_local_protocol::{AppPayload, HostedReply};
 use io_local_protocol::music::MusicControl;
@@ -886,25 +886,21 @@ impl IoLocalShell {
             // The first of the two has acted already: that is taken back, and what the double
             // press means is what it means on what was in front before.
             ShellInput::CrownDoubleClick if self.first_press.is_some() => {
-                let woke = matches!(self.pending_first_press(), Some(FirstPress::Woke));
                 self.take_back_first_press(registry);
-                if woke && self.power_state == PowerState::Active {
-                    self.open_quick_panel();
-                } else {
-                    self.take_input(ShellInput::CrownDoubleClick, registry);
-                }
+                self.take_input(ShellInput::CrownDoubleClick, registry);
             }
 
-            // In the app menu and in Settings a double press is the way back home; the quick
-            // panel is for everywhere else, home included. (With no home app the menu is the
-            // bottom of everything, and keeps the quick panel.)
-            ShellInput::CrownDoubleClick
-                if self.power_state == PowerState::Active
-                    && !self.quick_panel.is_open()
-                    && self.home.is_some()
-                    && matches!(self.active_app, AppId::Hub | AppId::Settings) =>
-            {
-                self.close_to_hub_internal(registry);
+            // Two presses call Claude from anywhere, the dark display included, and it listens
+            // at once. (Without the dashboard as home there is no Claude: the quick panel then.)
+            ShellInput::CrownDoubleClick if self.home == Some(AppId::Dashboard) => {
+                if !self.sys.temple_open {
+                    return;
+                }
+                if self.quick_panel.is_open() {
+                    self.close_quick_panel(registry);
+                }
+                self.active_idle_s = 0.0;
+                self.open_dashboard_at(DashboardView::Claude, registry);
             }
 
             ShellInput::CrownDoubleClick => {
@@ -2002,6 +1998,25 @@ impl IoLocalShell {
         self.dirty.mark_dirty();
     }
 
+    /// Open the dashboard app at one of its views, whatever is in front.
+    fn open_dashboard_at(&mut self, view: DashboardView, registry: &mut impl AppRegistry) {
+        // The view is in the snapshot for this one `on_enter` and no longer.
+        self.sys.launch_view = Some(view);
+        if self.active_app == AppId::Dashboard && self.app_entered && self.power_state == PowerState::Active {
+            registry.on_enter(AppId::Dashboard, &self.sys);
+            self.dirty.mark_dirty();
+        } else {
+            if self.active_app == AppId::Dashboard {
+                // Already the app in front, but the display is dark: `open_app_internal` would
+                // light it without telling the app which view is wanted.
+                registry.on_enter(AppId::Dashboard, &self.sys);
+                self.app_entered = true;
+            }
+            self.open_app_internal(AppId::Dashboard, (VIEWPORT_CX, VIEWPORT_CY), registry);
+        }
+        self.sys.launch_view = None;
+    }
+
     fn open_app_internal(
         &mut self,
         target: AppId,
@@ -2215,15 +2230,7 @@ impl IoLocalShell {
                     self.open_app_internal(AppId::Hub, (VIEWPORT_CX, VIEWPORT_CY), registry);
                 }
                 ShellCmd::OpenDashboard(view) => {
-                    // The view is in the snapshot for this one `on_enter` and no longer.
-                    self.sys.launch_view = Some(view);
-                    if self.active_app == AppId::Dashboard && self.app_entered {
-                        registry.on_enter(AppId::Dashboard, &self.sys);
-                        self.dirty.mark_dirty();
-                    } else {
-                        self.open_app_internal(AppId::Dashboard, (VIEWPORT_CX, VIEWPORT_CY), registry);
-                    }
-                    self.sys.launch_view = None;
+                    self.open_dashboard_at(view, registry);
                 }
                 ShellCmd::CloseApp => {
                     let was_handoff = self.sys.handoff_active;

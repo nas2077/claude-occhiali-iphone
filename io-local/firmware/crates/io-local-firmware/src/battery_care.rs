@@ -262,7 +262,7 @@ impl Care {
                     }
                 );
                 if hold == Some(Hold::OverVoltage) {
-                    tell("Charging stopped", if side == 0 { "The left battery is over voltage" } else { "The right battery is over voltage" });
+                    tell("Ricarica fermata", if side == 0 { "Batteria sinistra: tensione alta" } else { "Batteria destra: tensione alta" });
                 }
             }
         }
@@ -288,7 +288,7 @@ impl Care {
             // Told once a start; the log has every time.
             if !self.told_imbalance {
                 self.told_imbalance = true;
-                tell("Batteries uneven", if batteries.left.voltage_mv < batteries.right.voltage_mv { "The left one is much lower" } else { "The right one is much lower" });
+                tell("Batterie diverse", if batteries.left.voltage_mv < batteries.right.voltage_mv { "La sinistra è molto più scarica" } else { "La destra è molto più scarica" });
             }
         }
     }
@@ -300,9 +300,9 @@ impl Care {
                 Climate::Fine => {}
                 // Coming down from too hot, they need not be told that it is warm.
                 Climate::Warm if EXTREME.load(Relaxed) => {}
-                Climate::Warm => tell("Batteries are hot", "Cool the glasses down"),
-                Climate::TooHot => tell("Too hot", "Resting until the batteries cool"),
-                Climate::TooCold => tell("Too cold", "Resting until the batteries warm up"),
+                Climate::Warm => tell("Batterie calde", "Fai raffreddare gli occhiali"),
+                Climate::TooHot => tell("Troppo caldi", "Mi fermo finché si raffreddano"),
+                Climate::TooCold => tell("Troppo freddi", "Mi fermo finché si scaldano"),
             }
             if climate.extreme() != EXTREME.load(Relaxed) {
                 EXTREME.store(climate.extreme(), Relaxed);

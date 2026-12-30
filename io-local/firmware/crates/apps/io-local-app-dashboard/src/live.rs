@@ -182,12 +182,12 @@ pub fn draw<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveL
     if rewound_s == 0 {
         // A lit dot: this is happening now.
         painter.fill_circle(TEXT_X + 4.0, HEADER_Y, 3.0, luma::BRIGHT, 255);
-        painter.draw_text("LIVE", TEXT_X + 13.0, HEADER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
+        painter.draw_text("DAL VIVO", TEXT_X + 13.0, HEADER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
     } else {
         let mut back = String::<16>::new();
         span_words(rewound_s, &mut back);
-        painter.draw_text("REWIND", TEXT_X, HEADER_Y, SMALL_SIZE, luma::TEXT, 255, TextAlign::Left);
-        let x = TEXT_X + painter.measure_text("REWIND", SMALL_SIZE).0 + 8.0;
+        painter.draw_text("INDIETRO", TEXT_X, HEADER_Y, SMALL_SIZE, luma::TEXT, 255, TextAlign::Left);
+        let x = TEXT_X + painter.measure_text("INDIETRO", SMALL_SIZE).0 + 8.0;
         painter.draw_text(&back, x, HEADER_Y, BODY_SIZE, luma::BRIGHT, 255, TextAlign::Left);
         let x = x + painter.measure_text(&back, BODY_SIZE).0 + 14.0;
         painter.draw_text(paused, x, HEADER_Y, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);

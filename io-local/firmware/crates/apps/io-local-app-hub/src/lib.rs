@@ -58,15 +58,15 @@ const fn view(view: DashboardView, icon: MenuIcon, label: &'static str) -> MenuI
 /// the apps that run on the phone, and Settings last, where one step back from the first item finds it. No Music: the glasses
 /// have no speaker, and the launcher this replaces had no tile for it either.
 pub const MENU_ITEMS: [MenuItem; 9] = [
-    app(AppId::Dashboard, MenuIcon::Dashboard, "Dashboard"),
-    view(DashboardView::Todos, MenuIcon::Todos, "To-dos"),
-    view(DashboardView::Live, MenuIcon::Live, "Live"),
-    view(DashboardView::Agents, MenuIcon::Agents, "Agents"),
-    view(DashboardView::Day, MenuIcon::Day, "Day"),
-    app(AppId::Nav, MenuIcon::Navigation, "Navigation"),
-    app(AppId::Reader, MenuIcon::Reader, "Reader"),
-    app(AppId::Hosted, MenuIcon::Apps, "Apps"),
-    app(AppId::Settings, MenuIcon::Settings, "Settings"),
+    app(AppId::Dashboard, MenuIcon::Dashboard, "Home"),
+    view(DashboardView::Todos, MenuIcon::Todos, "Da fare"),
+    view(DashboardView::Live, MenuIcon::Live, "Dal vivo"),
+    view(DashboardView::Agents, MenuIcon::Agents, "Agenti"),
+    view(DashboardView::Day, MenuIcon::Day, "Giornata"),
+    app(AppId::Nav, MenuIcon::Navigation, "Navigatore"),
+    app(AppId::Reader, MenuIcon::Reader, "Lettura"),
+    app(AppId::Hosted, MenuIcon::Apps, "App"),
+    app(AppId::Settings, MenuIcon::Settings, "Impostazioni"),
 ];
 
 /// The item the menu opens on, always: so everything else is in a known place from it, and a
@@ -365,14 +365,14 @@ impl IoLocalApp for HubApp {
         // One line of words. Captions are never dimmer than the text tier.
         let mut opening = String::<48>::new();
         let hint = if ring.is_some() {
-            let _ = opening.push_str("Opening ");
+            let _ = opening.push_str("Apro ");
             let _ = opening.push_str(MENU_ITEMS[sel].label);
-            let _ = opening.push_str("  \u{b7}  look away to cancel");
+            let _ = opening.push_str("  \u{b7}  guarda altrove per annullare");
             opening.as_str()
         } else if self.menu.walking() {
-            "Walking  \u{b7}  turn the crown to choose"
+            "Cammini  \u{b7}  scegli con la rotella"
         } else {
-            "Press: open  \u{b7}  press twice: dashboard"
+            "Premi: apri  \u{b7}  due volte: Claude"
         };
         painter.draw_text(hint, VIEWPORT_CX, HINT_Y, 16, TEXT, 255, TextAlign::Center);
     }

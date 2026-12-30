@@ -238,7 +238,7 @@ pub(crate) fn lay(layout: &Layout<'_>, w: &Widget, facts: &Facts<'_>, hot: bool,
                 return;
             }
             let Some(event) = facts.next else {
-                pen.text(if facts.any_event { "Nothing more today" } else { "No events today" }, x0 as f32, y0 + 4, 22, tone, Align::Left);
+                pen.text(if facts.any_event { "Per oggi basta" } else { "Oggi nessun impegno" }, x0 as f32, y0 + 4, 22, tone, Align::Left);
                 return;
             };
             let wait = facts.wait().unwrap_or(0);
@@ -260,7 +260,7 @@ pub(crate) fn lay(layout: &Layout<'_>, w: &Widget, facts: &Facts<'_>, hot: bool,
                     pen.numerals(&time, x, y0 + 8, 34, tone);
                     x += numerals_wide(&time, 34) + 16;
                 }
-                let _ = detail.push_str("in ");
+                let _ = detail.push_str("tra ");
                 span(wait, &mut detail);
             }
             buf.clear();
@@ -285,7 +285,7 @@ pub(crate) fn lay(layout: &Layout<'_>, w: &Widget, facts: &Facts<'_>, hot: bool,
         Kind::List => list(pen, w, facts, hot, line, size, hits),
         Kind::Note => {
             let Some((at, notice, age)) = notices(facts, w).next() else {
-                pen.text(if facts.board.notices().is_empty() { "No notifications" } else { "Nothing new" }, x0 as f32, y0 + 12, 22, tone, Align::Left);
+                pen.text(if facts.board.notices().is_empty() { "Nessuna notifica" } else { "Niente di nuovo" }, x0 as f32, y0 + 12, 22, tone, Align::Left);
                 return;
             };
             let age = ago(age);
@@ -343,9 +343,9 @@ pub(crate) fn lay(layout: &Layout<'_>, w: &Widget, facts: &Facts<'_>, hot: bool,
             }
             if !any {
                 let words = match (facts.board.notices().is_empty(), w.extra) {
-                    (true, _) => "No notifications",
-                    (false, 0) => "Nothing earlier",
-                    _ => "Nothing new",
+                    (true, _) => "Nessuna notifica",
+                    (false, 0) => "Niente di prima",
+                    _ => "Niente di nuovo",
                 };
                 pen.text(words, x0 as f32, y0, size, sized, Align::Left);
             }
@@ -355,7 +355,7 @@ pub(crate) fn lay(layout: &Layout<'_>, w: &Widget, facts: &Facts<'_>, hot: bool,
                 return;
             }
             if !facts.has_music() {
-                pen.text("Nothing playing", x0 as f32, y0, size, sized, Align::Left);
+                pen.text("Niente musica", x0 as f32, y0, size, sized, Align::Left);
                 return;
             }
             let song = crate::playing();
@@ -534,13 +534,13 @@ fn list(pen: &mut Pen<'_, '_>, w: &Widget, facts: &Facts<'_>, hot: bool, line: u
             return;
         }
         match w.field {
-            field::AGENDA => pen.text("Nothing more today", x0 as f32, y0, size, tone, Align::Left),
-            field::AGENTS => pen.text("No agents running", x0 as f32, y0, size, tone, Align::Left),
+            field::AGENDA => pen.text("Per oggi basta", x0 as f32, y0, size, tone, Align::Left),
+            field::AGENTS => pen.text("Nessun agente al lavoro", x0 as f32, y0, size, tone, Align::Left),
             // Today with an event ahead that the list leaves out is not done.
             field::TODAY if facts.next.is_some() => {}
             _ => {
                 pen.done_mark((x0 + 8) as f32, y0 as f32 + line as f32 / 2.0, tone);
-                pen.text("All done", (x0 + 24) as f32, y0, size, tone, Align::Left);
+                pen.text("Tutto fatto", (x0 + 24) as f32, y0, size, tone, Align::Left);
             }
         }
         return;
@@ -574,7 +574,7 @@ fn list(pen: &mut Pen<'_, '_>, w: &Widget, facts: &Facts<'_>, hot: bool, line: u
         let mut words = String::<16>::new();
         let last = at + 1 == w.rows as usize && more > 0;
         if last {
-            let _ = write!(words, "+{} more", more);
+            let _ = write!(words, "+{} altre", more);
         } else {
             let _ = words.push_str(due);
         }

@@ -38,9 +38,9 @@ impl LongPressTarget {
     #[inline]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::EndHandoff => "End Cast",
-            Self::ExitToHub => "Back to Home",
-            Self::Sleep => "Hold to Sleep",
+            Self::EndHandoff => "Interrompi",
+            Self::ExitToHub => "Torna alla home",
+            Self::Sleep => "Tieni per spegnere",
         }
     }
 }

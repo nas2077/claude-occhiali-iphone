@@ -232,9 +232,31 @@ const fn fallback_mode(size_px: u8) -> (usize, bool) {
     }
 }
 
+/// The built-in letters have no accents: an accented one is drawn as the plain one.
+const fn unaccented(ch: char) -> char {
+    match ch {
+        '\u{c0}'..='\u{c5}' => 'A',
+        '\u{c8}'..='\u{cb}' => 'E',
+        '\u{cc}'..='\u{cf}' => 'I',
+        '\u{d2}'..='\u{d6}' => 'O',
+        '\u{d9}'..='\u{dc}' => 'U',
+        '\u{e0}'..='\u{e5}' => 'a',
+        '\u{e8}'..='\u{eb}' => 'e',
+        '\u{ec}'..='\u{ef}' => 'i',
+        '\u{f2}'..='\u{f6}' => 'o',
+        '\u{f9}'..='\u{fc}' => 'u',
+        '\u{c7}' => 'C',
+        '\u{e7}' => 'c',
+        '\u{d1}' => 'N',
+        '\u{f1}' => 'n',
+        other => other,
+    }
+}
+
 /// Fallback horizontal advance width in pixels for `ch` at `size_px`.
 #[inline]
 pub fn fallback_advance_x(ch: char, size_px: u8) -> f32 {
+    let ch = unaccented(ch);
     let code = ch as u32;
     if (code >= ASCII_FIRST as u32 && code <= ASCII_LAST as u32) || ch == '\u{00A0}' {
         let (scale, big) = fallback_mode(size_px);
@@ -265,6 +287,7 @@ pub fn rasterize_fallback(
     out: &mut [u8],
     out_stride: usize,
 ) -> RasterMetrics {
+    let ch = unaccented(ch);
     let code = ch as u32;
     let advance_x = fallback_advance_x(ch, size_px);
     if ch == ' ' || ch == '\u{00A0}' || ch == '\u{3000}' || code < ASCII_FIRST as u32 {

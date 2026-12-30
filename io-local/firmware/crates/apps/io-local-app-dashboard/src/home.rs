@@ -7,6 +7,7 @@ use heapless::{String, Vec};
 use io_local_app_sdk::SystemSnapshot;
 
 use crate::board::*;
+use crate::italiano;
 
 /// The working day the bar under the date spans, in minutes after midnight.
 pub const DAY_START: u16 = 8 * 60;
@@ -67,13 +68,14 @@ pub(crate) fn cut_once<'a>(text: &'a str, part: &str) -> Option<(&'a str, &'a st
     Some((&text[..at], &text[at + part.len()..]))
 }
 
-/// ASCII only: the built-in font has no degree sign or middle dot.
+/// The letters of Italian and the plain ones: a degree sign goes and a middle dot is a dash.
 pub(crate) fn plain<const N: usize>(text: &str, out: &mut String<N>) {
     for c in text.chars() {
         let c = match c {
             '\u{b0}' => continue,
             '\u{b7}' => '-',
-            c if c.is_ascii() => c,
+            c if c.is_ascii() || ('\u{c0}'..='\u{ff}').contains(&c) => c,
+            '\u{2018}' | '\u{2019}' => '\'',
             _ => continue,
         };
         if out.push(c).is_err() {
@@ -85,11 +87,9 @@ pub(crate) fn plain<const N: usize>(text: &str, out: &mut String<N>) {
 /// "3:35", or with `half` "3:35 PM".
 pub fn clock_words<const N: usize>(minute: u16, half: bool, out: &mut String<N>) {
     let (hour, minute) = ((minute / 60) % 24, minute % 60);
-    let shown = if hour % 12 == 0 { 12 } else { hour % 12 };
-    let _ = write!(out, "{}:{:02}", shown, minute);
-    if half {
-        let _ = out.push_str(if hour < 12 { " AM" } else { " PM" });
-    }
+    // In Italian the day has 24 hours, so there is no half to name.
+    let _ = half;
+    let _ = write!(out, "{}:{:02}", hour, minute);
 }
 
 /// "8 min", "1h", "1h 20m".
@@ -168,11 +168,11 @@ pub(crate) fn rain(text: &str, now: u16) -> Option<Rain> {
     let first = bars.iter().position(|bar| *bar > 0)?;
     let mut words = String::new();
     if first > 0 {
-        let _ = write!(words, "Rain in {} min", first * 5);
+        let _ = write!(words, "Pioggia tra {} min", first * 5);
     } else if let Some(dry) = bars.iter().position(|bar| *bar == 0) {
-        let _ = write!(words, "Rain for {} min", dry * 5);
+        let _ = write!(words, "Pioggia per {} min", dry * 5);
     } else {
-        let _ = words.push_str("Raining");
+        let _ = words.push_str("Piove");
     }
     Some(Rain { words, bars })
 }
@@ -183,10 +183,10 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     let mut home = Home::default();
 
     clock_words(now, false, &mut home.clock);
-    home.half = if sys.hour < 12 { "AM" } else { "PM" };
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    home.half = "";
+    const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
     let month = MONTHS.get(sys.month.wrapping_sub(1) as usize).copied().unwrap_or("");
-    let _ = write!(home.date, "{}, {} {}", sys.weekday_zh(), month, sys.day);
+    let _ = write!(home.date, "{} {} {}", sys.weekday_it(), sys.day, month);
     let along = |minute: u16| (minute.clamp(DAY_START, DAY_END) - DAY_START) as f32 / (DAY_END - DAY_START) as f32;
     if (DAY_START..=DAY_END).contains(&now) {
         home.day = Some(along(now));
@@ -208,13 +208,13 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     for c in degrees.chars().filter(|c| c.is_ascii_digit() || *c == '-') {
         let _ = home.degrees.push(c);
     }
-    plain(sky, &mut home.sky);
+    plain(italiano::sky(sky), &mut home.sky);
     plain(range, &mut home.range);
     home.rain = rain(text(FIELD_RAIN), now);
     plain(text(FIELD_PLACE), &mut home.place);
     if let Ok(minute) = text(FIELD_SUN).parse::<u16>() {
         if minute > now {
-            let _ = home.sunset.push_str("Sunset ");
+            let _ = home.sunset.push_str("Tramonto ");
             clock_words(minute, true, &mut home.sunset);
         }
     }
@@ -223,14 +223,14 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     // Before either: that the phone is keeping nothing it hears, and for how much longer.
     let battery = sys.battery_left_pct.min(sys.battery_right_pct);
     if let Some((left, _)) = board.paused(now) {
-        let _ = write!(home.corner, "PAUSED {}m", left);
+        let _ = write!(home.corner, "IN PAUSA {}m", left);
         home.corner_bright = true;
         if !text(FIELD_MODE).is_empty() {
             let _ = home.corner.push_str(" - ");
             plain(text(FIELD_MODE), &mut home.corner);
         }
     } else if battery <= LOW_BATTERY {
-        let _ = write!(home.corner, "Battery {}%", battery);
+        let _ = write!(home.corner, "Batteria {}%", battery);
         home.corner_bright = true;
     } else {
         plain(text(FIELD_MODE), &mut home.corner);
@@ -240,33 +240,33 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     let (first, after) = (entries.next(), entries.next());
     match first {
         Some(entry) if entry.start <= now => {
-            home.label = "NOW";
+            home.label = "ORA";
             plain(entry.title, &mut home.title);
-            let _ = home.sub.push_str("ends in ");
+            let _ = home.sub.push_str("finisce tra ");
             span_words(entry.end - now, &mut home.sub);
             if let Some(next) = after {
-                let _ = home.sub.push_str(" - then ");
+                let _ = home.sub.push_str(" - poi ");
                 plain(next.title, &mut home.sub);
             }
             let length = (entry.end - entry.start).max(1) as f32;
             home.progress = Some((now - entry.start) as f32 / length);
         }
         Some(entry) => {
-            home.label = "NEXT";
+            home.label = "DOPO";
             plain(entry.title, &mut home.title);
             let away = entry.start - now;
-            let _ = home.sub.push_str("in ");
+            let _ = home.sub.push_str("tra ");
             span_words(away, &mut home.sub);
             match entry.leave {
                 Some(leave) if leave <= now => {
-                    let _ = home.sub.push_str(" - leave now");
+                    let _ = home.sub.push_str(" - parti ora");
                 }
                 Some(leave) => {
-                    let _ = home.sub.push_str(" - leave by ");
+                    let _ = home.sub.push_str(" - parti entro le ");
                     clock_words(leave, false, &mut home.sub);
                 }
                 None => {
-                    let _ = home.sub.push_str(" - at ");
+                    let _ = home.sub.push_str(" - alle ");
                     clock_words(entry.start, true, &mut home.sub);
                 }
             }
@@ -277,17 +277,17 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
             let line = text(FIELD_NEXT_EVENT);
             let line = line.strip_prefix("Next: ").unwrap_or(line);
             if !line.is_empty() {
-                home.label = "NEXT";
+                home.label = "DOPO";
                 let (title, when) = cut_once(line, " \u{b7} ").unwrap_or((line, ""));
                 plain(title, &mut home.title);
                 plain(when, &mut home.sub);
             } else if sys.ble_connected {
-                home.label = "TODAY";
-                let _ = home.title.push_str("Nothing scheduled");
+                home.label = "OGGI";
+                let _ = home.title.push_str("Nessun impegno");
             } else {
-                home.label = "PHONE";
-                let _ = home.title.push_str("Not connected");
-                let _ = home.sub.push_str("Open Lens on your phone.");
+                home.label = "TELEFONO";
+                let _ = home.title.push_str("Non collegato");
+                let _ = home.sub.push_str("Apri l'app sul telefono.");
             }
         }
     }
@@ -295,14 +295,14 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     // Two rows: an agent that is waiting comes before anything else.
     let agents = text(FIELD_AGENTS);
     let waiting = cut_once(agents, " - ").map_or(agents, |(first, _)| first);
-    home.section = "REMINDERS";
+    home.section = "PROMEMORIA";
     if waiting.starts_with("Needs you") || waiting.ends_with("need you") {
-        home.section = "NEEDS YOU";
+        home.section = "TI ASPETTA";
         let mut row = Row { urgent: true, ..Row::default() };
         match waiting.strip_prefix("Needs you: ") {
             Some(name) => {
                 plain(name, &mut row.text);
-                let _ = row.text.push_str(" is waiting for you");
+                let _ = row.text.push_str(" ti aspetta");
             }
             None => plain(waiting, &mut row.text),
         }
@@ -311,7 +311,7 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     for todo in board.todos() {
         let mut row = Row::default();
         plain(&todo.title, &mut row.text);
-        plain(&todo.due, &mut row.when);
+        italiano::due(&todo.due, &mut row.when);
         if home.rows.push(row).is_err() {
             break;
         }
@@ -320,7 +320,7 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
     // The bottom: new notifications, else the newest thing Lens thought worth reading.
     let unread = board.unread();
     if unread > 0 {
-        let _ = write!(home.foot_label, "{} NEW", unread);
+        let _ = write!(home.foot_label, "{} NUOVE", unread);
         for notice in board.notices().iter().take(unread.min(3)) {
             if !home.foot.is_empty() {
                 let _ = home.foot.push_str(", ");
@@ -332,7 +332,7 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
             plain(&notice.from, &mut home.foot);
         }
     } else if !text(FIELD_HIGHLIGHT).is_empty() {
-        let _ = home.foot_label.push_str("JUST NOW");
+        let _ = home.foot_label.push_str("ADESSO");
         plain(text(FIELD_HIGHLIGHT), &mut home.foot);
     }
     home

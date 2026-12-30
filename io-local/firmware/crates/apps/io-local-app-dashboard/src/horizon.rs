@@ -96,7 +96,7 @@ pub fn draw_day<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, day: &Day,
         let clear = day.now.is_none_or(|now| (at - x(now)).abs() > 16.0);
         if big && hour != DAY_FROM_H && hour != DAY_TO_H && clear {
             let mut label = String::<4>::new();
-            let _ = write!(label, "{}", if hour % 12 == 0 { 12 } else { hour % 12 });
+            let _ = write!(label, "{}", hour % 24);
             painter.draw_text(&label, at, y + 14.0 + 16.0 * 0.8, 16, tier::TEXT, 255, TextAlign::Center);
         }
     }

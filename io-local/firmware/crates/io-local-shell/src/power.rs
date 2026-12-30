@@ -293,7 +293,7 @@ impl GlanceState {
             );
 
             let mut date_buf: String<20> = String::new();
-            let wd = sys.weekday_zh();
+            let wd = sys.weekday_it();
             if wd.is_empty() {
                 let _ = write!(date_buf, "{:02}/{:02}", sys.month, sys.day);
             } else {

@@ -77,12 +77,12 @@ impl AppId {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Hub => "Home",
-            Self::Nav => "Nav",
-            Self::Reader => "Reader",
-            Self::Music => "Music",
-            Self::Settings => "Settings",
-            Self::Dashboard => "Dashboard",
-            Self::Hosted => "Apps",
+            Self::Nav => "Navigatore",
+            Self::Reader => "Lettura",
+            Self::Music => "Musica",
+            Self::Settings => "Impostazioni",
+            Self::Dashboard => "Home",
+            Self::Hosted => "App",
         }
     }
 
@@ -360,6 +360,22 @@ impl SystemSnapshot {
         }
     }
 
+    /// The day of the week as the wearer reads it. (The phone's lines keep the English one,
+    /// which [`Self::weekday_zh`] is for.)
+    #[inline]
+    pub const fn weekday_it(&self) -> &'static str {
+        match self.weekday {
+            1 => "lun",
+            2 => "mar",
+            3 => "mer",
+            4 => "gio",
+            5 => "ven",
+            6 => "sab",
+            7 => "dom",
+            _ => "",
+        }
+    }
+
     #[inline]
     pub const fn distance_label(&self) -> &'static str {
         match self.distance_preset {
@@ -442,6 +458,8 @@ pub enum DashboardView {
     Agents,
     /// Today: the agenda and the meetings written up.
     Day,
+    /// Claude, listening as soon as it opens: what a double press of the crown means.
+    Claude,
 }
 
 /// Commands an [`IoLocalApp`] emits back to `io-local-shell`.

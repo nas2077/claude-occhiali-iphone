@@ -54,7 +54,7 @@ pub fn build_demo_summary(elapsed_s: f32, mode: NavDisplayMode) -> NavSummary {
         near_junction,
         mode,
         road_name: make_str("Fuxing Rd"),
-        eta_text: make_str("ETA 18:50"),
+        eta_text: make_str("Arrivo 18:50"),
     }
 }
 

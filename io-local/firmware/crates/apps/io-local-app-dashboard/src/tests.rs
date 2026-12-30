@@ -78,7 +78,7 @@ impl Glasses {
     fn out(&mut self) -> std::vec::Vec<DashboardAction> {
         let view = self.app.view();
         assert_eq!(self.up(), []);
-        assert_eq!((self.app.view(), self.footer().as_str()), (view, "Turn again to go back"));
+        assert_eq!((self.app.view(), self.footer().as_str()), (view, "Gira ancora per tornare"));
         self.up()
     }
 
@@ -144,12 +144,12 @@ fn the_dashboard_shows_the_clock_what_lens_is_doing_and_the_top_todos() {
     update_feed(FIELD_NEXT_EVENT, b"Roadmap review at 4:00 PM");
     rows(FIELD_TODO, 1, &["Send the deck\x1fTue 3:00 PM", "Call Sam\x1f", "Book flights\x1f", "Renew passport\x1f"]);
     let screen = glasses.screen();
-    assert_eq!(screen.header, "3:04 - REC 12m - Standup");
+    assert_eq!(screen.header, "15:04 - REC 12m - Standup");
     assert_eq!(
         glasses.body(),
         [
             "4 to-dos - 1 meeting written up today",
-            "- Send the deck - Tue 3:00 PM",
+            "- Send the deck - mar 15:00",
             "- Call Sam",
             "- Book flights",
             "Roadmap review at 4:00 PM",
@@ -164,20 +164,20 @@ fn something_fresh_takes_over_the_dashboard_and_midnight_reads_twelve() {
     glasses.sys.hour = 0;
     rows(FIELD_TODO, 1, &["Send the deck\x1f"]);
     update_feed(FIELD_HIGHLIGHT, b"Written up: Roadmap. We agreed to ship the relay first.");
-    update_feed(FIELD_TALLY, b"1 to-do");
-    assert_eq!(glasses.screen().header, "12:04 - BEACON");
+    update_feed(FIELD_TALLY, b"1 cosa da fare");
+    assert_eq!(glasses.screen().header, "0:04 - PRONTO");
     assert_eq!(
         glasses.body(),
-        ["Written up: Roadmap. We agreed to ship the relay first.", "1 to-do"]
+        ["Written up: Roadmap. We agreed to ship the relay first.", "1 cosa da fare"]
     );
 }
 
 #[test]
 fn an_empty_dashboard_says_whether_the_phone_is_there() {
     let mut glasses = Glasses::new();
-    assert_eq!(glasses.body(), ["Waiting for Lens on your phone."]);
+    assert_eq!(glasses.body(), ["Aspetto l'app sul telefono."]);
     glasses.sys.ble_connected = false;
-    assert_eq!(glasses.body(), ["Phone not connected. Open Lens."]);
+    assert_eq!(glasses.body(), ["Telefono non collegato. Apri l'app."]);
 }
 
 #[test]
@@ -199,15 +199,15 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
     // A turn brings up what the app menu has no item for.
     glasses.down();
     assert_eq!(glasses.app.view(), View::Menu);
-    assert_eq!(glasses.screen().header, "MORE");
-    assert_eq!(glasses.body(), ["> Notifications", "  Ask", "  Translate", "  Pause 30 min"]);
+    assert_eq!(glasses.screen().header, "ALTRO");
+    assert_eq!(glasses.body(), ["> Notifiche", "  Claude", "  Traduci", "  Pausa 30 min"]);
     glasses.press();
     assert_eq!(glasses.app.view(), View::Notices);
-    assert_eq!(glasses.body(), ["Nothing from your phone yet."]);
+    assert_eq!(glasses.body(), ["Ancora niente dal telefono."]);
     glasses.out();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.down();
-    assert!(glasses.body().iter().any(|row| row == "> Ask"));
+    assert!(glasses.body().iter().any(|row| row == "> Claude"));
     glasses.up();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.out();
@@ -245,16 +245,16 @@ fn pressing_a_todo_reports_it_done_and_takes_it_off_the_list() {
     let mut glasses = Glasses::new();
     rows(FIELD_TODO, 7, &["Send the deck\x1f", "Call Sam\x1fWed", "Book flights\x1f"]);
     glasses.open(2);
-    assert_eq!(glasses.screen().header, "TO-DOS - 3");
-    assert_eq!(glasses.body(), ["> Send the deck", "  Call Sam - Wed", "  Book flights"]);
+    assert_eq!(glasses.screen().header, "COSE DA FARE - 3");
+    assert_eq!(glasses.body(), ["> Send the deck", "  Call Sam - mer", "  Book flights"]);
     glasses.down();
     assert_eq!(glasses.press(), [action(Kind::TodoDone, 1, 7, 0)]);
     assert_eq!(glasses.body(), ["  Send the deck", "> Book flights"]);
-    assert_eq!(glasses.footer(), "Done: Call Sam");
+    assert_eq!(glasses.footer(), "Fatto: Call Sam");
 
     // The rows no longer match what the phone has, so a second press waits for its next list.
     assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.footer(), "Updating. Try again.");
+    assert_eq!(glasses.footer(), "Sto aggiornando, riprova.");
     rows(FIELD_TODO, 8, &["Send the deck\x1f", "Book flights\x1f"]);
     assert_eq!(glasses.press(), [action(Kind::TodoDone, 1, 8, 0)]);
     assert_eq!(glasses.body(), ["> Send the deck"]);
@@ -280,7 +280,7 @@ fn without_the_phone_nothing_is_reported_or_changed() {
     glasses.sys.ble_connected = false;
     assert_eq!(glasses.press(), []);
     assert_eq!(glasses.body(), ["> Send the deck"]);
-    assert_eq!(glasses.footer(), "Phone not connected.");
+    assert_eq!(glasses.footer(), "Telefono non collegato.");
 }
 
 #[test]
@@ -295,20 +295,20 @@ fn a_meeting_shows_its_summary_and_a_press_swaps_to_its_action_items() {
     update_feed(FIELD_AGENDA, b"930 960 - Design review\n1020 1050 - Supplier call");
     glasses.open(3);
     // The day first: what is still to come, and that there is more a turn away.
-    assert_eq!(glasses.screen().header, "TODAY");
-    assert_eq!(glasses.body(), ["3:30 PM - Design review", "5:00 PM - Supplier call"]);
-    assert_eq!(glasses.screen().footer, "Turn: the meetings written up");
+    assert_eq!(glasses.screen().header, "OGGI");
+    assert_eq!(glasses.body(), ["15:30 - Design review", "17:00 - Supplier call"]);
+    assert_eq!(glasses.screen().footer, "Gira: le riunioni scritte");
     assert_eq!(glasses.press(), []);
     glasses.down();
-    assert_eq!(glasses.screen().header, "MEETING 1/2 - Tue 3:00 PM");
+    assert_eq!(glasses.screen().header, "RIUNIONE 1/2 - mar 15:00");
     assert_eq!(glasses.body(), ["Roadmap", "We agreed the plan."]);
     assert_eq!(glasses.press(), []);
     assert_eq!(glasses.body(), ["Roadmap", "Send the deck. Book the room."]);
     glasses.down();
-    assert_eq!(glasses.screen().header, "MEETING 2/2 - Mon 9:30 AM");
+    assert_eq!(glasses.screen().header, "RIUNIONE 2/2 - lun 9:30");
     assert_eq!(glasses.body(), ["Standup", "Nothing blocked."]);
     glasses.press();
-    assert_eq!(glasses.body(), ["Standup", "No action items."]);
+    assert_eq!(glasses.body(), ["Standup", "Niente da fare dopo."]);
 }
 
 fn with_agents(glasses: &mut Glasses) {
@@ -321,23 +321,23 @@ fn with_agents(glasses: &mut Glasses) {
 fn opening_an_agent_asks_for_what_it_said_and_offers_ways_to_answer() {
     let mut glasses = Glasses::new();
     with_agents(&mut glasses);
-    assert_eq!(glasses.body(), ["> relay - needs you", "  glasses firmware - working"]);
+    assert_eq!(glasses.body(), ["> relay - ti aspetta", "  glasses firmware - working"]);
     glasses.down();
     assert_eq!(glasses.press(), [action(Kind::AgentOpen, 1, 5, 0)]);
     assert_eq!(glasses.screen().header, "glasses firmware - working");
-    assert_eq!(glasses.body(), ["Reading what it said...", "[Speak]  Yes  Continue  No  Stop  Output"]);
+    assert_eq!(glasses.body(), ["Leggo cosa ha detto...", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
     update(FIELD_AGENT_REPLY, 1, 2, 5, b"All 14 emulator tests pass.");
     assert_eq!(glasses.body()[0], "All 14 emulator tests pass.");
 
     glasses.down();
     glasses.down();
-    assert_eq!(glasses.body()[1], "Speak  Yes  [Continue]  No  Stop  Output");
+    assert_eq!(glasses.body()[1], "Parla  Yes  [Continue]  No  Stop  Schermo");
     assert_eq!(glasses.press(), [action(Kind::AgentReply, 1, 5, 1)]);
-    assert_eq!(glasses.footer(), "Sent: Continue");
+    assert_eq!(glasses.footer(), "Inviato: Continue");
     for _ in 0..9 {
         glasses.down();
     }
-    assert_eq!(glasses.body()[1], "Speak  Yes  Continue  No  Stop  [Output]");
+    assert_eq!(glasses.body()[1], "Parla  Yes  Continue  No  Stop  [Schermo]");
     for _ in 0..5 {
         glasses.up();
     }
@@ -354,22 +354,22 @@ fn speaking_to_an_agent_goes_listen_draft_send() {
     assert_eq!(glasses.press(), [action(Kind::Listen, 0, 5, 1)]);
 
     update_feed(FIELD_VOICE, b"listening");
-    assert_eq!(glasses.screen().header, "SPEAK - relay");
-    assert_eq!(glasses.body()[0], "Listening on your phone...");
+    assert_eq!(glasses.screen().header, "PARLA - relay");
+    assert_eq!(glasses.body()[0], "Ti ascolto...");
     assert_eq!(glasses.press(), [action(Kind::StopListening, 0, 0, 0)]);
 
     update_feed(FIELD_VOICE, b"thinking");
     assert_eq!(glasses.press(), []);
 
-    update_feed(FIELD_VOICE, b"idle");
+    update_feed(FIELD_VOICE, b"fermo");
     update_feed(FIELD_DRAFT, b"Yes, go ahead and merge it.");
     assert_eq!(glasses.body(), ["Yes, go ahead and merge it."]);
-    assert_eq!(glasses.footer(), "Press: send - turn: discard");
+    assert_eq!(glasses.footer(), "Premi: invia - gira: annulla");
     assert_eq!(glasses.press(), [action(Kind::SendDraft, 0, 0, 0)]);
-    assert_eq!(glasses.footer(), "Sending...");
+    assert_eq!(glasses.footer(), "Invio...");
 
     update_feed(FIELD_DRAFT, b"");
-    assert_eq!(glasses.screen().header, "relay - needs you");
+    assert_eq!(glasses.screen().header, "relay - ti aspetta");
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn turning_the_crown_throws_a_draft_away_and_a_tap_on_the_temple_does_not() {
     glasses.open(6);
     assert_eq!(glasses.press(), [action(Kind::Listen, 0, 0, 0)]);
     update_feed(FIELD_DRAFT, b"What is on my calendar tomorrow?");
-    assert_eq!(glasses.screen().header, "SPEAK - ASK");
+    assert_eq!(glasses.screen().header, "PARLA - CLAUDE");
     assert_eq!(glasses.down(), [action(Kind::DiscardDraft, 0, 0, 0)]);
     assert_eq!(glasses.app.view(), View::Ask);
 
@@ -400,7 +400,7 @@ fn turning_the_crown_throws_a_draft_away_and_a_tap_on_the_temple_does_not() {
 fn ask_shows_the_last_question_and_answer() {
     let mut glasses = Glasses::new();
     glasses.open(6);
-    assert_eq!(glasses.body(), ["Ask a question out loud. Your phone listens."]);
+    assert_eq!(glasses.body(), ["Fai una domanda a voce. Ti ascolto."]);
     update_feed(FIELD_LAST_QUESTION, b"What is on my calendar tomorrow?");
     update_feed(FIELD_LAST_ANSWER, b"Two things: standup at 10 and the roadmap review at 4.");
     assert_eq!(
@@ -413,12 +413,12 @@ fn ask_shows_the_last_question_and_answer() {
 fn translate_is_switched_on_and_off_by_a_press_and_off_by_leaving() {
     let mut glasses = Glasses::new();
     glasses.open(5);
-    assert_eq!(glasses.screen().header, "TRANSLATE - off");
+    assert_eq!(glasses.screen().header, "TRADUCI - spento");
     assert_eq!(glasses.press(), [action(Kind::Translate, 0, 0, 1)]);
     update_feed(FIELD_VOICE, b"translating");
     update_feed(FIELD_TRANSLATION, b"Where is the station?");
     update_feed(FIELD_HEARD, b"Wo ist der Bahnhof?");
-    assert_eq!(glasses.screen().header, "TRANSLATE - listening on phone");
+    assert_eq!(glasses.screen().header, "TRADUCI - ascolto");
     assert_eq!(glasses.body(), ["Where is the station?", "Wo ist der Bahnhof?"]);
     assert_eq!(glasses.press(), [action(Kind::Translate, 0, 0, 0)]);
     // Still translating while it asks.
@@ -434,7 +434,7 @@ fn the_phone_status_line_shows_until_the_glasses_have_something_to_say() {
     update_feed(FIELD_STATUS, b"Can't reach the desktop.");
     assert_eq!(glasses.footer(), "Can't reach the desktop.");
     glasses.press();
-    assert_eq!(glasses.footer(), "Done: a");
+    assert_eq!(glasses.footer(), "Fatto: a");
     let mut cmds = ShellCmdQueue::new();
     glasses.app.tick(3.5, &glasses.sys, &mut glasses.anim, &mut cmds);
     assert_eq!(glasses.footer(), "Can't reach the desktop.");
@@ -471,7 +471,7 @@ fn long_text_wraps_at_words_and_ends_with_dots_when_it_runs_out_of_room() {
     }
     assert_eq!(body[0], "word ".repeat(12).trim_end());
     assert!(body[3].starts_with("word word") && body[3].ends_with("..."));
-    assert!(body[4].starts_with("[Speak]"));
+    assert!(body[4].starts_with("[Parla]"));
 
     // One unbroken run wider than the screen is cut, not dropped.
     update(FIELD_AGENT_REPLY, 0, 2, 5, "x".repeat(200).as_bytes());
@@ -524,12 +524,12 @@ fn an_agents_output_opens_at_its_newest_lines_and_the_crown_scrolls_it() {
     }
     assert!(glasses.press().is_empty(), "the output is already on its way; opening it asks for nothing");
     assert_eq!(glasses.app.view(), View::Output);
-    assert_eq!(glasses.body(), ["Reading its window..."]);
+    assert_eq!(glasses.body(), ["Leggo la sua finestra..."]);
 
     let lines: std::vec::Vec<std::string::String> = (1..=12).map(|n| format!("line {n}")).collect();
     let borrowed: std::vec::Vec<&str> = lines.iter().map(|line| line.as_str()).collect();
     rows(FIELD_AGENT_OUTPUT, 1, &borrowed);
-    assert_eq!(glasses.screen().header, "relay - lines 8-12 of 12");
+    assert_eq!(glasses.screen().header, "relay - righe 8-12 di 12");
     assert_eq!(glasses.body(), ["line 8", "line 9", "line 10", "line 11", "line 12"]);
     glasses.up();
     assert_eq!(glasses.body()[0], "line 5");
@@ -752,31 +752,31 @@ fn the_home_screen_counts_down_to_the_next_meeting_from_its_own_clock() {
     update_feed(FIELD_MODE, b"REC 12m");
 
     let home = at(&mut glasses, 15, 4);
-    assert_eq!((home.clock.as_str(), home.half), ("3:04", "PM"));
-    assert_eq!((home.label, home.title.as_str()), ("NEXT", "Roadmap review"));
-    assert_eq!(home.sub, "in 56 min - leave by 3:35");
+    assert_eq!((home.clock.as_str(), home.half), ("15:04", ""));
+    assert_eq!((home.label, home.title.as_str()), ("DOPO", "Roadmap review"));
+    assert_eq!(home.sub, "tra 56 min - parti entro le 15:35");
     assert!((home.progress.unwrap() - 4.0 / 60.0).abs() < 0.001);
     assert_eq!(home.corner, "REC 12m");
     // The working day runs 8 to 6: 3:04 is 424 of its 600 minutes, and the meetings are marked.
     assert!((home.day.unwrap() - 424.0 / 600.0).abs() < 0.001);
     assert_eq!(home.ticks.len(), 2);
 
-    assert_eq!(at(&mut glasses, 15, 40).sub, "in 20 min - leave now");
-    assert_eq!(at(&mut glasses, 14, 40).label, "NOW");
+    assert_eq!(at(&mut glasses, 15, 40).sub, "tra 20 min - parti ora");
+    assert_eq!(at(&mut glasses, 14, 40).label, "ORA");
     let home = at(&mut glasses, 14, 52);
-    assert_eq!((home.label, home.title.as_str(), home.sub.as_str()), ("NOW", "Standup", "ends in 8 min - then Roadmap review"));
+    assert_eq!((home.label, home.title.as_str(), home.sub.as_str()), ("ORA", "Standup", "finisce tra 8 min - poi Roadmap review"));
     assert!((home.progress.unwrap() - 22.0 / 30.0).abs() < 0.001);
     let home = at(&mut glasses, 17, 10);
-    assert_eq!((home.title.as_str(), home.sub.as_str(), home.progress), ("Late one", "in 1h 10m - at 6:20 PM", None));
+    assert_eq!((home.title.as_str(), home.sub.as_str(), home.progress), ("Late one", "tra 1h 10m - alle 18:20", None));
 
     // After the last one, the phone's own line (which may be about tomorrow), then nothing.
     update_feed(FIELD_NEXT_EVENT, "Next: Dentist \u{b7} Wed 9:00 AM".as_bytes());
     let home = at(&mut glasses, 19, 0);
-    assert_eq!((home.label, home.title.as_str(), home.sub.as_str(), home.day), ("NEXT", "Dentist", "Wed 9:00 AM", None));
+    assert_eq!((home.label, home.title.as_str(), home.sub.as_str(), home.day), ("DOPO", "Dentist", "Wed 9:00 AM", None));
     update_feed(FIELD_NEXT_EVENT, b"");
-    assert_eq!(at(&mut glasses, 19, 0).title, "Nothing scheduled");
+    assert_eq!(at(&mut glasses, 19, 0).title, "Nessun impegno");
     glasses.sys.ble_connected = false;
-    assert_eq!(at(&mut glasses, 19, 0).title, "Not connected");
+    assert_eq!(at(&mut glasses, 19, 0).title, "Non collegato");
 }
 
 #[test]
@@ -789,11 +789,11 @@ fn the_home_screen_leaves_out_what_is_as_usual() {
     update_feed(FIELD_SUN, b"991");
     update_feed(FIELD_PLACE, "Z\u{fc}rich".as_bytes());
     let home = at(&mut glasses, 15, 4);
-    assert_eq!(home.place, "Zrich");
+    assert_eq!(home.place, "Zürich");
     // A low battery takes the corner from what the phone is doing.
-    assert_eq!((home.corner.as_str(), home.corner_bright), ("Battery 15%", true));
-    assert_eq!((home.degrees.as_str(), home.sky.as_str(), home.range.as_str()), ("64", "Clear", "H 68 L 54"));
-    assert_eq!((home.rain.clone(), home.sunset.as_str()), (None, "Sunset 4:31 PM"));
+    assert_eq!((home.corner.as_str(), home.corner_bright), ("Batteria 15%", true));
+    assert_eq!((home.degrees.as_str(), home.sky.as_str(), home.range.as_str()), ("64", "sereno", "H 68 L 54"));
+    assert_eq!((home.rain.clone(), home.sunset.as_str()), (None, "Tramonto 16:31"));
     assert_eq!(at(&mut glasses, 17, 0).sunset, "");
     assert!(home.rows.is_empty() && home.foot.is_empty());
 
@@ -802,12 +802,12 @@ fn the_home_screen_leaves_out_what_is_as_usual() {
     update_feed(FIELD_RAIN, b"890 000000257986");
     let home = at(&mut glasses, 15, 4);
     let rain = home.rain.unwrap();
-    assert_eq!((home.degrees.as_str(), rain.words.as_str()), ("58", "Rain in 20 min"));
+    assert_eq!((home.degrees.as_str(), rain.words.as_str()), ("58", "Pioggia tra 20 min"));
     // The same line with the mark turned into a dash, as an older Lens sends it.
     update_feed(FIELD_WEATHER, "Rain in 20 min - 58\u{b0}F".as_bytes());
     assert_eq!(at(&mut glasses, 15, 4).degrees.as_str(), "58");
     assert_eq!(rain.bars, [0, 0, 0, 0, 2, 5, 7, 9, 8, 6, 0, 0]);
-    assert_eq!(at(&mut glasses, 15, 31).rain.unwrap().words, "Rain for 20 min");
+    assert_eq!(at(&mut glasses, 15, 31).rain.unwrap().words, "Pioggia per 20 min");
     assert_eq!(at(&mut glasses, 16, 0).rain, None);
 }
 
@@ -817,29 +817,29 @@ fn an_agent_that_is_waiting_comes_before_the_todos_and_new_notifications_before_
     rows(FIELD_TODO, 1, &["Send the deck\x1foverdue 2h", "Call Sam\x1ftmrw", "Book flights\x1f"]);
     update_feed(FIELD_HIGHLIGHT, b"Written up: Standup.");
     let home = at(&mut glasses, 15, 4);
-    assert_eq!(home.section, "REMINDERS");
-    assert_eq!(home.rows.iter().map(|row| (row.text.as_str(), row.when.as_str())).collect::<std::vec::Vec<_>>(), [("Send the deck", "overdue 2h"), ("Call Sam", "tmrw")]);
-    assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("JUST NOW", "Written up: Standup."));
+    assert_eq!(home.section, "PROMEMORIA");
+    assert_eq!(home.rows.iter().map(|row| (row.text.as_str(), row.when.as_str())).collect::<std::vec::Vec<_>>(), [("Send the deck", "ritardo 2h"), ("Call Sam", "domani")]);
+    assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("ADESSO", "Written up: Standup."));
 
     update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     notified("Outlook", "Dana Wu", "Re: budget", 890);
     notified("Teams", "Priya", "Can you join the 4pm early?", 902);
     let home = at(&mut glasses, 15, 4);
-    assert_eq!(home.section, "NEEDS YOU");
-    assert_eq!((home.rows[0].urgent, home.rows[0].text.as_str(), home.rows[1].text.as_str()), (true, "relay is waiting for you", "Send the deck"));
-    assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("2 NEW", "Teams: Priya, Outlook: Dana Wu"));
+    assert_eq!(home.section, "TI ASPETTA");
+    assert_eq!((home.rows[0].urgent, home.rows[0].text.as_str(), home.rows[1].text.as_str()), (true, "relay ti aspetta", "Send the deck"));
+    assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("2 NUOVE", "Teams: Priya, Outlook: Dana Wu"));
 
     // The history is the first thing past the to-dos: newest first, and counted read.
     glasses.more();
-    assert_eq!(glasses.body()[0], "> Notifications (2)");
+    assert_eq!(glasses.body()[0], "> Notifiche (2)");
     glasses.press();
-    assert_eq!(glasses.screen().header, "NOTIFICATIONS - 2");
+    assert_eq!(glasses.screen().header, "NOTIFICHE - 2");
     assert_eq!(glasses.body(), ["> Teams - Priya - 2 min", "Can you join the 4pm early?", "  Outlook - Dana Wu - 14 min"]);
     glasses.down();
     assert_eq!(glasses.body(), ["  Teams - Priya - 2 min", "> Outlook - Dana Wu - 14 min", "Re: budget"]);
     glasses.press();
     assert_eq!(glasses.app.view(), View::Glance);
-    assert_eq!(at(&mut glasses, 15, 4).foot_label, "JUST NOW");
+    assert_eq!(at(&mut glasses, 15, 4).foot_label, "ADESSO");
     glasses.more();
     assert_eq!(glasses.app.view(), View::Menu);
 }
@@ -911,12 +911,12 @@ fn an_empty_live_page_says_what_will_show_there_and_how_to_leave() {
     glasses.open(1);
     assert_eq!(glasses.app.view(), View::Live);
     let screen = glasses.screen();
-    assert_eq!(screen.header, "LIVE");
+    assert_eq!(screen.header, "DAL VIVO");
     assert_eq!(
         glasses.body(),
-        ["Nothing heard yet.", "What is said near your phone shows here, and cards as they", "come up."]
+        ["Non ho ancora sentito niente.", "Qui appare quello che si dice vicino a te."]
     );
-    assert_eq!(screen.footer, "Press: home");
+    assert_eq!(screen.footer, "Premi: home");
     // Nothing to go back through: the crown does nothing, and a press leaves.
     glasses.up();
     glasses.down();
@@ -944,7 +944,7 @@ fn the_live_page_shows_the_newest_lines_and_marks_the_cards() {
     );
     let tones: std::vec::Vec<Tone> = glasses.screen().lines.iter().map(|line| line.tone).collect();
     assert_eq!(tones, [Tone::Dim, Tone::Bright, Tone::Bright, Tone::Bright]);
-    assert_eq!(glasses.footer(), "Turn up: rewind 15 s - press: home");
+    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - premi: home");
     // More than the page holds: the oldest go off the top, whole lines at a time.
     talk();
     assert_eq!(glasses.body().last().unwrap(), "heard at 40");
@@ -964,8 +964,8 @@ fn the_crown_rewinds_the_live_page_fifteen_seconds_a_click_and_comes_back() {
 
     assert!(glasses.up().is_empty(), "rewinding asks the phone for nothing");
     assert_eq!((last(&glasses), glasses.app.rewound_s()), ("heard at 25".into(), 15));
-    assert_eq!(glasses.screen().header, "LIVE - REWIND -15s");
-    assert_eq!(glasses.footer(), "Turn: 15 s steps - press: back to live");
+    assert_eq!(glasses.screen().header, "DAL VIVO - INDIETRO -15s");
+    assert_eq!(glasses.footer(), "Gira: passi di 15 s - premi: dal vivo");
     glasses.up();
     assert_eq!((last(&glasses), glasses.app.rewound_s()), ("heard at 10".into(), 30));
     // What arrives meanwhile does not move the page.
@@ -975,7 +975,7 @@ fn the_crown_rewinds_the_live_page_fifteen_seconds_a_click_and_comes_back() {
     assert_eq!((last(&glasses), glasses.app.rewound_s()), ("heard at 25".into(), 15));
     glasses.down();
     assert_eq!((last(&glasses), glasses.app.rewound_s()), ("said while looking back".into(), 0));
-    assert_eq!(glasses.screen().header, "LIVE");
+    assert_eq!(glasses.screen().header, "DAL VIVO");
 
     // No further back than the oldest line kept: 47 seconds is four clicks, the last a short one.
     for _ in 0..5 {
@@ -983,8 +983,8 @@ fn the_crown_rewinds_the_live_page_fifteen_seconds_a_click_and_comes_back() {
     }
     assert_eq!(glasses.app.rewound_s(), 60);
     assert_eq!(glasses.body(), ["heard at 0"]);
-    assert_eq!(glasses.screen().header, "LIVE - REWIND -1m");
-    assert_eq!(glasses.footer(), "That is as far back as it goes.");
+    assert_eq!(glasses.screen().header, "DAL VIVO - INDIETRO -1m");
+    assert_eq!(glasses.footer(), "Più indietro non c'è altro.");
     assert_eq!(glasses.app.view(), View::Live);
 }
 
@@ -1087,48 +1087,48 @@ fn the_menu_pauses_listening_for_half_an_hour_and_resumes_it() {
     for _ in 0..4 {
         glasses.down();
     }
-    assert_eq!(glasses.body().last().unwrap(), "> Pause 30 min");
-    assert_eq!(glasses.footer(), "Press: keep nothing heard for 30 min");
+    assert_eq!(glasses.body().last().unwrap(), "> Pausa 30 min");
+    assert_eq!(glasses.footer(), "Premi: non ascolto per 30 min");
     // Turning further does nothing and sends nothing: only a press does.
     assert_eq!(glasses.down(), []);
     assert_eq!(glasses.press(), [action(Kind::Pause, 0, 0, PAUSE_MINUTES)]);
-    assert_eq!((glasses.app.view(), glasses.footer().as_str()), (View::Menu, "Press: keep nothing heard for 30 min"));
+    assert_eq!((glasses.app.view(), glasses.footer().as_str()), (View::Menu, "Premi: non ascolto per 30 min"));
     // Nothing says "paused" until the phone does: it is the phone that stops keeping what it hears.
-    assert_eq!(glasses.screen().header, "MORE");
+    assert_eq!(glasses.screen().header, "ALTRO");
     update_feed(FIELD_PAUSE, b"934");
-    assert_eq!(glasses.screen().header, "MORE - PAUSED 30m");
-    assert_eq!(glasses.body().last().unwrap(), "> Resume listening");
+    assert_eq!(glasses.screen().header, "ALTRO - IN PAUSA 30m");
+    assert_eq!(glasses.body().last().unwrap(), "> Riprendi ascolto");
     glasses.down();
-    assert_eq!(glasses.footer(), "Press: listen again now");
+    assert_eq!(glasses.footer(), "Premi: torno ad ascoltare");
     assert_eq!(glasses.press(), [action(Kind::Pause, 0, 0, 0)]);
     // What the phone says next ("Listening again") is not hidden behind words of the glasses' own.
     update_feed(FIELD_STATUS, b"Listening again");
     assert_eq!(glasses.footer(), "Listening again");
     update_feed(FIELD_STATUS, b"");
     update_feed(FIELD_PAUSE, b"");
-    assert_eq!(glasses.screen().header, "MORE");
-    assert_eq!(glasses.body().last().unwrap(), "> Pause 30 min");
+    assert_eq!(glasses.screen().header, "ALTRO");
+    assert_eq!(glasses.body().last().unwrap(), "> Pausa 30 min");
 
     // Without the phone there is nobody to tell.
     glasses.sys.ble_connected = false;
     assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.footer(), "Phone not connected.");
+    assert_eq!(glasses.footer(), "Telefono non collegato.");
 }
 
 #[test]
 fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     let mut glasses = Glasses::new();
     update_feed(FIELD_PAUSE, b"934");
-    assert_eq!(glasses.screen().header, "3:04 - PAUSED 30m");
+    assert_eq!(glasses.screen().header, "15:04 - IN PAUSA 30m");
     glasses.sys.minute = 5;
-    assert_eq!(glasses.screen().header, "3:05 - PAUSED 29m");
+    assert_eq!(glasses.screen().header, "15:05 - IN PAUSA 29m");
     // A meeting recorded by hand goes on through a pause, and both are said.
     update_feed(FIELD_MODE, b"REC 12m - Standup");
-    assert_eq!(glasses.screen().header, "3:05 - REC 12m - Standup - PAUSED 29m");
+    assert_eq!(glasses.screen().header, "15:05 - REC 12m - Standup - IN PAUSA 29m");
     let home = home::home(board(), &glasses.sys);
-    assert_eq!((home.corner.as_str(), home.corner_bright), ("PAUSED 29m - REC 12m - Standup", true));
+    assert_eq!((home.corner.as_str(), home.corner_bright), ("IN PAUSA 29m - REC 12m - Standup", true));
     update_feed(FIELD_MODE, b"");
-    for (row, header) in [(2, "TO-DOS - 0 - PAUSED 29m"), (3, "TODAY - PAUSED 29m"), (4, "AGENTS - 0 - PAUSED 29m"), (6, "ASK - PAUSED 29m")] {
+    for (row, header) in [(2, "COSE DA FARE - 0 - IN PAUSA 29m"), (3, "OGGI - IN PAUSA 29m"), (4, "AGENTI - 0 - IN PAUSA 29m"), (6, "CLAUDE - IN PAUSA 29m")] {
         glasses.open(row);
         assert_eq!(glasses.screen().header, header);
         glasses.up();
@@ -1138,39 +1138,39 @@ fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     }
     // The last minute, then the end: over by the glasses' clock even if the phone never says so.
     glasses.sys.minute = 33;
-    assert_eq!(glasses.screen().header, "3:33 - PAUSED 1m");
+    assert_eq!(glasses.screen().header, "15:33 - IN PAUSA 1m");
     glasses.sys.minute = 34;
-    assert_eq!(glasses.screen().header, "3:34 - BEACON");
+    assert_eq!(glasses.screen().header, "15:34 - PRONTO");
     glasses.sys.hour = 22;
-    assert_eq!(glasses.screen().header, "10:34 - BEACON");
+    assert_eq!(glasses.screen().header, "10:34 - PRONTO");
     assert_eq!(home::home(board(), &glasses.sys).corner_bright && home::home(board(), &glasses.sys).corner.starts_with("PAUSED"), false);
 
     // A pause that ends after midnight.
     update_feed(FIELD_PAUSE, b"10");
     (glasses.sys.hour, glasses.sys.minute) = (23, 50);
-    assert_eq!(glasses.screen().header, "11:50 - PAUSED 20m");
+    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 20m");
     (glasses.sys.hour, glasses.sys.minute) = (0, 5);
-    assert_eq!(glasses.screen().header, "12:05 - PAUSED 5m");
+    assert_eq!(glasses.screen().header, "12:05 - IN PAUSA 5m");
     glasses.sys.minute = 10;
-    assert_eq!(glasses.screen().header, "12:10 - BEACON");
+    assert_eq!(glasses.screen().header, "12:10 - PRONTO");
     glasses.sys.minute = 11;
-    assert_eq!(glasses.screen().header, "12:11 - BEACON");
+    assert_eq!(glasses.screen().header, "12:11 - PRONTO");
 
     // The phone ends it, or says something that is not a time of day.
     (glasses.sys.hour, glasses.sys.minute) = (23, 50);
-    assert_eq!(glasses.screen().header, "11:50 - PAUSED 20m");
+    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 20m");
     update_feed(FIELD_PAUSE, b"");
-    assert_eq!(glasses.screen().header, "11:50 - BEACON");
+    assert_eq!(glasses.screen().header, "11:50 - PRONTO");
     for bad in ["soon", "1440", "-5", "12:30"] {
         update_feed(FIELD_PAUSE, b"10");
         update_feed(FIELD_PAUSE, bad.as_bytes());
-        assert_eq!(glasses.screen().header, "11:50 - BEACON", "{bad}");
+        assert_eq!(glasses.screen().header, "11:50 - PRONTO", "{bad}");
     }
     // The longest pause is twelve hours: an end further off than that is one already gone by.
     update_feed(FIELD_PAUSE, b"710");
-    assert_eq!(glasses.screen().header, "11:50 - PAUSED 720m");
+    assert_eq!(glasses.screen().header, "11:50 - IN PAUSA 720m");
     update_feed(FIELD_PAUSE, b"711");
-    assert_eq!(glasses.screen().header, "11:50 - BEACON");
+    assert_eq!(glasses.screen().header, "11:50 - PRONTO");
 }
 
 #[test]
@@ -1178,23 +1178,23 @@ fn the_live_page_says_listening_is_paused_and_still_rewinds() {
     let mut glasses = Glasses::new();
     glasses.open(1);
     update_feed(FIELD_PAUSE, b"934");
-    assert_eq!(glasses.screen().header, "LIVE - PAUSED 30m");
+    assert_eq!(glasses.screen().header, "DAL VIVO - IN PAUSA 30m");
     assert_eq!(
         glasses.body(),
-        ["Listening is paused.", "Nothing heard is kept or sent until 3:34 PM. Resume from the", "menu."]
+        ["Ascolto in pausa.", "Non tengo e non invio niente fino alle 15:34. Riprendi dal", "menu."]
     );
-    assert_eq!(glasses.footer(), "Press: home");
+    assert_eq!(glasses.footer(), "Premi: home");
     // What was heard before the pause can still be gone back through.
     talk();
-    assert_eq!(glasses.body()[0], "Listening is paused.");
-    assert_eq!(glasses.footer(), "Turn up: rewind 15 s - press: home");
+    assert_eq!(glasses.body()[0], "Ascolto in pausa.");
+    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - premi: home");
     glasses.up();
-    assert_eq!(glasses.screen().header, "LIVE - REWIND -15s - PAUSED 30m");
+    assert_eq!(glasses.screen().header, "DAL VIVO - INDIETRO -15s - IN PAUSA 30m");
     assert!(glasses.body().iter().any(|row| row == "heard at 25"), "{:?}", glasses.body());
     glasses.press();
-    assert_eq!(glasses.body()[0], "Listening is paused.");
+    assert_eq!(glasses.body()[0], "Ascolto in pausa.");
     update_feed(FIELD_PAUSE, b"");
-    assert_eq!(glasses.screen().header, "LIVE");
+    assert_eq!(glasses.screen().header, "DAL VIVO");
     assert_eq!(glasses.body().last().unwrap(), "heard at 40");
 }
 
@@ -1212,65 +1212,65 @@ fn an_agent_that_needs_an_answer_shows_what_it_asks_and_rests_on_no() {
     with_agents(&mut glasses);
     assert_eq!(glasses.press(), [action(Kind::AgentOpen, 0, 5, 0)]);
     update(FIELD_AGENT_REPLY, 0, 2, 5, b"Wants to rebuild.");
-    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Speak]  Yes  Continue  No  Stop  Output"]);
+    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
     glasses.down();
-    assert_eq!(glasses.body()[1], "Speak  [Yes]  Continue  No  Stop  Output");
+    assert_eq!(glasses.body()[1], "Parla  [Yes]  Continue  No  Stop  Schermo");
     update(FIELD_AGENT_NEEDS, 0, 2, 5, b"7\x1fyes,no,stop\x1fBash: rm -rf build/ && cargo build --release");
     // At once, before the app has had a tick: the selection is never left where it was, on Yes.
-    assert_eq!(glasses.screen().header, "relay - Needs you:");
-    assert_eq!(glasses.body(), ["Bash: rm -rf build/ && cargo build --release", "Yes  [No]  Stop  Output"]);
+    assert_eq!(glasses.screen().header, "relay - Serve la tua risposta:");
+    assert_eq!(glasses.body(), ["Bash: rm -rf build/ && cargo build --release", "Sì  [No]  Stop  Schermo"]);
     glasses.tick(0.1);
-    assert_eq!(glasses.body()[1], "Yes  [No]  Stop  Output");
-    assert_eq!(glasses.footer(), "Turn: choose - press: send it");
+    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
+    assert_eq!(glasses.footer(), "Gira: scegli - premi: invia");
     // A press that lands as it comes up was meant for what was there before: nothing is sent.
     assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.footer(), "Read it, then press again.");
+    assert_eq!(glasses.footer(), "Leggi, poi premi ancora.");
     glasses.tick(NEEDS_SETTLE_S);
 
     // Turning chooses and never sends.
     assert_eq!(glasses.up(), []);
-    assert_eq!(glasses.body()[1], "[Yes]  No  Stop  Output");
+    assert_eq!(glasses.body()[1], "[Sì]  No  Stop  Schermo");
     assert_eq!(glasses.down(), []);
     assert_eq!(glasses.down(), []);
-    assert_eq!(glasses.body()[1], "Yes  No  [Stop]  Output");
+    assert_eq!(glasses.body()[1], "Sì  No  [Stop]  Schermo");
     assert_eq!(glasses.up(), []);
     // A tap on the temple shuts the app, as on any page; it answers nothing.
     assert_eq!(glasses.input(AppInput::TempleTap), []);
-    assert_eq!(glasses.body()[1], "Yes  [No]  Stop  Output");
+    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
     // The press sends the answer with the number the phone gave what was asked: 7, and 2 for no.
     assert_eq!(glasses.press(), [action(Kind::AgentApprove, 0, 5, 7 << 2 | 2)]);
-    assert_eq!(glasses.body()[1], "Sent: no");
-    assert_eq!(glasses.footer(), "Waiting for the agent - turn up: agents");
+    assert_eq!(glasses.body()[1], "Inviato: no");
+    assert_eq!(glasses.footer(), "Aspetto l'agente - gira su: agenti");
     // Once only, whatever the crown does next.
     assert_eq!(glasses.press(), []);
     assert_eq!(glasses.down(), []);
     assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.body()[1], "Sent: no");
+    assert_eq!(glasses.body()[1], "Inviato: no");
 
     // The phone says again what it is waiting on (the answer did not go through): back to No.
     update(FIELD_AGENT_NEEDS, 0, 2, 5, b"8\x1fyes,no,stop\x1fBash: rm -rf build/ && cargo build --release");
     glasses.tick(NEEDS_SETTLE_S + 0.5);
-    assert_eq!(glasses.body()[1], "Yes  [No]  Stop  Output");
+    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
     glasses.up();
     assert_eq!(glasses.press(), [action(Kind::AgentApprove, 0, 5, 8 << 2)]);
-    assert_eq!(glasses.body()[1], "Sent: yes");
+    assert_eq!(glasses.body()[1], "Inviato: sì");
     // Answered: the agent is working again and its page is as it always was.
     rows(FIELD_AGENT, 5, &["working\x1frelay", "working\x1fglasses firmware"]);
     glasses.tick(0.1);
     assert_eq!(glasses.screen().header, "relay - working");
-    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Speak]  Yes  Continue  No  Stop  Output"]);
+    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
 }
 
 #[test]
 fn only_the_answers_the_agent_can_take_are_offered() {
     for (answers, row, sent) in [
-        ("yes,no", "Yes  [No]  Output", Some(2)),
-        ("no,yes,maybe,YES", "Yes  [No]  Output", Some(2)),
-        ("yes,continue,no,stop", "Yes  Continue  [No]  Stop  Output", Some(2)),
+        ("yes,no", "Sì  [No]  Schermo", Some(2)),
+        ("no,yes,maybe,YES", "Sì  [No]  Schermo", Some(2)),
+        ("yes,continue,no,stop", "Sì  Continua  [No]  Stop  Schermo", Some(2)),
         // With no No to rest on: Stop, and failing that nothing that answers at all.
-        ("yes,stop", "Yes  [Stop]  Output", Some(3)),
-        ("yes,continue", "Yes  Continue  [Output]", None),
-        ("", "[Output]", None),
+        ("yes,stop", "Sì  [Stop]  Schermo", Some(3)),
+        ("yes,continue", "Sì  Continua  [Schermo]", None),
+        ("", "[Schermo]", None),
     ] {
         let mut glasses = Glasses::new();
         waiting_on(&mut glasses, &format!("63\x1f{answers}\x1fAllow fetching example.com?"));
@@ -1283,7 +1283,7 @@ fn only_the_answers_the_agent_can_take_are_offered() {
     }
     let mut glasses = Glasses::new();
     waiting_on(&mut glasses, "1\x1f\x1fPick a plan in the terminal");
-    assert_eq!(glasses.footer(), "Answer it on the desktop - turn up: agents");
+    assert_eq!(glasses.footer(), "Rispondi dal computer - gira su: agenti");
 }
 
 #[test]
@@ -1295,9 +1295,9 @@ fn what_an_agent_asks_is_shown_whole_and_bad_or_stale_rows_ask_nothing() {
     let body = glasses.body();
     assert_eq!(body.len(), 5);
     assert_eq!(body[..4].join(" "), command);
-    assert_eq!(body[4], "Yes  [No]  Output");
+    assert_eq!(body[4], "Sì  [No]  Schermo");
 
-    let plain = ["Reading what it said...", "[Speak]  Yes  Continue  No  Stop  Output"];
+    let plain = ["Leggo cosa ha detto...", "[Parla]  Yes  Continue  No  Stop  Schermo"];
     // Emptied by the phone.
     update(FIELD_AGENT_NEEDS, 0, 2, 5, b"");
     glasses.tick(0.1);
@@ -1328,9 +1328,9 @@ fn an_agent_that_needs_nothing_keeps_the_choice_the_wearer_made() {
     // The phone saying "nothing is asked", as it does with every summary, moves nothing.
     update(FIELD_AGENT_NEEDS, 1, 2, 5, b"");
     glasses.tick(0.1);
-    assert_eq!(glasses.body()[1], "Speak  Yes  [Continue]  No  Stop  Output");
+    assert_eq!(glasses.body()[1], "Parla  Yes  [Continue]  No  Stop  Schermo");
     assert_eq!(glasses.press(), [action(Kind::AgentReply, 1, 5, 1)]);
-    assert_eq!(glasses.footer(), "Sent: Continue");
+    assert_eq!(glasses.footer(), "Inviato: Continue");
     // And something asked of an agent that is not waiting is not shown.
     update(FIELD_AGENT_NEEDS, 1, 2, 5, b"3\x1fyes,no\x1fDelete the branch?");
     glasses.tick(0.1);
@@ -1373,7 +1373,7 @@ fn a_card_and_the_rest_of_it_are_wrapped_as_one_and_get_one_banner() {
     assert_eq!(update_for_banner(FIELD_MODE, 0, 0, 0, b"LISTENING 2h"), None);
     // A card of one line, as before.
     let banner = live(1, "c", "Claude: thinking...").unwrap();
-    assert_eq!((banner.title, banner.words.as_str(), banner.ms), ("Card", "Claude: thinking...", 8_000));
+    assert_eq!((banner.title, banner.words.as_str(), banner.ms), ("Scheda", "Claude: thinking...", 8_000));
     // The same line again is a repeat: nothing new to put up.
     assert_eq!(live(1, "c", "Claude: thinking..."), None);
     // The answer, in two lines: a banner for the first, then one for the whole of it.
@@ -1382,10 +1382,10 @@ fn a_card_and_the_rest_of_it_are_wrapped_as_one_and_get_one_banner() {
     assert_eq!(live(2, "c", first).unwrap().words.as_str(), first);
     let banner = live(3, "+", rest).unwrap();
     let whole = format!("{first} {rest}");
-    assert_eq!((banner.title, banner.words.as_str()), ("Card", whole.as_str()));
+    assert_eq!((banner.title, banner.words.as_str()), ("Scheda", whole.as_str()));
     assert!(banner.ms > 8_000 && banner.ms <= 16_000, "{}", banner.ms);
-    assert_eq!(live(4, "t", "Sam: send the deck").unwrap().title, "To-do");
-    assert_eq!(live(5, "r", "Dentist at 4").unwrap().title, "Reminder");
+    assert_eq!(live(4, "t", "Sam: send the deck").unwrap().title, "Da fare");
+    assert_eq!(live(5, "r", "Dentist at 4").unwrap().title, "Promemoria");
 
     // On the page the answer is one card: one mark, and rows broken where the page is full,
     // not where the phone cut it in two.
@@ -1413,7 +1413,7 @@ fn a_timer_counts_down_beside_the_top_line_of_every_page() {
     // Ten minutes, of which two seconds had gone by the phone's clock when it said so.
     update_feed(FIELD_TIMERS, b"54002\x1f54600 pasta");
     assert_eq!(glasses.screen().timer, "TIMER 9:58");
-    assert_eq!(glasses.screen().header, "3:04 - BEACON");
+    assert_eq!(glasses.screen().header, "15:04 - PRONTO");
     uptime(5_400);
     assert_eq!(glasses.screen().timer, "TIMER 9:58");
     // The firmware is to come back as the next second shows, or asleep, when the timer ends.
@@ -1423,10 +1423,10 @@ fn a_timer_counts_down_beside_the_top_line_of_every_page() {
     // A pause keeps the corner; the timer is beside it, and both are on every other page.
     update_feed(FIELD_PAUSE, b"934");
     let home = home::home(board(), &glasses.sys);
-    assert_eq!((home.corner.as_str(), glasses.screen().timer.as_str()), ("PAUSED 30m", "TIMER 9:57"));
+    assert_eq!((home.corner.as_str(), glasses.screen().timer.as_str()), ("IN PAUSA 30m", "TIMER 9:57"));
     glasses.down();
     let screen = glasses.screen();
-    assert_eq!((screen.header.as_str(), screen.timer.as_str()), ("MORE - PAUSED 30m", "TIMER 9:57"));
+    assert_eq!((screen.header.as_str(), screen.timer.as_str()), ("ALTRO - IN PAUSA 30m", "TIMER 9:57"));
     // A second and a third: the soonest is the one counted, the others are said to be there.
     update_feed(FIELD_TIMERS, b"54003\x1f54600 pasta\x1f54063 tea\x1f58203 1h 10 min");
     assert_eq!(glasses.screen().timer, "TIMER 1:00 +2");
@@ -1532,7 +1532,7 @@ fn look_around_is_off_until_switched_on_and_then_a_glance_shows_what_is_beside_h
     assert_eq!(glasses.app.look_page(), Some(look::Page::Card));
     assert!(glasses.app.capabilities().continuous_render && hash(&glasses.app) != resting);
     let page = sides::screen(look::Page::Card, &glasses.sys, &measure);
-    assert_eq!(page.header, "LAST CARD");
+    assert_eq!(page.header, "ULTIMA SCHEDA");
     assert_eq!(page.lines[0].text, "The Treaty of Ghent ended the War of 1812.");
     // Looking back is home, as it was.
     turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.5);
@@ -1595,7 +1595,7 @@ fn the_side_pages_hold_what_home_has_no_room_for() {
     let lines: std::vec::Vec<&str> = today.lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(
         lines,
-        ["Timer 10:00 - tea", "Now - Standup - ends in 26 min", "4:00 PM - Roadmap review", "5:00 PM - Dentist"]
+        ["Timer 10:00 - tea", "Ora - Standup - finisce tra 26 min", "16:00 - Roadmap review", "17:00 - Dentist"]
     );
     // A glance to the left shows it. A press there does what it does on home: the menu.
     turn_head(&mut glasses, &mut yaw, 1.0, 10.0, 1.5);
@@ -1633,12 +1633,12 @@ fn the_resting_dashboard_says_the_one_thing_that_matters_now() {
 
     // Nothing presses: the clock, the date, and the next event with when it starts.
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.rule, home.clock.as_str(), home.date.as_str()), (Rule::Next, "9:41", "Tue 14 Oct"));
-    assert_eq!((said(&home), home.big.clone()), (("Design review".into(), "in 1 h 49 min".into(), false), time("11:30")));
+    assert_eq!((home.rule, home.clock.as_str(), home.date.as_str()), (Rule::Next, "9:41", "mar 14 ott"));
+    assert_eq!((said(&home), home.big.clone()), (("Design review".into(), "tra 1 h 49 min".into(), false), time("11:30")));
     // The one after it is the first row, and is not said twice.
-    assert_eq!(home.rows.iter().map(|row| (row.title.as_str(), row.due.as_str())).collect::<std::vec::Vec<_>>(), [("Supplier call", "2:00")]);
+    assert_eq!(home.rows.iter().map(|row| (row.title.as_str(), row.due.as_str())).collect::<std::vec::Vec<_>>(), [("Supplier call", "14:00")]);
     let home = focus_at(&mut glasses, 10, 45);
-    assert_eq!(said(&home).1, "in 45 min");
+    assert_eq!(said(&home).1, "tra 45 min");
 
     // Within ten minutes: the count in place of the time, and the title at full brightness.
     let home = focus_at(&mut glasses, 11, 22);
@@ -1647,25 +1647,25 @@ fn the_resting_dashboard_says_the_one_thing_that_matters_now() {
     // In it: how long is left, a tier down, when it ends and what comes then.
     let home = focus_at(&mut glasses, 11, 48);
     assert_eq!((home.rule, home.big.clone()), (Rule::Meeting, count("42", false)));
-    assert_eq!(said(&home), ("Design review".into(), "ends 12:30 \u{b7} then Supplier call".into(), false));
+    assert_eq!(said(&home), ("Design review".into(), "finisce alle 12:30 \u{b7} poi Supplier call".into(), false));
 
-    // Time to leave comes before the event itself: the minutes until then, and then "leave now".
+    // Time to leave comes before the event itself: the minutes until then, and then "parti ora".
     let home = focus_at(&mut glasses, 13, 27);
-    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Leave, ("Supplier call".into(), "leave by 1:35".into(), true), count("8", true)));
+    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Leave, ("Supplier call".into(), "parti entro le 13:35".into(), true), count("8", true)));
     let home = focus_at(&mut glasses, 13, 40);
-    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Leave, ("Supplier call".into(), "leave now".into(), true), time("2:00")));
+    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Leave, ("Supplier call".into(), "parti ora".into(), true), time("14:00")));
 
     // An agent that waits takes the focus when nothing nearer does, and the next event is then
     // the first row. Nearer things keep the focus, and the agent is a line beside them. Never
     // away from the phone, or in the evening with the day's events over.
     update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Agent, ("relay needs you".into(), "waiting for your answer".into(), true), Big::Icon(Glyph::Spark)));
+    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Agent, ("relay ti aspetta".into(), "aspetta la tua risposta".into(), true), Big::Icon(Glyph::Spark)));
     assert_eq!((home.rows[0].title.as_str(), home.live.len()), ("Design review", 0));
     for (hour, minute, rule) in [(11, 48, Rule::Meeting), (11, 22, Rule::Soon)] {
         let home = focus_at(&mut glasses, hour, minute);
         assert_eq!(home.rule, rule);
-        assert_eq!((home.live[0].icon, home.live[0].words.as_str(), home.live[0].peak), (Glyph::Spark, "relay needs you", true));
+        assert_eq!((home.live[0].icon, home.live[0].words.as_str(), home.live[0].peak), (Glyph::Spark, "relay ti aspetta", true));
     }
     let home = focus_at(&mut glasses, 19, 0);
     assert_eq!((home.rule, home.live.len()), (Rule::Quiet, 0));
@@ -1678,17 +1678,17 @@ fn the_resting_dashboard_says_the_one_thing_that_matters_now() {
     assert_eq!(focus_at(&mut glasses, 9, 41).rule, Rule::Agent);
     update_feed(FIELD_AGENTS, b"2 working");
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Rain, ("Rain in 10 min".into(), "for 40 min".into(), false), Big::Icon(Glyph::Rain)));
+    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Rain, ("Pioggia tra 10 min".into(), "per 40 min".into(), false), Big::Icon(Glyph::Rain)));
     update_feed(FIELD_RAIN, b"");
 
     // The day's events over: so it says, with the phone's own line about what is next if any.
     let home = focus_at(&mut glasses, 15, 4);
-    assert_eq!((home.rule, said(&home), home.big.clone(), home.all_done), (Rule::Quiet, ("Nothing more today".into(), "".into(), false), Big::None, true));
+    assert_eq!((home.rule, said(&home), home.big.clone(), home.all_done), (Rule::Quiet, ("Per oggi basta".into(), "".into(), false), Big::None, true));
     update_feed(FIELD_NEXT_EVENT, "Next: Standup \u{b7} Wed 9:00 AM".as_bytes());
     assert_eq!(said(&focus_at(&mut glasses, 15, 4)).1, "Standup - Wed 9:00 AM");
     update_feed(FIELD_AGENDA, b"");
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!(home.title.as_str(), "No events today");
+    assert_eq!(home.title.as_str(), "Oggi nessun impegno");
 
     // The day line, now on the page to the left: 7:00 to 21:00, the meeting gone by dim, the
     // ones to come lit, the one that is near or on at full brightness, and now on it.
@@ -1723,12 +1723,12 @@ fn the_top_line_of_the_resting_dashboard_holds_the_weather_and_what_is_not_as_us
 
     update_feed(FIELD_WEATHER, "64\u{b0}F Clear \u{b7} H 68\u{b0} L 54\u{b0}".as_bytes());
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.sky, home.degrees.as_str(), home.phrase.as_str()), (Some(Glyph::Sun), "64", "clear"));
+    assert_eq!((home.sky, home.degrees.as_str(), home.phrase.as_str()), (Some(Glyph::Sun), "64", "sereno"));
     assert_eq!(focus_at(&mut glasses, 22, 0).sky, Some(Glyph::Moon));
     // Rain within the hour is the weather's few words.
     update_feed(FIELD_RAIN, b"575 000233455420");
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.sky, home.phrase.as_str()), (Some(Glyph::Rain), "rain in 10 min"));
+    assert_eq!((home.sky, home.phrase.as_str()), (Some(Glyph::Rain), "pioggia tra 10 min"));
     update_feed(FIELD_RAIN, b"");
 
     // Everything at once: the exceptions rightmost first, and what is going on beside the focus.
@@ -1743,7 +1743,7 @@ fn the_top_line_of_the_resting_dashboard_holds_the_weather_and_what_is_not_as_us
     assert_eq!(chips(&home), [(Glyph::Battery, "14%".into()), (Glyph::LinkLost, "".into()), (Glyph::Pause, "24m".into())]);
     assert_eq!(home.listening, None, "paused: nothing is listening");
     let live: std::vec::Vec<_> = home.live.iter().map(|line| (line.icon, line.words.as_str().to_string())).collect();
-    assert_eq!(live, [(Glyph::Timer, "tea 5m +1".into()), (Glyph::Bell, "1 new".into())]);
+    assert_eq!(live, [(Glyph::Timer, "tea 5m +1".into()), (Glyph::Bell, "1 nuove".into())]);
 }
 
 #[test]
@@ -1763,9 +1763,9 @@ fn the_rows_are_what_is_late_then_events_then_the_reminder_then_to_dos() {
     assert_eq!(
         shown(&home),
         [
-            (Event, "Supplier call".into(), "2:00".into(), false, None),
-            (Event, "Walk-through".into(), "4:30".into(), false, None),
-            (Reminder, "Call the dentist".into(), "1:00".into(), false, None),
+            (Event, "Supplier call".into(), "14:00".into(), false, None),
+            (Event, "Walk-through".into(), "16:30".into(), false, None),
+            (Reminder, "Call the dentist".into(), "13:00".into(), false, None),
             (Todo, "Send the drawing".into(), "".into(), false, Some(0)),
         ]
     );
@@ -1773,8 +1773,8 @@ fn the_rows_are_what_is_late_then_events_then_the_reminder_then_to_dos() {
 
     // The reminder's time gone by: it is late, first, and one event gives way to it.
     let home = focus_at(&mut glasses, 13, 20);
-    assert_eq!(shown(&home)[0], (Reminder, "Call the dentist".into(), "late 20m".into(), true, None));
-    assert_eq!(shown(&home)[1], (Event, "Walk-through".into(), "4:30".into(), false, None));
+    assert_eq!(shown(&home)[0], (Reminder, "Call the dentist".into(), "ritardo 20m".into(), true, None));
+    assert_eq!(shown(&home)[1], (Event, "Walk-through".into(), "16:30".into(), false, None));
     assert_eq!(home.rows.iter().filter(|row| row.late).count(), 1);
     // A reminder for another day says the day; a to-do that is overdue is late in its place.
     update_feed(FIELD_NEXT_REMINDER, "Next: Pay the invoice \u{b7} Fri, 9:00 AM".as_bytes());
@@ -1783,8 +1783,8 @@ fn the_rows_are_what_is_late_then_events_then_the_reminder_then_to_dos() {
     assert_eq!(
         shown(&home),
         [
-            (Todo, "Book flights".into(), "late 2h".into(), true, Some(1)),
-            (Reminder, "Pay the invoice".into(), "Fri".into(), false, None),
+            (Todo, "Book flights".into(), "ritardo 2h".into(), true, Some(1)),
+            (Reminder, "Pay the invoice".into(), "ven".into(), false, None),
             (Todo, "Send the drawing".into(), "".into(), false, Some(0)),
         ]
     );
@@ -2176,12 +2176,12 @@ fn a_quick_turn_to_the_top_never_leaves_a_page() {
         spin(&mut glasses, 60);
         assert_eq!(glasses.app.view(), view);
         // Where there are rows the turn began on them: it has not even asked.
-        let asked = glasses.footer() == "Turn again to go back";
+        let asked = glasses.footer() == "Gira ancora per tornare";
         assert_eq!(asked, matches!(view, View::Ask | View::Translate), "{view:?}");
         // The first turn from the top asks, and goes on for as long as it likes.
         glasses.rest(2_000);
         spin(&mut glasses, 60);
-        assert_eq!((glasses.app.view(), glasses.footer().as_str()), (view, "Turn again to go back"));
+        assert_eq!((glasses.app.view(), glasses.footer().as_str()), (view, "Gira ancora per tornare"));
     }
 }
 
@@ -2196,7 +2196,7 @@ fn a_second_turn_leaves_and_that_turn_leaves_nothing_more() {
         // The page it goes to is not left by the end of the same turn.
         spin(&mut glasses, 60);
         assert_eq!(glasses.app.view(), back, "{view:?}");
-        assert_ne!(glasses.footer(), "Turn again to go back");
+        assert_ne!(glasses.footer(), "Gira ancora per tornare");
     }
 }
 
@@ -2208,11 +2208,11 @@ fn turning_the_other_way_waiting_and_pressing_each_call_it_off() {
         glasses.rest(2_100);
         let quiet = glasses.footer();
         glasses.up();
-        assert_eq!(glasses.footer(), "Turn again to go back");
+        assert_eq!(glasses.footer(), "Gira ancora per tornare");
         // The other way: the hint goes, and nothing is left.
         glasses.down();
         assert_eq!(glasses.app.view(), view);
-        assert_ne!(glasses.footer(), "Turn again to go back");
+        assert_ne!(glasses.footer(), "Gira ancora per tornare");
         spin(&mut glasses, 9);
         glasses.rest(2_100);
 
@@ -2230,10 +2230,10 @@ fn turning_the_other_way_waiting_and_pressing_each_call_it_off() {
         assert_ne!(hash.finish(), asking, "drawn again");
         // Too late to be the second: it asks again.
         glasses.up();
-        assert_eq!((glasses.app.view(), glasses.footer().as_str()), (view, "Turn again to go back"));
+        assert_eq!((glasses.app.view(), glasses.footer().as_str()), (view, "Gira ancora per tornare"));
         // A press does what it always did, and the hint is gone.
         glasses.press();
-        assert_ne!(glasses.footer(), "Turn again to go back");
+        assert_ne!(glasses.footer(), "Gira ancora per tornare");
     }
 }
 
@@ -2245,7 +2245,7 @@ fn the_hint_comes_before_what_the_phone_says() {
     glasses.rest(500);
     assert_eq!(glasses.footer(), "Can't reach the desktop.");
     glasses.up();
-    assert_eq!(glasses.footer(), "Turn again to go back");
+    assert_eq!(glasses.footer(), "Gira ancora per tornare");
     glasses.rest(2_000);
     assert_eq!(glasses.footer(), "Can't reach the desktop.");
 }
@@ -2266,7 +2266,7 @@ fn a_quick_turn_down_the_to_dos_at_home_stops_at_the_last_and_a_new_one_opens_mo
     // The brackets stay on the last one: a press would tick that one off.
     let choosable = focus::focus(board(), &glasses.sys, focus::Ticked::None).choosable();
     assert_eq!(glasses.app.tick_off.chosen(&choosable), choosable.last().copied());
-    assert_ne!(glasses.footer(), "Turn again to go back");
+    assert_ne!(glasses.footer(), "Gira ancora per tornare");
     glasses.down();
     assert_eq!(glasses.app.view(), View::Menu);
 

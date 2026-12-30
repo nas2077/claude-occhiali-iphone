@@ -158,8 +158,8 @@ pub fn toast_source(toast: &NotificationToast) -> (Glyph, &str, &str) {
             return (Glyph::Spark, "Claude", answer);
         }
         let icon = match sender {
-            "Reminder" => Glyph::Bell,
-            "To-do" => Glyph::Todo,
+            "Promemoria" => Glyph::Bell,
+            "Da fare" => Glyph::Todo,
             timer if timer.starts_with("Timer") => Glyph::Timer,
             _ => Glyph::Spark,
         };

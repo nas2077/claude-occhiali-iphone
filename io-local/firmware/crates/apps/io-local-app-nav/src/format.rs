@@ -26,14 +26,14 @@ pub const fn maneuver_icon(maneuver: Maneuver) -> Icon {
 #[inline]
 pub const fn maneuver_action_zh(maneuver: Maneuver) -> &'static str {
     match maneuver {
-        Maneuver::Straight => "Straight",
-        Maneuver::TurnRight => "Turn right",
-        Maneuver::TurnLeft => "Turn left",
-        Maneuver::SlightRight => "Slight right",
-        Maneuver::SlightLeft => "Slight left",
-        Maneuver::Uturn => "U-turn",
-        Maneuver::Roundabout => "Roundabout",
-        Maneuver::Arrive => "Arrive",
+        Maneuver::Straight => "Dritto",
+        Maneuver::TurnRight => "A destra",
+        Maneuver::TurnLeft => "A sinistra",
+        Maneuver::SlightRight => "Leggera destra",
+        Maneuver::SlightLeft => "Leggera sinistra",
+        Maneuver::Uturn => "Inversione",
+        Maneuver::Roundabout => "Rotonda",
+        Maneuver::Arrive => "Arrivo",
     }
 }
 
@@ -41,14 +41,14 @@ pub const fn maneuver_action_zh(maneuver: Maneuver) -> &'static str {
 #[inline]
 pub const fn maneuver_enter_zh(maneuver: Maneuver) -> &'static str {
     match maneuver {
-        Maneuver::Straight => "Continue straight",
-        Maneuver::TurnRight => "Turn right onto",
-        Maneuver::TurnLeft => "Turn left onto",
-        Maneuver::SlightRight => "Slight right onto",
-        Maneuver::SlightLeft => "Slight left onto",
-        Maneuver::Uturn => "U-turn onto",
-        Maneuver::Roundabout => "Enter roundabout",
-        Maneuver::Arrive => "Arriving",
+        Maneuver::Straight => "Vai dritto",
+        Maneuver::TurnRight => "A destra in",
+        Maneuver::TurnLeft => "A sinistra in",
+        Maneuver::SlightRight => "Leggera destra in",
+        Maneuver::SlightLeft => "Leggera sinistra in",
+        Maneuver::Uturn => "Inversione in",
+        Maneuver::Roundabout => "Entra in rotonda",
+        Maneuver::Arrive => "Arrivi",
     }
 }
 
@@ -106,16 +106,16 @@ pub fn format_instruction(summary: &NavSummary) -> String<64> {
     match summary.maneuver {
         Maneuver::Straight => {
             if road.is_empty() {
-                push_str_trunc(&mut out, "Continue straight");
+                push_str_trunc(&mut out, "Vai dritto");
             } else {
-                push_str_trunc(&mut out, "Continue on ");
+                push_str_trunc(&mut out, "Continua in ");
                 push_str_trunc(&mut out, road);
             }
         }
         Maneuver::Arrive => {
-            push_str_trunc(&mut out, "Arriving");
+            push_str_trunc(&mut out, "Arrivi");
             if !road.is_empty() {
-                push_str_trunc(&mut out, " at ");
+                push_str_trunc(&mut out, " tra ");
                 push_str_trunc(&mut out, road);
             }
         }
@@ -141,7 +141,7 @@ pub fn format_eta_clock(summary: &NavSummary, sys: &SystemSnapshot) -> String<32
     let total_min = (sys.hour as u32) * 60 + (sys.minute as u32) + (summary.remaining_min as u32);
     let arr_h = (total_min / 60) % 24;
     let arr_m = total_min % 60;
-    let _ = write!(out, "ETA {arr_h:02}:{arr_m:02}");
+    let _ = write!(out, "Arrivo {arr_h:02}:{arr_m:02}");
     out
 }
 
@@ -177,9 +177,9 @@ pub fn format_lite_line(summary: &NavSummary, sys: &SystemSnapshot) -> String<96
 
     match summary.maneuver {
         Maneuver::Arrive => {
-            push_str_trunc(&mut out, "Arriving");
+            push_str_trunc(&mut out, "Arrivi");
             if !road.is_empty() {
-                push_str_trunc(&mut out, " at ");
+                push_str_trunc(&mut out, " tra ");
                 push_str_trunc(&mut out, road);
             }
             push_str_trunc(&mut out, " - ");
@@ -187,21 +187,21 @@ pub fn format_lite_line(summary: &NavSummary, sys: &SystemSnapshot) -> String<96
         }
         Maneuver::Straight => {
             if !road.is_empty() {
-                push_str_trunc(&mut out, "On ");
+                push_str_trunc(&mut out, "In ");
                 push_str_trunc(&mut out, road);
                 push_str_trunc(&mut out, " - ");
             }
-            push_str_trunc(&mut out, "Straight ");
+            push_str_trunc(&mut out, "Dritto per ");
             push_str_trunc(&mut out, dist.as_str());
         }
         other => {
             if !road.is_empty() {
-                push_str_trunc(&mut out, "On ");
+                push_str_trunc(&mut out, "In ");
                 push_str_trunc(&mut out, road);
                 push_str_trunc(&mut out, " - ");
             }
             push_str_trunc(&mut out, maneuver_action_zh(other));
-            push_str_trunc(&mut out, " in ");
+            push_str_trunc(&mut out, " tra ");
             push_str_trunc(&mut out, dist.as_str());
         }
     }
@@ -227,7 +227,7 @@ pub fn glasses_battery_pct(sys: &SystemSnapshot) -> u8 {
 /// Format the quiet top-left corner clock whisper (`"18:47 周日 20日"`).
 pub fn format_corner_clock(sys: &SystemSnapshot) -> String<24> {
     let mut out = String::new();
-    let wd = sys.weekday_zh();
+    let wd = sys.weekday_it();
     match (!wd.is_empty(), sys.day > 0) {
         (true, true) => {
             let _ = write!(out, "{:02}:{:02} {} {}", sys.hour, sys.minute, wd, sys.day);

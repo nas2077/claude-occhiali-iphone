@@ -54,7 +54,10 @@ fn main() {
     } else {
         flags.push(format!("--target={target}"));
         flags.push("-O2".into());
-        flags.push("-fPIC".into());
+        // Windows code is always relocatable, and clang refuses the flag there.
+        if !target.contains("windows") {
+            flags.push("-fPIC".into());
+        }
     }
     for flag in ["-g0", "-ffunction-sections", "-fdata-sections", "-w", "-DHAVE_CONFIG_H"] {
         flags.push(flag.into());

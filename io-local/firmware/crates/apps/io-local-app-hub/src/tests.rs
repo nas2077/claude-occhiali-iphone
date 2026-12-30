@@ -207,7 +207,7 @@ fn the_one_menu_lists_home_the_dashboards_views_the_apps_and_settings_last() {
     let targets: Vec<MenuTarget> = MENU_ITEMS.iter().map(|item| item.target).collect();
     assert_eq!(targets, ORDER);
     let labels: Vec<&str> = MENU_ITEMS.iter().map(|item| item.label).collect();
-    assert_eq!(labels, ["Dashboard", "To-dos", "Live", "Agents", "Day", "Navigation", "Reader", "Apps", "Settings"]);
+    assert_eq!(labels, ["Home", "Da fare", "Dal vivo", "Agenti", "Giornata", "Navigatore", "Lettura", "App", "Impostazioni"]);
     // No speaker, no Music; and the menu does not list itself.
     assert!(!targets.contains(&MenuTarget::App(AppId::Music)));
     assert!(!targets.contains(&MenuTarget::App(AppId::Hub)));
@@ -356,7 +356,7 @@ fn walking_holds_the_choice_but_the_crown_still_steps() {
     }
     assert!(rig.hub.menu().walking());
     assert_eq!(rig.at(), DASH);
-    assert!(rig.draw().has_text_starting("Walking"));
+    assert!(rig.draw().has_text_starting("Cammini"));
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.at(), TODOS);
 }
@@ -419,7 +419,7 @@ fn with_hold_to_open_the_ring_starts_after_the_settle_and_opens_when_full() {
     assert!((half - 0.5).abs() < 0.05, "half full, was {half}");
     assert!(rig.hub.capabilities().continuous_render);
     let frame = rig.draw();
-    assert!(frame.has_text_starting("Opening To-dos"));
+    assert!(frame.has_text_starting("Apro Da fare"));
     assert!(frame.bracket_corners().is_empty(), "the ring stands in for the brackets");
     assert!(frame.cmds.iter().any(|cmd| matches!(cmd, Cmd::Arc { r, w, luma: 255, .. } if *r == 48.0 && *w == 4.0)));
     assert_eq!(rig.opened(), None);
@@ -579,18 +579,18 @@ fn at_rest_the_chosen_item_is_centred_in_brackets_with_its_neighbours_dimmer() {
     let frame = rig.draw();
 
     // The chosen item: centre, 22 px, peak; brackets 148 x 140 round it.
-    assert_eq!(frame.text("Navigation"), Some((270.0, 132.0, 22, 255)));
+    assert_eq!(frame.text("Navigatore"), Some((270.0, 132.0, 22, 255)));
     let mut corners = frame.bracket_corners();
     corners.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert_eq!(corners, [(201.0, 23.0), (201.0, 153.0), (339.0, 23.0), (339.0, 153.0)]);
 
     // Its neighbours: 150 px either side, 19 px, the quiet tier.
-    assert_eq!(frame.text("Day"), Some((120.0, 132.0, 19, 119)));
-    assert_eq!(frame.text("Reader"), Some((420.0, 132.0, 19, 119)));
+    assert_eq!(frame.text("Giornata"), Some((120.0, 132.0, 19, 119)));
+    assert_eq!(frame.text("Lettura"), Some((420.0, 132.0, 19, 119)));
     // Those beyond the key column are only a trace at the edge, and the rest are not drawn.
-    assert_eq!(frame.text("Apps"), Some((570.0, 132.0, 19, 68)));
-    assert_eq!(frame.text("Agents"), Some((-30.0, 132.0, 19, 68)));
-    assert_eq!(frame.text("Live"), None);
+    assert_eq!(frame.text("App"), Some((570.0, 132.0, 19, 68)));
+    assert_eq!(frame.text("Agenti"), Some((-30.0, 132.0, 19, 68)));
+    assert_eq!(frame.text("Dal vivo"), None);
 
     // The rail: a rule, one stop an item (a ring for the chosen one), the caret on that stop.
     assert!(frame.cmds.contains(&Cmd::Line { x0: 58.0, y0: 186.0, x1: 482.0, y1: 186.0, w: 2.0, luma: 68 }));
@@ -601,15 +601,15 @@ fn at_rest_the_chosen_item_is_centred_in_brackets_with_its_neighbours_dimmer() {
     assert_eq!(stops, [58.0, 111.0, 164.0, 217.0, 270.0, 376.0, 429.0, 482.0]);
     assert!(frame.cmds.contains(&Cmd::Circle { cx: 323.0, cy: 186.0, r: 6.0, w: 2.0, luma: 255 }));
     assert_eq!(frame.caret_x(), Some(323.0));
-    assert_eq!(frame.text("Press: open  \u{b7}  press twice: dashboard").map(|t| (t.2, t.3)), Some((16, 187)));
+    assert_eq!(frame.text("Premi: apri  \u{b7}  due volte: Claude").map(|t| (t.2, t.3)), Some((16, 187)));
 }
 
 #[test]
 fn the_menu_opens_with_the_first_item_centred_and_the_caret_on_the_first_stop() {
     let mut rig = Rig::new();
     let frame = rig.draw();
-    assert_eq!(frame.text("Dashboard"), Some((270.0, 132.0, 22, 255)));
-    assert_eq!(frame.text("To-dos"), Some((420.0, 132.0, 19, 119)));
+    assert_eq!(frame.text("Home"), Some((270.0, 132.0, 22, 255)));
+    assert_eq!(frame.text("Da fare"), Some((420.0, 132.0, 19, 119)));
     assert_eq!(frame.caret_x(), Some(58.0));
 }
 
@@ -625,12 +625,12 @@ fn mid_tilt_the_caret_is_between_two_stops_and_the_row_has_moved_with_the_head()
     let frame = rig.draw();
     let caret = frame.caret_x().unwrap();
     assert!(caret > 342.0 && caret < 364.0, "between the stops at 323 and 376: {caret}");
-    let (x, ..) = frame.text("Navigation").unwrap();
+    let (x, ..) = frame.text("Navigatore").unwrap();
     assert!(x < 200.0, "the row has gone left under the head: {x}");
     // The brackets stay with the chosen item.
     assert!(frame.bracket_corners().iter().all(|(cx, _)| (cx - x).abs() < 75.0));
     // And Apps has come into view.
-    assert!(frame.text("Apps").unwrap().0 < 500.0);
+    assert!(frame.text("App").unwrap().0 < 500.0);
 }
 
 /// Nothing the panel cannot show well: no filled boxes, no bitmaps, no stroke under 2 px, and
@@ -686,7 +686,7 @@ fn the_brackets_glide_to_the_item_chosen_and_the_caret_does_not_shake_with_the_h
         rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
         assert!(rig.hub.capabilities().continuous_render);
         // Against the row, in items: from Navigation (5) towards Reader (6).
-        let (reader_x, ..) = rig.draw().text("Reader").unwrap();
+        let (reader_x, ..) = rig.draw().text("Lettura").unwrap();
         seen.push(6.0 + (bracket_x(&mut rig) - reader_x) / 150.0);
     }
     assert!(seen[0] > 5.0 && seen[0] < 5.5, "{seen:?}");

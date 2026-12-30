@@ -251,16 +251,16 @@ impl Rig {
 
 /// The ten tiles of the 5 x 2 grid this list replaces, by the labels they had.
 const FORMER_TILES: [&str; 10] = [
-    "Auto Wake",
-    "Focus",
-    "Brightness",
-    "Parallax",
-    "Quiet Home",
-    "Sensitivity",
-    "Look Around",
-    "Debug HUD",
-    "About",
-    "Roll Back",
+    "Accensione",
+    "Distanza",
+    "Luminosità",
+    "Profondità",
+    "Home essenziale",
+    "Sensibilità tocco",
+    "Guarda intorno",
+    "Dati tecnici",
+    "Informazioni",
+    "Torna a RayNeo",
 ];
 
 #[test]
@@ -270,10 +270,10 @@ fn every_former_tile_has_a_row_and_there_are_three_new_ones() {
         assert!(labels.contains(&tile), "no row for the old tile {tile:?}");
     }
     let new: Vec<&&str> = labels.iter().filter(|label| !FORMER_TILES.contains(label)).collect();
-    assert_eq!(new, [&"Hold to open", &"Motion", &"Factory depth", &"Crown", &"Extra memory", &"Dashboard"]);
+    assert_eq!(new, [&"Guarda per aprire", &"Animazioni", &"Misure di fabbrica", &"Rotella", &"Memoria extra", &"Schermata"]);
     assert_eq!(labels.len(), SETTINGS_COUNT);
     // The first four are those of the approved mock-up, in its order.
-    assert_eq!(labels[..4], ["Brightness", "Focus", "Look Around", "Sensitivity"]);
+    assert_eq!(labels[..4], ["Luminosità", "Distanza", "Guarda intorno", "Sensibilità tocco"]);
 }
 
 /// Was `widget_id_roundtrip_for_all_rows` (there are no pointer targets any more).
@@ -313,23 +313,23 @@ fn factory_depth_comes_off_and_says_what_it_is() {
     let mut rig = Rig::on(SettingRow::FactoryDepth);
     assert!(!rig.sys.factory_depth);
     let off = (rig.draw(), rig.hash());
-    assert!(off.0.text("Off").is_some());
-    assert!(off.0.text("On: distances as measured for this pair").is_some());
+    assert!(off.0.text("No").is_some());
+    assert!(off.0.text("Sì: distanze misurate per questo paio").is_some());
     rig.sys.factory_depth = true;
     rig.tick();
-    assert!(rig.draw().text("On").is_some());
+    assert!(rig.draw().text("Sì").is_some());
     assert_ne!(rig.hash(), off.1, "drawn again when it changes");
 }
 
 #[test]
 fn the_extra_memory_row_says_when_there_is_none() {
     let mut rig = Rig::on(SettingRow::ExtraMemory);
-    for (on, note, said) in [(true, 1, "On"), (true, 2, "On"), (true, 28, "Not available"), (false, 28, "Off"), (false, 3, "Off")] {
+    for (on, note, said) in [(true, 1, "Sì"), (true, 2, "Sì"), (true, 28, "Non c'è"), (false, 28, "No"), (false, 3, "No")] {
         (rig.sys.extra_memory, rig.sys.extra_memory_note) = (on, note);
         rig.tick();
         assert!(rig.draw().text(said).is_some(), "{on} {note}");
     }
-    assert!(rig.draw().text("64 MB for apps, about 2 mA").is_some());
+    assert!(rig.draw().text("64 MB per le app, circa 2 mA").is_some());
 }
 
 /// Medium as it comes; opened with a press, the crown sets Light or Firm and stops at the ends.
@@ -337,14 +337,14 @@ fn the_extra_memory_row_says_when_there_is_none() {
 fn the_crown_row_sets_how_far_a_step_is() {
     let mut rig = Rig::on(SettingRow::CrownFeel);
     let before = (rig.draw(), rig.hash());
-    assert!(before.0.text("Medium").is_some());
+    assert!(before.0.text("Media").is_some());
     rig.input(AppInput::CrownPress);
     assert!(rig.app.is_editing());
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), Some(SettingDelta::SetCrownLevel(2)));
     rig.sys.crown_level = 2;
     rig.tick();
-    assert!(rig.draw().text("Firm").is_some());
+    assert!(rig.draw().text("Dura").is_some());
     assert_ne!(rig.hash(), before.1);
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), None, "already at the end");
@@ -355,7 +355,7 @@ fn the_crown_row_sets_how_far_a_step_is() {
 #[test]
 fn the_dashboard_row_goes_through_the_built_in_one_and_those_there_are() {
     let mut rig = Rig::on(SettingRow::Dashboard);
-    assert!(rig.draw().text("Built in").is_some());
+    assert!(rig.draw().text("Di serie").is_some());
     rig.input(AppInput::CrownPress);
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), None, "none is stored");
@@ -443,7 +443,7 @@ fn roll_back_is_done_only_by_choosing_it_and_pressing_again() {
     rig.input(AppInput::CrownPress);
     assert!(rig.app.is_rollback_armed() && !rig.app.is_rollback_chosen());
     assert_eq!(rig.asked(), None);
-    assert!(rig.draw().text("[Cancel]  Roll back").is_some());
+    assert!(rig.draw().text("[Annulla]  Torna").is_some());
     rig.input(AppInput::CrownPress);
     assert!(!rig.app.is_rollback_armed());
     assert_eq!(rig.asked(), None, "two presses in a row cancel");
@@ -459,7 +459,7 @@ fn roll_back_is_done_only_by_choosing_it_and_pressing_again() {
     rig.input(AppInput::CrownRotate(1));
     assert!(rig.app.is_rollback_chosen());
     assert_eq!(rig.app.selected_row(), SettingRow::StockRollback, "the crown moves the choice, not the row");
-    assert!(rig.draw().text("Cancel  [Roll back]").is_some());
+    assert!(rig.draw().text("Annulla  [Torna]").is_some());
     assert_eq!(rig.asked(), None);
     rig.input(AppInput::CrownRotate(-1));
     assert!(rig.app.is_rollback_armed() && !rig.app.is_rollback_chosen());
@@ -522,10 +522,10 @@ fn about_shows_batteries_then_the_link_and_its_summary_below() {
     rig.sys.battery_right_pct = 80;
     let frame = rig.draw();
     assert!(frame.text("L82 R80").is_some());
-    assert!(frame.text("OS 0.5 - ASCII - BLE standby - Compass: not set up").is_some());
+    assert!(frame.text("caratteri base - in attesa - bussola da tarare").is_some());
     rig.input(AppInput::CrownPress);
     assert!(rig.app.about_shows_ble());
-    assert!(rig.draw().text("Offline").is_some());
+    assert!(rig.draw().text("Scollegati").is_some());
     assert_eq!(rig.asked(), None);
 }
 
@@ -534,19 +534,19 @@ fn about_says_how_the_compass_stands_and_follows_the_heading_only_while_it_is_ch
     let mut rig = Rig::on(SettingRow::AboutSystem);
     rig.sys.compass_set_up = true;
     // Set up, and not being read just now (or no reading in the last seconds).
-    assert!(rig.draw().text("OS 0.5 - ASCII - BLE standby - Compass: set up").is_some());
+    assert!(rig.draw().text("caratteri base - in attesa - bussola tarata").is_some());
     rig.sys.compass_deg = Some(46);
-    assert!(rig.draw().text("OS 0.5 - ASCII - BLE standby - Compass: set up, 46\u{b0}").is_some());
+    assert!(rig.draw().text("caratteri base - in attesa - bussola tarata, 46\u{b0}").is_some());
     rig.sys.compass_true = true;
     rig.sys.ble_connected = true;
     rig.sys.font_ready = true;
-    assert!(rig.draw().text("OS 0.5 - CJK font - BLE linked - Compass: set up, 46\u{b0} true").is_some());
+    assert!(rig.draw().text("caratteri ok - collegati - bussola tarata, 46\u{b0} veri").is_some());
     // The longest it can be fits.
     rig.sys.ble_connected = false;
     rig.sys.compass_deg = Some(359);
     let mut longest = heapless::String::<80>::new();
     SettingsApp::format_about_summary(&rig.sys, &mut longest);
-    assert_eq!(longest.as_str(), "OS 0.5 - CJK font - BLE standby - Compass: set up, 359\u{b0} true");
+    assert_eq!(longest.as_str(), "caratteri ok - in attesa - bussola tarata, 359\u{b0} veri");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -619,7 +619,7 @@ fn crown_steps_move_the_rows_and_make_the_head_the_middle_of_the_new_one() {
 #[test]
 fn nothing_changes_or_opens_by_resting_on_a_row() {
     let mut rig = Rig::new();
-    rig.sys.dwell_open = true; // "Hold to open" is for the app menu only
+    rig.sys.dwell_open = true; // "Guarda per aprire" is for the app menu only
     rig.nod(8.0, 10.0);
     rig.rest(10.0);
     assert_eq!(rig.asked(), None);
@@ -679,7 +679,7 @@ fn walking_holds_the_rows_but_the_crown_still_steps() {
     assert!(rig.app.tilt().walking());
     let held = rig.app.selected_index();
     rig.walk(240..360, |rig| assert_eq!(rig.app.selected_index(), held));
-    assert!(rig.draw().texts().iter().any(|text| text.starts_with("Walking")));
+    assert!(rig.draw().texts().iter().any(|text| text.starts_with("Cammini")));
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.app.selected_index(), held + 1);
 }
@@ -695,17 +695,17 @@ fn four_large_rows_with_the_chosen_one_in_brackets_and_its_value_at_the_right() 
     let frame = rig.draw();
 
     // Four rows in view, 46 px apart; the chosen one second, at peak and a size up.
-    assert_eq!(frame.text("Brightness"), Some((118.0, 32.0, 19, 119)));
-    assert_eq!(frame.text("Focus"), Some((118.0, 78.0, 22, 255)));
-    assert_eq!(frame.text("Look Around"), Some((118.0, 124.0, 19, 119)));
-    assert_eq!(frame.text("Sensitivity"), Some((118.0, 170.0, 19, 119)));
-    assert!(frame.text("Auto Wake").is_none_or(|(_, y, ..)| y > 190.0), "the fifth row is out of view");
+    assert_eq!(frame.text("Luminosità"), Some((118.0, 32.0, 19, 119)));
+    assert_eq!(frame.text("Distanza"), Some((118.0, 78.0, 22, 255)));
+    assert_eq!(frame.text("Guarda intorno"), Some((118.0, 124.0, 19, 119)));
+    assert_eq!(frame.text("Sensibilità tocco"), Some((118.0, 170.0, 19, 119)));
+    assert!(frame.text("Accensione").is_none_or(|(_, y, ..)| y > 190.0), "the fifth row is out of view");
 
     // Values at the right; the chosen one between chevrons.
     let pct = format!("{}%", SettingsApp::brightness_to_pct(rig.sys.brightness));
     assert_eq!(frame.text(&pct), Some((484.0, 32.0, 19, 119)));
     assert_eq!(frame.text("2.5 m"), Some((462.0, 78.0, 22, 255)));
-    assert_eq!(frame.text("Medium"), Some((484.0, 170.0, 19, 119)));
+    assert_eq!(frame.text("Media"), Some((484.0, 170.0, 19, 119)));
 
     // Brackets round the whole chosen row.
     assert_eq!(frame.bracket_box(), Some((66.0, 55.0, 496.0, 97.0)));
@@ -721,10 +721,10 @@ fn four_large_rows_with_the_chosen_one_in_brackets_and_its_value_at_the_right() 
     assert!(frame.cmds.contains(&Cmd::Line { x0: 360.0, y0: 30.0, x1: 440.0, y1: 30.0, w: 2.0, luma: 68 }));
     // One line of words and the place in the list.
     assert_eq!(
-        frame.text("Press: adjust  \u{b7}  press twice: back").map(|t| (t.0, t.2, t.3)),
+        frame.text("Premi: regola  \u{b7}  tieni premuto: home").map(|t| (t.0, t.2, t.3)),
         Some((118.0, 16, 187))
     );
-    assert_eq!(frame.text("2 of 16").map(|t| (t.0, t.2)), Some((484.0, 16)));
+    assert_eq!(frame.text("2 di 16").map(|t| (t.0, t.2)), Some((484.0, 16)));
 }
 
 #[test]
@@ -734,8 +734,8 @@ fn an_open_value_has_the_brackets_to_itself() {
     let frame = rig.draw();
     let (x0, _, x1, _) = frame.bracket_box().unwrap();
     assert!(x0 > 300.0 && x1 == 496.0, "round the value only: {x0}..{x1}");
-    assert_eq!(frame.text("Focus").map(|t| t.3), Some(187), "the label steps back");
-    assert!(frame.text("Turn: adjust  \u{b7}  press: done").is_some());
+    assert_eq!(frame.text("Distanza").map(|t| t.3), Some(187), "the label steps back");
+    assert!(frame.text("Gira: regola  \u{b7}  premi: fatto").is_some());
 }
 
 #[test]

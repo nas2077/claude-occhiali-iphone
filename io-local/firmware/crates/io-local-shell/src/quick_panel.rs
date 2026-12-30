@@ -147,12 +147,12 @@ impl QuickAction {
     #[inline]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Brightness => "Brightness",
-            Self::FocusDepth => "Focus",
-            Self::WakeMode => "Auto Wake",
-            Self::LightHome => "Quiet Home",
-            Self::OpenSettings => "Settings",
-            Self::SleepNow => "Sleep Now",
+            Self::Brightness => "Luminosità",
+            Self::FocusDepth => "Distanza",
+            Self::WakeMode => "Accensione",
+            Self::LightHome => "Home essenziale",
+            Self::OpenSettings => "Impostazioni",
+            Self::SleepNow => "Spegni ora",
         }
     }
 
@@ -169,20 +169,20 @@ impl QuickAction {
             }
             Self::WakeMode => {
                 let txt = match sys.wake_mode {
-                    WakeMode::HeadUp => "Head Up",
-                    WakeMode::HeadDown => "Head Down",
-                    WakeMode::Off => "Off",
+                    WakeMode::HeadUp => "Testa su",
+                    WakeMode::HeadDown => "Testa giù",
+                    WakeMode::Off => "No",
                 };
                 let _ = s.push_str(txt);
             }
             Self::LightHome => {
-                let _ = s.push_str(if sys.light_home { "On" } else { "Off" });
+                let _ = s.push_str(if sys.light_home { "Sì" } else { "No" });
             }
             Self::OpenSettings => {
-                let _ = s.push_str("System");
+                let _ = s.push_str("Tutte");
             }
             Self::SleepNow => {
-                let _ = s.push_str("Standby");
+                let _ = s.push_str("Riposo");
             }
         }
         s
@@ -591,7 +591,7 @@ impl QuickPanel {
             // Minimal header whisper + subtle horizontal hairline
             p.with_abs_depth(depth::SURFACE, |hdr| {
                 hdr.draw_text(
-                    "Quick Controls",
+                    "Comandi rapidi",
                     VIEWPORT_CX,
                     22.0,
                     13,
@@ -762,7 +762,7 @@ impl QuickPanel {
             // Minimal bottom interaction cue
             p.with_abs_depth(depth::CHROME, |ftr| {
                 ftr.draw_text(
-                    "Double-press to close | Turn to adjust | Tap to select",
+                    "Gira: scegli | Premi: cambia | Tieni premuto: chiudi",
                     VIEWPORT_CX,
                     206.0,
                     11,

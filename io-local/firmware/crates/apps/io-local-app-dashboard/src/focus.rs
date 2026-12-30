@@ -17,7 +17,7 @@ use io_local_ui::stroke::{self, Glyph, tier};
 use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign};
 
 use crate::board::*;
-use crate::home;
+use crate::{home, italiano};
 
 /// An event, or the time to leave for it, this near gets the count in place of its time.
 pub const SOON_MIN: u16 = 10;
@@ -156,13 +156,13 @@ pub(crate) fn starts_with(text: &str, part: &str) -> bool {
 /// "late 20m", "late 2h": how long past its time something is.
 fn late_words(minutes: u16, out: &mut String<16>) {
     let _ = match minutes {
-        0..60 => write!(out, "late {}m", minutes),
-        _ => write!(out, "late {}h", minutes / 60),
+        0..60 => write!(out, "ritardo {}m", minutes),
+        _ => write!(out, "ritardo {}h", minutes / 60),
     };
 }
 
 /// "1:00 PM" as minutes after midnight.
-fn minute_of(time: &str) -> Option<u16> {
+pub(crate) fn minute_of(time: &str) -> Option<u16> {
     let (clock, half) = time.trim().split_once(' ')?;
     let (hour, minute) = clock.split_once(':')?;
     let (hour, minute): (u16, u16) = (hour.parse().ok()?, minute.parse().ok()?);
@@ -175,15 +175,8 @@ fn minute_of(time: &str) -> Option<u16> {
 pub(crate) fn todo_row(todo: &Todo, index: usize) -> Row {
     let mut row = Row { kind: RowKind::Todo, title: String::new(), due: String::new(), late: false, todo: Some(index as u8), done: false };
     home::plain(&todo.title, &mut row.title);
-    let due = todo.due.as_str();
-    if starts_with(due, "overdue") {
-        row.late = true;
-        let _ = row.due.push_str("late");
-        home::plain(&due["overdue".len()..], &mut row.due);
-    } else {
-        let due = due.strip_suffix(" AM").or_else(|| due.strip_suffix(" PM")).unwrap_or(due);
-        home::plain(due, &mut row.due);
-    }
+    row.late = starts_with(&todo.due, "overdue");
+    italiano::due(&todo.due, &mut row.due);
     row
 }
 
@@ -213,7 +206,7 @@ pub(crate) fn reminder_row(line: &str, sys: &SystemSnapshot) -> Option<(Row, u8)
                 home::clock_words(minute, false, &mut row.due);
             }
         }
-        _ => home::plain(if day.is_empty() { when } else { day }, &mut row.due),
+        _ => italiano::due(if day.is_empty() { when } else { day }, &mut row.due),
     }
     Some((row, extra))
 }
@@ -320,9 +313,9 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         all_done: false,
     };
     home::clock_words(now, false, &mut out.clock);
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
     let month = MONTHS.get(sys.month.wrapping_sub(1) as usize).copied().unwrap_or("");
-    let _ = write!(out.date, "{} {} {}", sys.weekday_zh(), sys.day, month);
+    let _ = write!(out.date, "{} {} {}", sys.weekday_it(), sys.day, month);
 
     // The weather: the sky, the degrees, and a word or two.
     let rain = home::rain(text(FIELD_RAIN), now);
@@ -330,7 +323,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     if !degrees.is_empty() {
         out.sky = Some(if rain.is_some() { Glyph::Rain } else { sky_glyph(&sky, sys.hour) });
         out.degrees = degrees;
-        let words = rain.as_ref().map_or(sky.as_str(), |rain| rain.words.as_str());
+        let words = rain.as_ref().map_or(italiano::sky(&sky), |rain| rain.words.as_str());
         for c in words.chars().take(18) {
             let _ = out.phrase.push(c.to_ascii_lowercase());
         }
@@ -378,7 +371,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         match waiting.strip_prefix("Needs you: ") {
             Some(name) => {
                 home::plain(name, &mut needs_words);
-                let _ = needs_words.push_str(" needs you");
+                let _ = needs_words.push_str(" ti aspetta");
             }
             None => home::plain(waiting, &mut needs_words),
         }
@@ -398,13 +391,13 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         shown = Some(event);
         if leave > now {
             out.big = Big::Count { number: number(leave - now), peak: true };
-            let _ = out.detail.push_str("leave by ");
+            let _ = out.detail.push_str("parti entro le ");
             home::clock_words(leave, false, &mut out.detail);
         } else {
             let mut time = String::new();
             home::clock_words(event.start, false, &mut time);
             out.big = Big::Time(time);
-            let _ = out.detail.push_str("leave now");
+            let _ = out.detail.push_str("parti ora");
         }
     } else if let Some(event) = next.filter(|event| event.start - now <= SOON_MIN) {
         out.rule = Rule::Soon;
@@ -418,17 +411,17 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         let left = event.end - now;
         if left <= 99 {
             out.big = Big::Count { number: number(left), peak: false };
-            let _ = out.detail.push_str("ends ");
+            let _ = out.detail.push_str("finisce alle ");
             home::clock_words(event.end, false, &mut out.detail);
         } else {
             let mut time = String::new();
             home::clock_words(event.end, false, &mut time);
             out.big = Big::Time(time);
-            let _ = out.detail.push_str("ends in ");
+            let _ = out.detail.push_str("finisce tra ");
             home::span_words(left, &mut out.detail);
         }
         if let Some(next) = next {
-            let _ = out.detail.push_str(" \u{b7} then ");
+            let _ = out.detail.push_str(" \u{b7} poi ");
             home::plain(next.title, &mut out.detail);
         }
     } else if needs {
@@ -436,7 +429,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         out.peak = true;
         out.big = Big::Icon(Glyph::Spark);
         let _ = out.title.push_str(&needs_words);
-        let _ = out.detail.push_str("waiting for your answer");
+        let _ = out.detail.push_str("aspetta la tua risposta");
     } else if let Some(rain) = soon_rain {
         out.rule = Rule::Rain;
         out.big = Big::Icon(Glyph::Rain);
@@ -445,7 +438,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         let first = rain.bars.iter().position(|bar| *bar > 0).unwrap_or(0);
         if first > 0 {
             if let Some(length) = rain.bars[first..].iter().position(|bar| *bar == 0) {
-                let _ = write!(out.detail, "for {} min", length * 5);
+                let _ = write!(out.detail, "per {} min", length * 5);
             }
         }
     } else if let Some(event) = next {
@@ -454,7 +447,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         let mut time = String::new();
         home::clock_words(event.start, false, &mut time);
         out.big = Big::Time(time);
-        let _ = out.detail.push_str("in ");
+        let _ = out.detail.push_str("tra ");
         match event.start - now {
             minutes @ 0..60 => {
                 let _ = write!(out.detail, "{} min", minutes);
@@ -469,7 +462,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     } else {
         // Nothing more today. The phone's own line may be about tomorrow.
         let none_today = home::events(board).next().is_none();
-        let _ = out.title.push_str(if none_today { "No events today" } else { "Nothing more today" });
+        let _ = out.title.push_str(if none_today { "Oggi nessun impegno" } else { "Per oggi basta" });
         let line = text(FIELD_NEXT_EVENT);
         home::plain(line.strip_prefix("Next: ").unwrap_or(line), &mut out.detail);
     }
@@ -487,7 +480,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     let unread = board.unread();
     if unread > 0 {
         let mut words = String::new();
-        let _ = write!(words, "{} new", unread);
+        let _ = write!(words, "{} nuove", unread);
         let _ = out.live.push(LiveLine { icon: Glyph::Bell, words, peak: false });
     }
 
@@ -799,7 +792,7 @@ pub fn draw_moving<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &
     if home.all_done {
         let done = Row { kind: RowKind::Todo, title: String::new(), due: String::new(), late: false, todo: None, done: true };
         row_mark(painter, &done, LEFT + 8.0, ROWS_Y + 13.0, tier::TEXT);
-        painter.draw_text("All done", LEFT + 24.0, mid(ROWS_Y, SIZE_BODY), SIZE_BODY, tier::TEXT, 255, TextAlign::Left);
+        painter.draw_text("Tutto fatto", LEFT + 24.0, mid(ROWS_Y, SIZE_BODY), SIZE_BODY, tier::TEXT, 255, TextAlign::Left);
     }
     let last = home.rows.len().saturating_sub(1);
     let mut top = ROWS_Y;
@@ -820,13 +813,13 @@ pub fn draw_moving<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &
     }
     if home.more > 0 && !home.rows.is_empty() {
         let mut more = String::<12>::new();
-        let _ = write!(more, "+{} more", home.more);
+        let _ = write!(more, "+{} altre", home.more);
         painter.draw_text(&more, RIGHT, mid(top - ROW_PITCH - closing + 3.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
     }
     // A to-do ticked off: how to have it back, and a line that runs out with the time to.
     if let Some(left) = ticking.undo.filter(|_| home.rows.len() < ROWS || ticking.close >= 1.0) {
         let y = ROWS_Y + 3.0 * ROW_PITCH;
-        painter.draw_text("Done \u{b7} press to undo", RIGHT - 58.0, mid(y + 3.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
+        painter.draw_text("Fatto \u{b7} premi per annullare", RIGHT - 58.0, mid(y + 3.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
         painter.stroke_line(RIGHT - 48.0, y + 14.0, RIGHT, y + 14.0, 2.0, false, tier::TRACE, 255);
         let left = left.clamp(0.0, 1.0);
         if left > 0.0 {

@@ -10,7 +10,7 @@ pub const REST_MS: u32 = 400;
 /// How long after the last click of the turn that brought the hint up it can be answered.
 pub const ASK_MS: u32 = 2_000;
 /// The words, for the line at the bottom that says what the crown does.
-pub const HINT: &str = "Turn again to go back";
+pub const HINT: &str = "Gira ancora per tornare";
 
 /// What a click of the crown past the end comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

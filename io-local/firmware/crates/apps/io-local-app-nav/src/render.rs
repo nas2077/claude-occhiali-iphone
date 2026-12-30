@@ -1344,15 +1344,15 @@ fn draw_drone_compass_hud<B: RenderBackend>(
         2 => "E",
         3 => "SE",
         4 => "S",
-        5 => "SW",
+        5 => "SO",
         6 => "W",
-        _ => "NW",
+        _ => "NO",
     };
 
     let mut label: String<24> = String::new();
     let rel_look = crate::proj::wrap_deg_180(head_yaw_deg);
     if libm::fabsf(rel_look) >= 12.0 {
-        let dir_hint = if rel_look > 0.0 { "< route" } else { "route >" };
+        let dir_hint = if rel_look > 0.0 { "< strada" } else { "strada >" };
         let _ = write!(label, "{cardinal} {deg_int} | {dir_hint}");
     } else {
         let _ = write!(label, "{cardinal} {deg_int}");
@@ -2026,7 +2026,7 @@ pub fn render_idle<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
     painter.with_abs_depth(depth::SURFACE, |p| {
         p.draw_icon(Icon::NavCompass, VIEWPORT_CX, 92.0, 28.0, 0.0, luma::DIM, 200);
         p.draw_text(
-            "Navigation ended",
+            "Navigazione finita",
             VIEWPORT_CX,
             126.0,
             16,
@@ -2035,7 +2035,7 @@ pub fn render_idle<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
             TextAlign::Center,
         );
         p.draw_text(
-            "Waiting for phone navigation | Press crown for demo",
+            "Dimmi dove andare: «Claude, portami in...»",
             VIEWPORT_CX,
             148.0,
             12,
@@ -2051,7 +2051,7 @@ pub fn render_standby<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
     painter.with_abs_depth(depth::SURFACE, |p| {
         p.draw_icon(Icon::NavCompass, VIEWPORT_CX, 92.0, 28.0, 0.0, luma::DIM, 200);
         p.draw_text(
-            "Not navigating",
+            "Nessun percorso",
             VIEWPORT_CX,
             126.0,
             16,
@@ -2060,7 +2060,7 @@ pub fn render_standby<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
             TextAlign::Center,
         );
         p.draw_text(
-            "Syncs when navigation starts on your phone",
+            "Parte quando dici a Claude dove andare",
             VIEWPORT_CX,
             148.0,
             12,

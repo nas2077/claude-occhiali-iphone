@@ -759,7 +759,7 @@ fn protocol_ingestion_switches_from_demo_to_live_emits_hint_and_stops_cleanly() 
     assert_eq!(app.summary().dist_to_turn_m, 150);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        ShellCmd::SetLiveNavHint(hint) if hint.contains("Turn left") && hint.contains("瑞金二路")
+        ShellCmd::SetLiveNavHint(hint) if hint.contains("A sinistra") && hint.contains("瑞金二路")
     )));
     cmds.clear();
 
@@ -1166,7 +1166,7 @@ fn mock_backend_renders_immersive_3d_shanghai_demo_with_all_elements() {
                     alpha,
                     align: TextAlign::Left,
                     depth: d,
-                } if text == "18:47 Sun 20"
+                } if text == "18:47 dom 20"
                     && (*x - 14.0).abs() < 0.5
                     && (*y - 14.0).abs() < 0.5
                     && *alpha <= 185
@@ -1174,7 +1174,7 @@ fn mock_backend_renders_immersive_3d_shanghai_demo_with_all_elements() {
                     && (*d - depth::CHROME).abs() < 1e-3
             )
         })
-        .expect("expected quiet top-left corner clock whisper '18:47 Sun 20'");
+        .expect("expected quiet top-left corner clock whisper '18:47 dom 20'");
     assert!(
         corner_clock_idx > edge_fade_idx,
         "top-left corner clock whisper must be drawn AFTER apply_edge_fade"
@@ -1227,11 +1227,11 @@ fn mock_backend_renders_immersive_3d_shanghai_demo_with_all_elements() {
 
     assert!(texts.contains(&"200 m"), "missing 200 m in {texts:?}");
     assert!(
-        texts.contains(&"Turn right onto Fuxing Rd"),
-        "missing Turn right onto Fuxing Rd in {texts:?}"
+        texts.contains(&"A destra in Fuxing Rd"),
+        "missing A destra in Fuxing Rd in {texts:?}"
     );
     assert!(
-        texts.contains(&"ETA 18:50 - 1.4 km - 3 min"),
+        texts.contains(&"Arrivo 18:50 - 1.4 km - 3 min"),
         "missing bottom ETA line in {texts:?}"
     );
 }
@@ -1316,9 +1316,9 @@ fn mock_backend_renders_ultra_transparent_lite_mode_and_dual_eye_stereo_shift() 
         })
         .collect();
     assert_eq!(lite_texts.len(), 1, "cruising Lite mode should emit a single minimal line");
-    assert!(lite_texts[0].0.contains("On Fuxing Rd"));
-    assert!(lite_texts[0].0.contains("Turn right in"));
-    assert!(lite_texts[0].0.contains("ETA 18:50"));
+    assert!(lite_texts[0].0.contains("In Fuxing Rd"));
+    assert!(lite_texts[0].0.contains("A destra tra"));
+    assert!(lite_texts[0].0.contains("Arrivo 18:50"));
     assert!(lite_texts[0].1 >= 195.0, "Lite line must sit cleanly at the bottom");
 }
 
@@ -1410,7 +1410,7 @@ fn extreme_protocol_values_and_idle_state_render_without_panics_or_nans() {
     idle_backend.assert_all_finite();
     assert!(idle_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text == "Navigation ended"
+        DrawCmd::DrawText { text, .. } if text == "Navigazione finita"
     )));
     assert!(
         !app.capabilities().uses_imu_spatial,
@@ -1955,11 +1955,11 @@ fn new_standby_starts_without_fake_demo_activates_on_live_nav_and_returns_to_sta
     standby_backend.assert_all_finite();
     assert!(standby_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text == "Not navigating"
+        DrawCmd::DrawText { text, .. } if text == "Nessun percorso"
     )));
     assert!(standby_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text == "Syncs when navigation starts on your phone"
+        DrawCmd::DrawText { text, .. } if text == "Parte quando dici a Claude dove andare"
     )));
     assert!(
         !standby_backend
@@ -2027,7 +2027,7 @@ fn new_standby_starts_without_fake_demo_activates_on_live_nav_and_returns_to_sta
     }
     assert!(lite_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text.contains("On 瑞金二路")
+        DrawCmd::DrawText { text, .. } if text.contains("In 瑞金二路")
     )));
 
     // NavMessage::Stop returns cleanly to standby and clears live_nav_hint.
@@ -2050,7 +2050,7 @@ fn new_standby_starts_without_fake_demo_activates_on_live_nav_and_returns_to_sta
     }
     assert!(stopped_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text == "Not navigating"
+        DrawCmd::DrawText { text, .. } if text == "Nessun percorso"
     )));
 }
 

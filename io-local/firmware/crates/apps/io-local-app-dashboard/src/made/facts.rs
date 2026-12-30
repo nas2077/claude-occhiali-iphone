@@ -54,12 +54,12 @@ pub(crate) fn span<const N: usize>(minutes: u16, out: &mut String<N>) {
     };
 }
 
-/// How long ago, in words: "now", "2 min", "1 d+".
+/// How long ago, in words: "ora", "2 min", "1 g+".
 pub(crate) fn ago(minutes: u16) -> String<16> {
     let mut out = String::new();
     match minutes {
-        0 => drop(out.push_str("now")),
-        DAY_MIN.. => drop(out.push_str("1 d+")),
+        0 => drop(out.push_str("ora")),
+        DAY_MIN.. => drop(out.push_str("1 g+")),
         _ => span(minutes, &mut out),
     }
     out
@@ -257,15 +257,15 @@ impl<'a> Facts<'a> {
                 home::clock_words(minute as u16, false, out);
             }
             field::DATE => {
-                const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
                 let month = MONTHS.get(self.sys.month.wrapping_sub(1) as usize).copied().unwrap_or("");
-                let _ = write!(out, "{} {} {}", self.sys.weekday_zh(), self.sys.day, month);
+                let _ = write!(out, "{} {} {}", self.sys.weekday_it(), self.sys.day, month);
             }
-            field::WEEKDAY => drop(out.push_str(self.sys.weekday_zh())),
+            field::WEEKDAY => drop(out.push_str(self.sys.weekday_it())),
             field::NEXT_TITLE => fold(self.next.map_or("", |event| event.title), out),
             field::NEXT_IN => {
                 if let Some(wait) = self.wait() {
-                    let _ = out.push_str("in ");
+                    let _ = out.push_str("tra ");
                     span(wait, out);
                 }
             }
@@ -277,8 +277,8 @@ impl<'a> Facts<'a> {
             field::THEN_TITLE => fold(self.then.map_or("", |event| event.title), out),
             field::TODOS_LINE => match self.board.todos().len() {
                 0 => {}
-                1 => drop(out.push_str("1 to-do")),
-                count => drop(write!(out, "{} to-dos", count)),
+                1 => drop(out.push_str("1 cosa da fare")),
+                count => drop(write!(out, "{} cose da fare", count)),
             },
             field::REMINDER => {
                 if let Some(row) = &self.reminder {
@@ -289,12 +289,12 @@ impl<'a> Facts<'a> {
                     }
                 }
             }
-            field::SKY => fold(&self.sky, out),
+            field::SKY => fold(crate::italiano::sky(&self.sky), out),
             field::PLACE => fold(self.text(FIELD_PLACE), out),
             field::AGENTS_LINE if self.linked() => {
                 fold(self.text(FIELD_AGENTS), out);
                 if out.len() == before {
-                    let _ = out.push_str("No agents running");
+                    let _ = out.push_str("Nessun agente al lavoro");
                 }
             }
             field::AGENT_NEEDS => self.needs(out),
@@ -309,7 +309,7 @@ impl<'a> Facts<'a> {
             field::TIMER_NAME => fold(self.board.timer(uptime_ms()).map_or("", |(_, label, _)| label), out),
             field::NOTIFICATIONS_LINE => {
                 if self.board.unread() > 0 {
-                    let _ = write!(out, "{} new", self.board.unread());
+                    let _ = write!(out, "{} nuove", self.board.unread());
                 }
             }
             field::NOTIFICATION_APP => fold(self.board.notices().first().map_or("", |notice| &notice.app), out),
@@ -320,7 +320,7 @@ impl<'a> Facts<'a> {
                 }
             }
             field::MUSIC_TITLE => fold(crate::playing().name(), out),
-            field::MUSIC_STATE if self.has_music() => drop(out.push_str(if crate::playing().playing { "Playing" } else { "Paused" })),
+            field::MUSIC_STATE if self.has_music() => drop(out.push_str(if crate::playing().playing { "In ascolto" } else { "In pausa" })),
             field::MUSIC_ARTIST if self.has_music() => fold(&crate::playing().artist, out),
             field::MUSIC_ALBUM if self.has_music() => fold(&crate::playing().album, out),
             field::MUSIC_APP if self.has_music() => fold(&crate::playing().player, out),
@@ -341,13 +341,13 @@ impl<'a> Facts<'a> {
     fn needs<const N: usize>(&self, out: &mut String<N>) {
         if let Some(agent) = self.waits() {
             let name = agent.title.split(':').next().unwrap_or("");
-            fold(if name.is_empty() { "An agent" } else { name }, out);
-            let _ = out.push_str(" needs you");
+            fold(if name.is_empty() { "Un agente" } else { name }, out);
+            let _ = out.push_str(" ti aspetta");
         } else if let Some(line) = self.waits_line() {
             match line.strip_prefix("Needs you: ") {
                 Some(name) => {
                     fold(name, out);
-                    let _ = out.push_str(" needs you");
+                    let _ = out.push_str(" ti aspetta");
                 }
                 None => fold(line, out),
             }
@@ -483,7 +483,7 @@ impl<'a> Facts<'a> {
             }
             if self.board.unread() > 0 {
                 let mut words = String::new();
-                let _ = write!(words, "{} new", self.board.unread());
+                let _ = write!(words, "{} nuove", self.board.unread());
                 let _ = out.push(Going { icon: Glyph::Bell, words, act: Act::Notices });
             }
         }

@@ -310,14 +310,14 @@ fn music_is_shown_in_each_way_and_nothing_playing_is_said_quietly() {
     choose(Some(&template("music-parts"))).unwrap();
     glasses.sys.ble_connected = true;
     glasses.rest(100);
-    assert_eq!(shown(&glasses), ["Nothing playing", "Quiet"]);
+    assert_eq!(shown(&glasses), ["Niente musica", "Quiet"]);
     let nothing = hash(&glasses);
     assert!(hits(0, &glasses.sys, None).is_empty(), "there is nothing to open");
 
     now_playing(&song("Slow Tide", "1,1.0,5"));
     glasses.rest(100);
     assert_ne!(hash(&glasses), nothing);
-    assert_eq!(shown(&glasses), [">", ">", ">", "Tunes", "Slow Tide", "Juno Marsh", ">", ">", ">", "Slow Tide - Juno Marsh", "Playing: Slow Tide, Juno Marsh, Harbour, Tunes"]);
+    assert_eq!(shown(&glasses), [">", ">", ">", "Tunes", "Slow Tide", "Juno Marsh", ">", ">", ">", "Slow Tide - Juno Marsh", "In ascolto: Slow Tide, Juno Marsh, Harbour, Tunes"]);
     let playing = hash(&glasses);
     // The place in the track is not on it: nothing is drawn as time goes by.
     now_playing(&song("Slow Tide", "1,1.0,55"));
