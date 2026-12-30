@@ -1,0 +1,37 @@
+[package]
+name = "occhiali-finti"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Il sistema vero degli occhiali dentro una pagina web: stesse schermate, stessa rotella, stesso carattere"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+heapless = "0.9.4"
+libm = "0.2.16"
+io-local-anim = { path = "../io-local/firmware/crates/io-local-anim" }
+io-local-icons = { path = "../io-local/firmware/crates/io-local-icons" }
+io-local-font = { path = "../io-local/firmware/crates/io-local-font" }
+io-local-protocol = { path = "../io-local/firmware/crates/io-local-protocol" }
+io-local-ui = { path = "../io-local/firmware/crates/io-local-ui" }
+io-local-app-sdk = { path = "../io-local/firmware/crates/io-local-app-sdk" }
+io-local-shell = { path = "../io-local/firmware/crates/io-local-shell" }
+io-local-bt = { path = "../io-local/firmware/crates/io-local-bt" }
+io-local-app-hub = { path = "../io-local/firmware/crates/apps/io-local-app-hub" }
+io-local-app-nav = { path = "../io-local/firmware/crates/apps/io-local-app-nav" }
+io-local-app-reader = { path = "../io-local/firmware/crates/apps/io-local-app-reader" }
+io-local-app-music = { path = "../io-local/firmware/crates/apps/io-local-app-music" }
+io-local-app-settings = { path = "../io-local/firmware/crates/apps/io-local-app-settings" }
+io-local-app-dashboard = { path = "../io-local/firmware/crates/apps/io-local-app-dashboard" }
+io-local-app-hosted = { path = "../io-local/firmware/crates/apps/io-local-app-hosted" }
