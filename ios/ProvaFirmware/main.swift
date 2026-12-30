@@ -36,6 +36,7 @@ do {
     print("NO: accettata una firma che non è la nostra"); exit(1)
 } catch { print("sì: una firma diversa dalla nostra è rifiutata") }
 nostra.keys = [ambiente["CHIAVE"]!]
+nostra.lens = 1
 let f = FirstInstall(glasses: carta, releases: nostra)
 await f.begin()
 deve(f.stage == .older("1.0.8.13"), "riconosce la 1.0.8.13", f)
