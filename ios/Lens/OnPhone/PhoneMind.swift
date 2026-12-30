@@ -15,7 +15,7 @@ actor PhoneMind {
         var cards = false
         var terms: [String] = []
         /// The one the wearer speaks: "en-US".
-        var language = "en-US"
+        var language = "it-IT"
     }
 
     struct Parts: Sendable {
@@ -25,6 +25,16 @@ actor PhoneMind {
         var settings: @Sendable () -> Settings
         var day: @Sendable () async -> PhoneDay
         var now: @Sendable () -> Date = { Date() }
+        /// Il Claude di Anas, quando è lui che risponde.
+        var claude: @Sendable () -> ClaudeMio? = { nil }
+        /// Parte verso un posto, o si ferma: quello che c'è da dire sulle lenti.
+        var viaggio: @Sendable (Viaggio) async -> String = { _ in "Qui la navigazione non c'è." }
+    }
+
+    /// Un viaggio chiesto a voce: «portami in via del Carroccio», «ferma la navigazione».
+    enum Viaggio: Sendable, Equatable {
+        case vai(String, mezzo: String?)
+        case ferma
     }
 
     static let noPast = "Looking back needs your own relay."
@@ -173,6 +183,17 @@ actor PhoneMind {
                 made["timer"] = .object(timer)
             }
             return .object(made)
+        }
+        // Parte subito, senza chiedere conferma.
+        let detto = rules("viaggioDetto", .string(question))
+        if let viaggio: Viaggio = detto["ferma"]?.bool == true ? .ferma : detto["meta"]?.string.map({ .vai($0, mezzo: detto["mezzo"]?.string) }) {
+            return ["answer": .string(fit(await parts.viaggio(viaggio))), "from": "viaggio"]
+        }
+        if let claude = parts.claude() {
+            let words = fit(try await claude.chiedi(question))
+            last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
+            OnPhoneLog.note("ask: claude, \(words.utf8.count) bytes")
+            return ["answer": .string(words), "from": "general"]
         }
         let ai = parts.ai()
         let day = await parts.day()

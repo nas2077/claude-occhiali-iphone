@@ -1,0 +1,58 @@
+# Compila l'app iPhone senza firma e la fa girare su un iPhone finto, con una foto per ogni pagina.
+name: occhiali
+on:
+  push:
+    branches: [occhiali-nostri]
+    paths: ["ios/**", "shared/**", ".github/workflows/occhiali.yml"]
+permissions: { contents: read }
+concurrency: { group: occhiali, cancel-in-progress: true }
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { cosa: [telefono, finto] }
+    defaults: { run: { working-directory: ios } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode più recente
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
+          brew install xcodegen >/dev/null
+          printf 'DEVELOPMENT_TEAM =\nBUNDLE_ID_PREFIX = it.anas.occhiali\n' > Local.xcconfig
+          xcodegen generate --spec project-public.yml
+      - name: App per l'iPhone vero, senza firma
+        if: matrix.cosa == 'telefono'
+        run: |
+          set -o pipefail
+          xcodebuild -project Lens.xcodeproj -scheme Lens -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build > build.log 2>&1 \
+            || { grep -E 'error:' build.log | sort -u | head -60; exit 1; }
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/Lens.app Payload/ && zip -qry Occhiali.ipa Payload && ls -l Occhiali.ipa
+      - name: App per l'iPhone finto e foto
+        if: matrix.cosa == 'finto'
+        run: |
+          set -o pipefail
+          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone 1')];print(l[-1])")
+          (xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b) > /dev/null 2>&1 &
+          xcodebuild -project Lens.xcodeproj -scheme Lens -configuration Debug -sdk iphonesimulator -destination "id=$D" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -60; exit 1; }
+          wait
+          APP=build/Build/Products/Debug-iphonesimulator/Lens.app; ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl install "$D" "$APP"; mkdir -p foto
+          xcrun simctl location "$D" set 45.46,9.19 || true
+          for t in record drive meetings glasses settings; do
+            xcrun simctl launch --terminate-running-process "$D" "$ID" -startTab $t -AppleLanguages '(it)' -AppleLocale it_IT; sleep 6
+            xcrun simctl io "$D" screenshot "foto/$t.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.cosa }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ios/Occhiali.ipa
+            ios/foto
+            ios/build.log

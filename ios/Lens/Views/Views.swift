@@ -1,5 +1,4 @@
 import SwiftUI
-import WeatherKit
 
 // MARK: Record
 
@@ -626,7 +625,6 @@ struct SettingsView: View {
     @Environment(DashboardFeed.self) private var feed
     @State private var terms = ""
     @State private var termsStatus = ""
-    @State private var weatherLegal: URL?
     @State private var ahead = Ahead.shared
     @AppStorage(BrainMode.key) private var brain = ""
     private var alone: Bool { brain == BrainMode.phone.rawValue }
@@ -671,7 +669,6 @@ struct SettingsView: View {
                 // Again when Lens is set to work with the other: each has its own list.
                 .task(id: alone) {
                     if let loaded = try? await Brain.current?.vocabulary() { terms = loaded.joined(separator: "\n") }
-                    weatherLegal = try? await WeatherService.shared.attribution.legalPageURL
                 }
             }
         }
@@ -729,14 +726,12 @@ struct SettingsView: View {
             ))
             Button(alone ? "Bring up to date" : "Send now") { Task { await feed.send(force: true) } }
             Text(feed.status).font(.callout)
-            if let weatherLegal {
-                Link("Weather data from Apple Weather", destination: weatherLegal)
-                    .font(.footnote)
-            }
+            Link("Meteo: Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
+                .font(.footnote)
         } header: {
             Text("Dashboard")
         } footer: {
-            Text(alone ? "Your calendar, your reminders and the weather go from this phone to the glasses. The name of your town and the weather go along with a question to your AI provider, if you set one. Your calendar and your reminders do not. Your location goes to Apple Weather and Apple Maps. It updates while Lens is open or connected to the glasses." : "Lens sends your next calendar entries, reminders, the weather with the name of your town, and this phone's battery level to your relay, so the glasses can show them. Your relay can use them when it asks your AI provider something for you. Your location goes to Apple Weather and Apple Maps, and during a route to your relay for the streets around you. It updates while Lens is open or recording.")
+            Text(alone ? "Your calendar, your reminders and the weather go from this phone to the glasses. The name of your town and the weather go along with a question to your AI provider, if you set one. Your calendar and your reminders do not. Your location goes to Open-Meteo, rounded to a kilometre, and to Apple Maps. It updates while Lens is open or connected to the glasses." : "Lens sends your next calendar entries, reminders, the weather with the name of your town, and this phone's battery level to your relay, so the glasses can show them. Your relay can use them when it asks your AI provider something for you. Your location goes to Open-Meteo, rounded to a kilometre, and to Apple Maps, and during a route to your relay for the streets around you. It updates while Lens is open or recording.")
         }
     }
 

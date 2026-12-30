@@ -7,6 +7,8 @@ struct NavigateView: View {
     @State private var query = ""
     @State private var places = PlaceSearch()
     @FocusState private var typing: Bool
+    @AppStorage(Navigator.Mezzo.key) private var mezzo = Navigator.Mezzo.bici.rawValue
+    @AppStorage(Navigator.casaKey) private var casa = ""
 
     var body: some View {
         FoldSplit {
@@ -25,6 +27,7 @@ struct NavigateView: View {
                     field
                     if !open { status }
                     choices(open: open)
+                    if !navigator.running { scelte }
                 }
                 .navigationTitle(open ? "Where to" : "Drive")
             }
@@ -60,6 +63,22 @@ struct NavigateView: View {
         .frame(minHeight: 58)
         .background(Theme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(typing ? Theme.signal.opacity(0.7) : Theme.line))
+    }
+
+    /// Con che cosa ci si muove e dove si abita: valgono per ogni viaggio, anche per quelli chiesti a voce.
+    private var scelte: some View {
+        Panel {
+            Text("Come ti muovi").font(Theme.heading)
+            Picker("Come ti muovi", selection: $mezzo) {
+                ForEach(Navigator.Mezzo.allCases, id: \.rawValue) { Text($0.nome).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.top, 8)
+            TextField("Indirizzo di casa", text: $casa, prompt: Text("Indirizzo di casa, per «portami a casa»").foregroundStyle(Theme.dim))
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .padding(.top, 14)
+        }
     }
 
     /// Whether the glasses will see it, and the route or what became of asking for one.

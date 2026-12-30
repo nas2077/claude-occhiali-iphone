@@ -22,6 +22,7 @@ final class PhoneBrain: LensBrain {
             keys.forgetAll()
             setup.kept = setup.kept
         }
+        if let porta = Porta.nelPacco() { setup.apri(porta) }
         self.setup = setup
         mind = PhoneMind(.init(
             recogniser: { language in
@@ -30,7 +31,9 @@ final class PhoneBrain: LensBrain {
             },
             ai: { setup.ai() }, translation: PhoneTranslation(),
             settings: { setup.mind(phrase: AssistantName.typedPhrase()) },
-            day: { await DashboardFeed.shared.phoneDay() }
+            day: { await DashboardFeed.shared.phoneDay() },
+            claude: { setup.claude },
+            viaggio: { await Navigator.shared.viaggia($0) }
         ))
     }
 

@@ -10,6 +10,7 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
+  developmentLanguage: it
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -43,26 +44,24 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-    entitlements:
-      path: Lens/Lens.entitlements
-      properties:
-        # Apple Weather for the glasses dashboard. upload.sh re-applies this before export.
-        com.apple.developer.weatherkit: true
     info:
       path: Lens/Info.plist
       properties:
-        CFBundleDisplayName: Lens
+        CFBundleDisplayName: Occhiali
+        CFBundleDevelopmentRegion: it
+        CFBundleLocalizations: [it]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [bluetooth-central, location]
-        NSBluetoothAlwaysUsageDescription: Lens connects to your glasses over Bluetooth to show your dashboard, directions and notifications on them, and to receive the sound of their microphone when you record, ask something or let Lens listen.
-        NSCalendarsFullAccessUsageDescription: Lens shows your next calendar entries on your glasses. If you use your own relay, they are sent to it, and it can use them when it asks your AI provider something for you.
-        NSLocationWhenInUseUsageDescription: Lens uses your location to get the weather, drive times and directions from Apple, and to set the compass of your glasses. If you use your own relay, it is asked for the streets around you during a route, also with the phone locked, and gets the name of your town with the weather. Without a relay, the name of your town and the weather go with your questions to the AI provider you set, if any.
-        NSSpeechRecognitionUsageDescription: Lens turns what your glasses hear into text on this iPhone. The phone's own microphone is not used.
-        NSRemindersFullAccessUsageDescription: Lens adds reminders for things you say you will do, and shows your next reminders on your glasses. If you use your own relay, they are sent to it, and it can use them when it asks your AI provider something for you.
+        NSBluetoothAlwaysUsageDescription: Serve per parlare con i tuoi occhiali - schermate, strada, notifiche e il suono del loro microfono.
+        NSCalendarsFullAccessUsageDescription: Mostra i tuoi prossimi impegni sugli occhiali.
+        NSLocationWhenInUseUsageDescription: Serve per il meteo, la strada e la bussola degli occhiali.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Con «Sempre» puoi dire «portami in via del Carroccio» col telefono in tasca e la strada parte subito sugli occhiali.
+        NSSpeechRecognitionUsageDescription: Trasforma in testo quello che sentono gli occhiali, dentro questo iPhone. Il microfono del telefono non si usa.
+        NSRemindersFullAccessUsageDescription: Mostra le cose da fare sugli occhiali e aggiunge quelle che chiedi a voce.
         # A relay may be on the home network. A Tailscale name does not bring up this question.
-        NSLocalNetworkUsageDescription: Lens reaches your own relay, or an AI server of your own, on this network. It also lets apps you install talk to devices on your home network, such as a home hub, only after you allow each one.
+        NSLocalNetworkUsageDescription: Serve alle app degli occhiali che parlano con un apparecchio di casa, solo quando le autorizzi.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.productivity

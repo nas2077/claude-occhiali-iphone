@@ -1,14 +1,13 @@
 import Foundation
 
-/// What thinks for Lens: the owner's own relay, or this phone. Anything but a stored "phone" is the relay, so an install
-/// from before there was a choice goes on as it was. The relay's address is kept in either mode.
+/// What thinks for Lens: the owner's own relay, or this phone. Anything but a stored "relay" is this phone. The relay's address is kept in either mode.
 enum BrainMode: String, Sendable, CaseIterable {
     case relay, phone
 
     static let key = "brainMode"
 
     static func saved(in defaults: UserDefaults = .standard) -> BrainMode {
-        defaults.string(forKey: key) == phone.rawValue ? .phone : .relay
+        defaults.string(forKey: key) == relay.rawValue ? .relay : .phone
     }
 
     func save(in defaults: UserDefaults = .standard) { defaults.set(rawValue, forKey: Self.key) }

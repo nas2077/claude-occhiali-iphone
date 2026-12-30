@@ -9,7 +9,9 @@ final class PhoneSetup: @unchecked Sendable {
         var cards = false
         var terms: [String]?
         /// What the wearer speaks.
-        var language = "en-US"
+        var language = "it-IT"
+        /// Risponde il Claude di Anas, dalla sua porta (`ClaudeMio`). nil finché non è stato deciso.
+        var mio: Bool?
     }
 
     static let key = "onPhoneSetup"
@@ -62,7 +64,7 @@ final class PhoneSetup: @unchecked Sendable {
     func ai() -> PhoneFirst { PhoneFirst(phone: phone, account: usesAccount ? client(kept.ai) : nil) }
 
     /// What it is called: Claude only where Claude answers.
-    var name: String { usesAccount && kept.ai.provider == .anthropic ? "Claude" : "Assistant" }
+    var name: String { usesAccount && (kept.ai.provider == .anthropic || kept.mio == true) ? "Claude" : "Assistant" }
 
     /// Whether anything can answer at all.
     var answers: Bool { usesAccount || (phone != nil && phone?.missing == nil) }
@@ -72,6 +74,7 @@ final class PhoneSetup: @unchecked Sendable {
         guard usesAccount else {
             return answers ? "Nowhere: Apple's model on this iPhone answers." : "Nowhere yet: nothing is set up that could answer."
         }
+        if kept.mio == true { return "Al tuo Claude, col tuo abbonamento." }
         return switch kept.ai.provider {
         case .anthropic: "To Claude, from Anthropic, with your own key."
         case .openai: "To OpenAI, with your own key."

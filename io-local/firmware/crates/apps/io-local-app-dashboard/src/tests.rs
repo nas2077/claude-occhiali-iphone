@@ -1142,7 +1142,7 @@ fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     glasses.sys.minute = 34;
     assert_eq!(glasses.screen().header, "15:34 - PRONTO");
     glasses.sys.hour = 22;
-    assert_eq!(glasses.screen().header, "10:34 - PRONTO");
+    assert_eq!(glasses.screen().header, "22:34 - PRONTO");
     assert_eq!(home::home(board(), &glasses.sys).corner_bright && home::home(board(), &glasses.sys).corner.starts_with("PAUSED"), false);
 
     // A pause that ends after midnight.

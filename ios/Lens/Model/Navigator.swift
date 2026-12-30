@@ -51,7 +51,56 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         super.init()
         locator.delegate = self
         locator.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        locator.activityType = .automotiveNavigation
+        locator.activityType = .otherNavigation
+    }
+
+    /// Con che cosa ci si muove, scelto prima nelle impostazioni.
+    enum Mezzo: String, CaseIterable, Sendable {
+        case bici, piedi, auto
+        static let key = "mezzo"
+        static var scelto: Mezzo { UserDefaults.standard.string(forKey: key).flatMap(Mezzo.init) ?? .bici }
+        var nome: String { switch self { case .bici: "In bici"; case .piedi: "A piedi"; case .auto: "In auto" } }
+        /// I modi da provare, in ordine: dove Apple non ha le strade per la bici si va per quelle a piedi.
+        var modi: [MKDirectionsTransportType] {
+            switch self {
+            case .bici: if #available(iOS 26, *) { [.cycling, .walking] } else { [.walking] }
+            case .piedi: [.walking]
+            case .auto: [.automobile]
+            }
+        }
+    }
+
+    /// Dove abita: «portami a casa».
+    static let casaKey = "indirizzoCasa"
+    @ObservationIgnored private var mezzo = Mezzo.scelto
+
+    /// Un viaggio chiesto a voce. Aspetta che la strada sia trovata, per dire com'è andata.
+    func viaggia(_ viaggio: PhoneMind.Viaggio) async -> String {
+        guard case .vai(let detta, let detto) = viaggio else {
+            stop()
+            return "Navigazione finita."
+        }
+        var meta = detta
+        if ["casa", "casa mia"].contains(meta.lowercased()) {
+            meta = UserDefaults.standard.string(forKey: Self.casaKey) ?? ""
+            if meta.isEmpty { return "Scrivi l'indirizzo di casa nell'app, in Naviga." }
+        }
+        await start(meta, request: nil, con: detto.flatMap(Mezzo.init))
+        switch state {
+        case .failed(let perche): return perche
+        case .driving, .arrived: return "\(mezzo.nome) verso \(destination)."
+        default: return "Navigazione finita."
+        }
+    }
+
+    /// Una via si chiama uguale in tante città: vale la più vicina.
+    private static func scegli(_ trovati: [MKMapItem], per cercato: String, da qui: CLLocation) -> MKMapItem? {
+        let via = cercato.range(of: "^(?:via|viale|piazza|piazzale|corso|largo|vicolo|strada|lungo\\w*|passaggio|galleria|ripa|alzaia)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        guard via else { return trovati.first }
+        return trovati.min { a, b in
+            let lontano = { (uno: MKMapItem) in CLLocation(latitude: uno.placemark.coordinate.latitude, longitude: uno.placemark.coordinate.longitude).distance(from: qui) }
+            return lontano(a) < lontano(b)
+        }
     }
 
     var running: Bool { state == .driving || state == .arrived }
@@ -97,12 +146,13 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
 
     /// Ask for the phone's position now, so suggestions favour places nearby.
     func warm() {
-        if locator.authorizationStatus == .notDetermined { locator.requestWhenInUseAuthorization() }
+        if locator.authorizationStatus == .notDetermined { locator.requestWhenInUseAuthorization() } else if locator.authorizationStatus == .authorizedWhenInUse { locator.requestAlwaysAuthorization() }
         if locator.location == nil || locator.location!.timestamp.timeIntervalSinceNow < -300 { locator.requestLocation() }
     }
 
-    private func start(_ query: String, request: MKLocalSearch.Request?, known: MKMapItem? = nil) async {
+    private func start(_ query: String, request: MKLocalSearch.Request?, known: MKMapItem? = nil, con scelto: Mezzo? = nil) async {
         stop()
+        mezzo = scelto ?? .scelto
         state = .working("Finding where you are...")
         guard let here = await locate() else {
             state = .failed("Lens could not get your location. Allow it in Settings > Privacy > Location Services > Lens.")
@@ -113,7 +163,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         if request == nil { search.naturalLanguageQuery = query }
         search.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
         var result = known
-        if result == nil { result = try? await MKLocalSearch(request: search).start().mapItems.first }
+        if result == nil { result = (try? await MKLocalSearch(request: search).start().mapItems).flatMap { Self.scegli($0, per: query, da: here) } }
         guard let found = result else {
             state = .failed("Apple Maps found nothing for \"\(query)\".")
             return
@@ -155,11 +205,15 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
 
     private func plan(from here: CLLocation) async -> Bool {
         guard let target else { return false }
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: here.coordinate))
-        request.destination = target
-        request.transportType = .automobile
-        guard let route = try? await MKDirections(request: request).calculate().routes.first else { return false }
+        var strada: MKRoute?
+        for modo in mezzo.modi where strada == nil {
+            let request = MKDirections.Request()
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: here.coordinate))
+            request.destination = target
+            request.transportType = modo
+            strada = try? await MKDirections(request: request).calculate().routes.first
+        }
+        guard let route = strada else { return false }
         var points = [CLLocationCoordinate2D](repeating: .init(), count: route.polyline.pointCount)
         route.polyline.getCoordinates(&points, range: NSRange(location: 0, length: points.count))
         path = points.map { NavMap.Place(lat: $0.latitude, lon: $0.longitude) }
@@ -291,6 +345,8 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
 
     private func locate() async -> CLLocation? {
         if locator.authorizationStatus == .notDetermined { locator.requestWhenInUseAuthorization() }
+        // «Sempre»: con il telefono in tasca è l'unico modo in cui iOS lascia partire un viaggio.
+        if locator.authorizationStatus == .authorizedWhenInUse { locator.requestAlwaysAuthorization() }
         if let recent = locator.location, recent.timestamp.timeIntervalSinceNow > -20 { return recent }
         return await withCheckedContinuation { continuation in
             waiting = continuation

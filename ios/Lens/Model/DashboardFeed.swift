@@ -3,7 +3,6 @@ import EventKit
 import Foundation
 import MapKit
 import UIKit
-import WeatherKit
 
 /// A calendar entry as the relay receives it. Times are ISO 8601.
 struct DashboardEvent: Codable, Sendable, Hashable {
@@ -16,7 +15,7 @@ struct DashboardEvent: Codable, Sendable, Hashable {
     var travelMinutes: Int?
 }
 
-/// Current conditions from Apple Weather, already in the phone's own temperature unit.
+/// Current conditions from Open-Meteo, already in the phone's own temperature unit.
 struct DashboardWeather: Codable, Sendable, Hashable {
     let temperature: Int
     let unit: String
@@ -44,7 +43,7 @@ struct DashboardFeedBody: Codable, Sendable, Hashable {
 }
 
 /// Sends what only the phone knows (calendar, weather, its own battery, reminders) to the desktop relay, which
-/// keeps it locally and shows it on the glasses. The phone's location goes only to Apple Weather, never to the relay.
+/// keeps it locally and shows it on the glasses. The phone's location goes only to Open-Meteo, rounded to a kilometre, never to the relay.
 @MainActor
 @Observable
 final class DashboardFeed {
@@ -75,7 +74,7 @@ final class DashboardFeed {
     private static let travelKey = "feedTravel"
     /// A travel time is worked out again after this long, since the phone may have moved.
     private static let travelInterval: TimeInterval = 10 * 60
-    /// Apple Weather is asked at most this often.
+    /// Open-Meteo is asked at most this often.
     private static let weatherInterval: TimeInterval = 30 * 60
     /// An unchanged feed is still re-sent this often, so the relay can tell the phone is alive.
     private static let heartbeat: TimeInterval = 30 * 60
@@ -283,7 +282,7 @@ final class DashboardFeed {
         }
     }
 
-    /// Asks Apple Weather for current conditions where the phone is. Keeps the last reading if this one fails.
+    /// Asks Open-Meteo for current conditions where the phone is. Keeps the last reading if this one fails.
     private func refreshWeather() async {
         guard weatherEnabled, locationAllowed else {
             weather = nil
@@ -295,55 +294,33 @@ final class DashboardFeed {
             return
         }
         do {
-            let location = CLLocation(latitude: place.latitude, longitude: place.longitude)
-            let (current, daily, minutes) = try await WeatherService.shared.weather(
-                for: location, including: .current, .daily, .minute
-            )
-            // The first wet minute in the coming hour, and the first dry one after it.
-            let wet = { (minute: MinuteWeather) in minute.precipitation != .none && minute.precipitationChance >= 0.5 }
-            let hour = (minutes?.forecast ?? []).filter { $0.date.timeIntervalSinceNow < 3600 }
-            let rainStart = hour.first(where: wet)?.date
-            let rainEnd = rainStart.flatMap { start in hour.first { $0.date > start && !wet($0) }?.date }
+            let meteo = try await Meteo.chiedi(latitudine: place.latitude, longitudine: place.longitude)
             let stamp = ISO8601DateFormatter()
-            let unit: UnitTemperature = Locale.current.measurementSystem == .us ? .fahrenheit : .celsius
-            let degrees = { (value: Measurement<UnitTemperature>) in Int(value.converted(to: unit).value.rounded()) }
-            let today = daily.forecast.first
+            let american = Locale.current.measurementSystem == .us
+            let degrees = { (value: Double) in Int((american ? value * 1.8 + 32 : value).rounded()) }
+            let now = Date()
+            let rain = meteo.piove(da: now)
             weather = DashboardWeather(
-                temperature: degrees(current.temperature),
-                unit: unit == .fahrenheit ? "F" : "C",
-                condition: current.condition.description,
-                high: today.map { degrees($0.highTemperature) },
-                low: today.map { degrees($0.lowTemperature) },
-                symbol: current.symbolName,
-                at: stamp.string(from: current.date),
-                rainStart: rainStart.map(stamp.string(from:)),
-                rainEnd: rainEnd.map(stamp.string(from:)),
-                rainBars: Self.rainBars(minutes?.forecast ?? [], from: current.date),
-                sunset: today?.sun.sunset.map(stamp.string(from:)),
-                place: try? await CLGeocoder().reverseGeocodeLocation(location).first?.locality
+                temperature: degrees(meteo.current.temperature_2m),
+                unit: american ? "F" : "C",
+                condition: meteo.cielo,
+                high: (meteo.daily.temperature_2m_max.first ?? nil).map(degrees),
+                low: (meteo.daily.temperature_2m_min.first ?? nil).map(degrees),
+                symbol: meteo.simbolo,
+                at: stamp.string(from: now),
+                rainStart: rain.inizio.map(stamp.string(from:)),
+                rainEnd: rain.fine.map(stamp.string(from:)),
+                rainBars: meteo.barre(da: now),
+                sunset: (meteo.daily.sunset.first ?? nil).map { stamp.string(from: Date(timeIntervalSince1970: $0)) },
+                place: try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: place.latitude, longitude: place.longitude)).first?.locality
             )
             weatherFetched = Date()
             weatherProblem = ""
         } catch {
             let reason = error as NSError
-            weatherProblem = "Apple Weather refused (\(reason.domain) \(reason.code))"
+            weatherProblem = "il meteo non risponde (\(reason.domain) \(reason.code))"
             // Usually no network. The last reading stays until the relay drops it as too old.
         }
-    }
-
-    /// The hour after `start` in five-minute steps: how hard it rains in each, 0 (dry) to 9
-    /// (9 is 10 mm an hour or more, a downpour). Nil where there is no minute forecast.
-    private static func rainBars(_ minutes: [MinuteWeather], from start: Date) -> String? {
-        guard !minutes.isEmpty else { return nil }
-        return (0..<12).map { slot -> String in
-            let from = start.addingTimeInterval(Double(slot) * 300)
-            let rates = minutes
-                .filter { $0.date >= from && $0.date < from.addingTimeInterval(300) && $0.precipitationChance >= 0.5 }
-                .map { $0.precipitationIntensity.converted(to: .metersPerSecond).value * 3_600_000 }  // millimetres an hour
-            guard let hardest = rates.max(), hardest > 0 else { return "0" }
-            // Light rain is under 2.5 mm an hour: a square root keeps it visible beside a downpour.
-            return String(min(9, max(1, Int((hardest / 10).squareRoot() * 9))))
-        }.joined()
     }
 
     /// Adds the drive time to the next timed event that has a place and starts within three hours.
@@ -377,7 +354,7 @@ final class DashboardFeed {
             let route = MKDirections.Request()
             route.source = MKMapItem.forCurrentLocation()
             route.destination = destination
-            route.transportType = .automobile
+            route.transportType = Navigator.Mezzo.scelto.modi.last ?? .walking
             let seconds = try await MKDirections(request: route).calculateETA().expectedTravelTime
             return Int((seconds / 60).rounded(.up))
         } catch {

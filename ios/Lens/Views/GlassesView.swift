@@ -1,5 +1,4 @@
 import SwiftUI
-import WeatherKit
 
 /// The glasses, day to day: whether they are connected, what reaches them, and how the picture
 /// sits. Installing firmware and backing them up are under Maintenance.
@@ -390,35 +389,15 @@ struct GlassesView: View {
     }
 }
 
-/// The Apple Weather mark and the link to its sources, which Apple asks for wherever its weather
-/// is shown. The glasses cannot show a mark or a link, so this stands for their dashboard too.
+/// Da dove viene il meteo: la licenza di Open-Meteo chiede di dirlo.
 private struct WeatherCredit: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var credit: WeatherAttribution?
-
     var body: some View {
         HStack(spacing: 14) {
-            if let credit {
-                AsyncImage(url: scheme == .dark ? credit.combinedMarkDarkURL : credit.combinedMarkLightURL) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Text(credit.serviceName).font(.footnote)
-                }
-                .frame(height: 14)
-                .accessibilityLabel(credit.serviceName)
-                Link("Other data sources", destination: credit.legalPageURL)
-                    .font(.footnote).underline()
-                    .frame(minHeight: 44)
-            }
+            Link("Meteo: Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!)
+                .font(.footnote).underline()
+                .frame(minHeight: 44)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
-        .task {
-            // With no network the first time, again until it is there.
-            while credit == nil, !Task.isCancelled {
-                credit = try? await WeatherService.shared.attribution
-                if credit == nil { try? await Task.sleep(for: .seconds(30)) }
-            }
-        }
     }
 }

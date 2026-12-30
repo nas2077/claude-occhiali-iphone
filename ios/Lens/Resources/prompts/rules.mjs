@@ -52,7 +52,8 @@ function bytes(text) {
 
 const DEFAULT_PHRASE = "Hey Claude";
 
-const CALL = /\b(?:hey|hay|hi|ok|okay)[\s,.!]+(?:claude|claud|clawd|clawed|cloud|clod|klaud|klod)\b[\s,.!?:;-]*/gi;
+// In Italian speech recognition writes "ehi", "ei" or "hei", and the name as "Claudio", "Clode", "Clod" or "Klaud".
+const CALL = /\b(?:hey|hay|hi|ok|okay|ehi|ei|hei|ehy|okei|occhei)[\s,.!]+(?:claude|claud|clawd|clawed|cloud|clod|clode|clodd|cloude|claudio|klaud|klaude|klod|klode)\b[\s,.!?:;-]*/gi;
 const WAIT_MS = 45000;
 const MAX = 400;
 
@@ -63,7 +64,7 @@ const tidyLine = (text) => text.replace(/\s+/g, " ").trim().slice(0, MAX);
 
 const PHRASE_MAX = 32;
 // One is as good as another in front of a name, as with "Hey Claude".
-const GREETINGS = new Set(["hey", "hay", "hi", "ok", "okay"]);
+const GREETINGS = new Set(["hey", "hay", "hi", "ok", "okay", "ehi", "ei", "hei", "ehy", "okei", "ciao", "senti", "ascolta"]);
 // Words said all day long. A phrase of nothing else would go off by itself, and none of them, heard in place
 // of a word of the phrase, is taken for a mishearing of it.
 const COMMON = new Set((
@@ -81,8 +82,17 @@ const COMMON = new Set((
   "talk tell than thank thanks that the their them then there these they thing things think this those though three through time " +
   "to today together told tomorrow tonight too took town try turn two under until up us use very wait walk want was watch water " +
   "way we week well went were what when where which while who whole why will wish with woman women word work world would wow " +
-  "wrong yeah year yes yet you young your yours"
-).split(" "));
+  "wrong yeah year yes yet you young your yours " +
+  // The same in Italian.
+  "a adesso ai al alla allora altro amico anche ancora andare andiamo anno aspetta bella bello bene buon buona buonasera buongiorno " +
+  "buono c casa che chi ci ciao cinque come con cosa così credo da dai dal dalla davvero del della detto devo di dice dico dire dopo dove " +
+  "due e è ecco era essere fa facciamo fai fare fatto favore fine forse fuori già giorno giù gli grande grazie guarda ha hai ho i il in invece " +
+  "io la le lei lì lo loro lui ma madonna mai male mamma me meglio meno mentre mi mia mio modo molto momento mondo nel nella nessuno niente no noi " +
+  "non nostro notte nulla ogni ok oggi ora ore papà parla parte per perché però più poco poi posso prego prima proprio qua qualcosa quale quando " +
+  "quanto quasi quella quelle quelli quello questa questo qui ragazzi sai sarà scusa se sei sempre senti senza si sì sia so solo sono sopra sotto " +
+  "sta stai stasera stato sto su subito sua suo tanto te tempo ti tra tre tu tua tuo tutti tutto un una uno va vabbè vado vai vedere vedi veramente " +
+  "vero via viene voglio voi volta vuoi vuole"
+).split(" ").map((word) => word.normalize("NFD").replace(/\p{M}+/gu, "")));
 
 const bareWord = (word) => word.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
 const spelt = (word) => word.replace(/(.)\1+/g, "$1");
@@ -102,13 +112,13 @@ function checkPhrase(given) {
   const phrase = String(given ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
   // The one it comes with is short of a syllable, and has its own list of mishearings to make up for it.
   if (phrase.toLowerCase() === DEFAULT_PHRASE.toLowerCase()) return { phrase: DEFAULT_PHRASE };
-  if (!phrase) return { reason: "Type a phrase of 2 to 4 words." };
-  if (phrase.length > PHRASE_MAX) return { reason: `That is too long. Use at most ${PHRASE_MAX} characters.` };
+  if (!phrase) return { reason: "Scrivi una frase di 2, 3 o 4 parole." };
+  if (phrase.length > PHRASE_MAX) return { reason: `Troppo lunga: al massimo ${PHRASE_MAX} lettere.` };
   const said = phrase.split(" ").map(bareWord);
-  if (!said.every((word) => /^[a-z]+$/.test(word))) return { reason: "Use letters only, no figures or punctuation." };
-  if (said.length < 2 || said.length > 4) return { reason: "Use 2 to 4 words." };
-  if (said.every((word) => COMMON.has(word))) return { reason: "Those words are said too often. Add a name or a less common word." };
-  if (said.reduce((sum, word) => sum + syllables(word), 0) < 3) return { reason: "That is too short to hear reliably. Use at least 3 syllables." };
+  if (!said.every((word) => /^[a-z]+$/.test(word))) return { reason: "Solo lettere, senza numeri né segni." };
+  if (said.length < 2 || said.length > 4) return { reason: "Servono da 2 a 4 parole." };
+  if (said.every((word) => COMMON.has(word))) return { reason: "Sono parole che si dicono sempre. Aggiungi un nome o una parola più rara." };
+  if (said.reduce((sum, word) => sum + syllables(word), 0) < 3) return { reason: "Troppo corta per sentirla bene: servono almeno 3 sillabe." };
   return { phrase };
 }
 
@@ -212,6 +222,9 @@ const onlyCalled = (text, phrase) => {
   return bare(text) === bare(phrase);
 };
 
+const SOSPESA = new Set(("a ad al allo alla ai agli alle all da dal dalla dai di del dello della dei degli delle in nel nella nei con per su sul sulla tra fra e o ma che se " +
+  "il lo la i gli le un uno una mi ti ci non come quando dove quanto quale the an of to for with and or but in on at from my your is are what when where who how").split(" "));
+
 // `text` is one piece as transcribed; `waiting` is what the piece before left unfinished, or null.
 // `phrase` is what calls it, as `checkPhrase` gave it.
 // Returns the question to answer ("" if none) and what is left waiting for the next piece.
@@ -220,8 +233,9 @@ function wake(text, waiting, now, phrase = DEFAULT_PHRASE) {
   const said = after(heard, phrase);
   if (said !== null) {
     const rest = tidyLine(said);
-    // A few words and no end to the sentence: the rest is probably in the next piece.
-    if (wordCount(rest) < 3 || (wordCount(rest) < 6 && !/[.?!]$/.test(rest))) return { question: "", waiting: { said: rest, at: now } };
+    // Only called, or broken off at a word that needs another one after it: the rest is in the next piece.
+    // Anything else is answered at once: a piece ends where the wearer stopped talking.
+    if (wordCount(rest) < 2 || (wordCount(rest) < 6 && !/[.?!]$/.test(rest) && SOSPESA.has(bareWord(rest.split(" ").slice(-1)[0])))) return { question: "", waiting: { said: rest, at: now } };
     return { question: rest, waiting: null };
   }
   if (waiting && now - waiting.at <= WAIT_MS && heard) {
@@ -393,11 +407,113 @@ function lengthSaid(seconds) {
 const labelOf = (words) => words.filter((word) => !FILLER.has(word)).join(" ").slice(0, LABEL_MAX).trim();
 const named = (label) => (label ? label[0].toUpperCase() + label.slice(1) + " timer" : "Timer");
 
+// --- the same in Italian: "metti un timer di dieci minuti", "timer pasta 9 minuti", "ferma il timer".
+
+const UNITA = new Map([...["s", "sec", "secondo", "secondi"].map((w) => [w, 1]), ...["m", "min", "minuto", "minuti", "minutino"].map((w) => [w, 60]), ...["h", "ora", "ore", "oretta"].map((w) => [w, 3600])]);
+const NUMERI = new Map(("zero uno due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici quindici sedici " +
+  "diciassette diciotto diciannove").split(" ").map((w, i) => [w, i]));
+for (const [i, tens] of ["venti", "trenta", "quaranta", "cinquanta", "sessanta", "settanta", "ottanta", "novanta"].entries()) {
+  NUMERI.set(tens, 20 + i * 10);
+  for (const [k, ones] of "uno due tre quattro cinque sei sette otto nove".split(" ").entries()) {
+    NUMERI.set((ones === "uno" || ones === "otto" ? tens.slice(0, -1) : tens) + ones, 21 + i * 10 + k);
+  }
+}
+for (const w of ["un", "una", "un'"]) NUMERI.set(w, 1);
+const RIEMPITIVO = new Set(("un una uno il lo la i gli le di da per tra fra a al alla del della dei con e mi ci me metti mettimi mettere mettermi imposta impostami impostare impostarmi avvia avviami avviare fai fammi far farmi " +
+  "partire parti crea creami dammi dai lancia segna timer cronometro conto rovescia minuti favore grazie adesso ora subito nuovo altro chiamato che si chiama").split(" "));
+
+const parole = (said) => String(said ?? "").toLowerCase().normalize("NFC").replace(/[’`]/g, "'")
+  .replace(/mezz'\s*ora|mezzora/g, "mezza ora").replace(/un'\s*/g, "una ").replace(/quarto d'\s*ora/g, "15 minuti").replace(/tre quarti d'\s*ora/g, "45 minuti")
+  .replace(/\b(?:un|1) 15 minuti/g, "15 minuti").replace(/(\d)([a-z])/g, "$1 $2").replace(/(\d),(\d)/g, "$1.$2")
+  .replace(/[^\p{L}0-9.' ]+/gu, " ").replace(/\.(?!\d)/g, " ").split(/\s+/).filter(Boolean).map((w) => w.normalize("NFD").replace(/\p{M}+/gu, ""));
+
+// The first length of time in the words, as `lengthIn`: "un'ora e mezza", "due minuti e trenta secondi", "mezz'ora".
+function durataIn(words) {
+  const numero = (w) => (/^\d+(\.\d+)?$/.test(w ?? "") ? Number(w) : NUMERI.get(w));
+  const parte = (at) => {
+    if (words[at] === "mezza" && UNITA.has(words[at + 1])) return [UNITA.get(words[at + 1]) / 2, 2, 0];
+    const n = numero(words[at]);
+    const unit = UNITA.get(words[at + 1]);
+    if (n === undefined || !unit) return null;
+    return words[at + 2] === "e" && /^mezz[oa]$/.test(words[at + 3] ?? "") ? [(n + 0.5) * unit, 4, unit] : [n * unit, 2, unit];
+  };
+  for (let from = 0; from < words.length; from += 1) {
+    let one = parte(from);
+    if (!one) continue;
+    let [seconds, to, unit] = [one[0], from + one[1], one[2]];
+    for (;;) {
+      const next = to + (words[to] === "e" ? 1 : 0);
+      one = parte(next);
+      if (one) {
+        [seconds, to, unit] = [seconds + one[0], next + one[1], one[2]];
+      } else if (words[to] === "e" && unit > 1 && numero(words[to + 1]) !== undefined && !UNITA.has(words[to + 2])) {
+        // "un'ora e venti", "due minuti e trenta": the smaller unit goes without saying.
+        return { seconds: Math.round(seconds + (numero(words[to + 1]) * unit) / 60), from, to: to + 2 };
+      } else return { seconds: Math.round(seconds), from, to };
+    }
+  }
+  return null;
+}
+
+function durataDetta(seconds) {
+  const parts = [[Math.floor(seconds / 3600), "ora", "ore"], [Math.floor(seconds / 60) % 60, "minuto", "minuti"], [seconds % 60, "secondo", "secondi"]];
+  return parts.filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`).join(" e ");
+}
+
+// Null when the words are no Italian asking for a timer.
+function timerDetto(said) {
+  let words = parole(said);
+  while (["ehi", "ok", "allora", "senti", "per", "favore", "puoi", "potresti", "mi"].includes(words[0])) words = words.slice(1);
+  const timer = words.findIndex((word) => word === "timer" || word === "timers");
+  if (timer < 0) return null;
+  const detto = (label) => (label ? `Timer ${label}` : "Timer");
+  const nome = (some) => some.filter((word) => !RIEMPITIVO.has(word)).join(" ").slice(0, LABEL_MAX).trim();
+  if (/^(?:annulla\w*|ferma\w*|cancella\w*|togli\w*|elimina\w*|spegni\w*|stoppa\w*|blocca\w*|interrompi\w*)$/.test(words[0])) {
+    const all = words.includes("tutti");
+    const label = all ? "" : nome(words.slice(1));
+    return { answer: all ? "Tutti i timer annullati." : `${detto(label)} annullato.`, timer: { cancel: true, label, all } };
+  }
+  const length = durataIn(words);
+  const telling = /^(?:mett\w+|impost\w+|avvi\w+|fai|far|fammi|farmi|crea\w*|dammi|darmi|lanci\w+|segn\w+|nuovo|parti)$/.test(words[0]) || (timer <= 1 && length) || (length && length.from === 0);
+  if (!telling) return null;
+  if (!length) return words.some((w) => UNITA.has(w)) || /^(?:metti|imposta|avvia|fai|fammi|crea|dammi|lancia|nuovo)/.test(words[0]) && !UNITS.has(words[words.length - 1]) ? { answer: "Di quanto? Per esempio: timer di dieci minuti." } : null;
+  if (length.seconds < 1 || length.seconds >= TIMER_MAX) return { answer: "Un timer dura al massimo un giorno." };
+  const label = nome([...words.slice(0, length.from), ...words.slice(length.to)]);
+  return { answer: `${detto(label)}: ${durataDetta(length.seconds)}.`, timer: { seconds: length.seconds, label } };
+}
+
+// --- a trip asked for out loud ----------------------------------------------------------------------------------
+// "portami in via del Carroccio", "naviga fino a piazza Gae Aulenti a piedi", "ferma la navigazione".
+// { meta, mezzo? } to go, { ferma: true } to stop, or null. It starts at once, so only plain orders count.
+
+const VERSO = "(?:(?:verso|fino|per|da|in|a|ad|al|allo|alla|ai|agli|alle|nel|nello|nella|dal|dallo|dalla|dai|dagli|dalle)\\s+|(?:all|nell|dall)'\\s*)+";
+const LUOGO = "(?:via|viale|piazza|piazzale|corso|largo|vicolo|strada|alzaia|ripa|galleria|stazione|aeroporto|ospedale|casa)\\b";
+const PORTAMI = new RegExp("^(?:portami|portarmi|mi porti|accompagnami|guidami|guidarmi|naviga|navigare|vai|fammi arrivare|dammi (?:le )?indicazioni|indicazioni(?: stradali)?|mostrami la strada|" +
+  "(?:avvia|inizia|comincia|fai partire|metti)(?: la)? navigazione|(?:imposta|metti)(?: la)? destinazione)\\s+" + VERSO + "(.+)$", "i");
+const CIVADO = new RegExp("^(?:andiamo|voglio andare|vorrei andare|devo andare|come (?:ci )?arrivo|come vado|come si arriva|come si va|la strada)\\s+" + VERSO + "(" + LUOGO + ".*)$", "i");
+const FERMA = /^(?:ferma|annulla|chiudi|interrompi|termina|spegni|stoppa|stop|basta)(?:\s+(?:con\s+)?(?:la|alla|le|alle|il))?\s+(?:navigazione|indicazioni|percorso|navigatore)\b/i;
+
+function viaggioDetto(said) {
+  let text = String(said ?? "").normalize("NFC").replace(/[’`]/g, "'").replace(/\s+/g, " ").trim().replace(/[\s.!?,;]+$/, "");
+  text = text.replace(/^(?:(?:ehi|ok|okay|allora|senti|dai|claude|per favore|puoi|potresti|adesso|ora)[\s,]+)+/i, "").replace(/[\s,]+(?:per favore|grazie|subito|adesso)$/i, "");
+  if (FERMA.test(text)) return { ferma: true };
+  let mezzo;
+  const con = /[\s,]+(?:(in bici|in bicicletta|con la bici|pedalando)|(a piedi|camminando)|(in macchina|in auto|con la macchina|guidando))$/i.exec(text);
+  if (con) {
+    mezzo = con[1] ? "bici" : con[2] ? "piedi" : "auto";
+    text = text.slice(0, con.index);
+  }
+  const meta = (PORTAMI.exec(text) ?? CIVADO.exec(text))?.[1]?.trim();
+  return meta && meta.length > 1 ? { meta: meta.slice(0, 120), ...(mezzo ? { mezzo } : {}) } : null;
+}
+
 // What timer the words ask for, or null when they ask for none. One of:
 //   { answer, timer: { seconds, label } }   start one; `label` is what it is for, or ""
 //   { answer, timer: { cancel: true, label, all } }   stop the one called `label`, every one, or the only one
 //   { answer }   a timer was asked for but not one that can be set; the answer says why
 function timerSaid(said) {
+  const detto = timerDetto(said);
+  if (detto) return detto;
   let words = timerWords(said);
   // "Hey", "please", "can you": the same openings a thing to keep may have.
   while (["hey", "ok", "okay", "so", "and", "um", "uh", "please"].includes(words[0])) words = words.slice(1);
@@ -861,7 +977,7 @@ const rules = {
   load, prompt, tools, bytes,
   DEFAULT_PHRASE, syllables, checkPhrase, soundOf, apart, onlyCalled, wake, firstPhrase,
   CARD_MAX, cardKind, fitCard, isNone, lookupIn, cardMaterial,
-  TIMER_MAX, lengthSaid, timerSaid,
+  TIMER_MAX, lengthSaid, timerSaid, timerDetto, viaggioDetto,
   ANSWER_MAX, shortWhen, dueSaid, nowWords, isCapture, withoutAsides, fitAnswer, stamp,
   sortedAs, todoOf, todoSaid, reminderIn, localStamp, reminderMaterial, whereSaid,
   OWN, ownVerdict,
