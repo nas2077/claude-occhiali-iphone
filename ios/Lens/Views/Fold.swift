@@ -77,9 +77,11 @@ enum Fold {
     /// The fold across this view, in its own coordinates, where the system reports one. Asked for
     /// even while it is not in the way, so the panes do not jump as the phone opens the last bit.
     static func division(in proxy: GeometryProxy) -> CGRect? {
+        #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             return proxy.reservedRegions(kind: .division, options: .includeInactive).first?.frame
         }
+        #endif
         return nil
     }
 }
