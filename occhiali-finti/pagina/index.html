@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Occhiali finti</title>
+<meta name="claude:search" content="Un paio di occhiali smart da provare nel browser: una lente con le scritte verdi sopra una strada di sera e una rotella da girare e premere. Si sfogliano le schermate, si chiama Claude col doppio clic e gli si parla scrivendo o dettando. Simulatore del sistema degli occhiali RayNeo iO.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;min-width:0}
+:root{color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:#0b0d14;color:#eef3ee;font:16px/1.45 "Barlow",system-ui,sans-serif;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#strada{position:fixed;inset:0;width:100%;height:100%}
+main{position:relative;display:grid;place-items:center;padding:14px}
+.lente{position:relative;width:min(100%,1040px,calc((100vh - 330px)*2.1));aspect-ratio:2;border-radius:15% 15% 21% 21%/30% 30% 42% 42%;border:clamp(9px,1.8vw,18px) solid #12141a;box-shadow:0 0 0 1.5px #2b2f3a,inset 0 0 0 1.5px #000,0 30px 70px #000a;display:grid;place-items:center;background:linear-gradient(160deg,#ffffff14,#ffffff03 45%)}
+#schermo{width:91%;aspect-ratio:540/220;mix-blend-mode:screen}
+footer{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 18px;align-items:center;max-width:760px;width:100%;margin:0 auto;padding:16px 16px max(18px,env(safe-area-inset-bottom))}
+#rotella{grid-row:1/3;grid-column:2;width:104px;height:148px;border-radius:26px;border:0;padding:0;touch-action:none;cursor:grab;position:relative;overflow:hidden;background:linear-gradient(#07080b,#4a505e 28%,#8e96a8 50%,#4a505e 72%,#07080b);box-shadow:0 12px 34px #000b,inset 0 0 0 2px #0008}
+#rotella::before{content:"";position:absolute;inset:-40px 0;background:repeating-linear-gradient(#0000 0 9px,#000a 9px 12px);transform:translateY(var(--g,0))}
+#rotella:active{cursor:grabbing;filter:brightness(1.18)}
+form{display:flex;gap:8px}
+input{flex:1;height:50px;border-radius:25px;border:1.5px solid #ffffff38;background:#0a0d13cc;color:inherit;font:inherit;font-size:17px;padding:0 20px;user-select:text;-webkit-user-select:text}
+input::placeholder{color:#aeb8b2}
+button{font:inherit;color:inherit}
+.tondo{flex:none;width:50px;height:50px;border-radius:50%;border:0;background:#4dff8b;color:#04150a;display:grid;place-items:center;cursor:pointer}
+.tondo[hidden]{display:none}.tondo.vivo{background:#ff5b4d;color:#fff}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav button{height:44px;padding:0 13px;border-radius:22px;border:1.5px solid #ffffff38;background:#0a0d13b3;cursor:pointer}
+p{grid-column:1/-1;margin:0;font-size:14px;color:#c3ccc6;text-shadow:0 1px 3px #000}
+:focus-visible{outline:3px solid #4dff8b;outline-offset:3px}
+@media(max-width:560px){#rotella{width:88px}footer{gap:12px}p{font-size:13px}.lente{width:100%}main{padding:10px}}
+@media(max-height:480px){.lente{width:min(100%,calc((100vh - 200px)*2.1))}#rotella{height:104px}p{display:none}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&display=swap">
+</head>
+<body>
+<canvas id="strada" aria-hidden="true"></canvas>
+<main><div class="lente"><canvas id="schermo" width="540" height="220" role="img" aria-label="Lo schermo degli occhiali"></canvas></div></main>
+<footer>
+  <form id="domanda"><input id="testo" autocomplete="off" enterkeyhint="send" placeholder="Parla con Claude" aria-label="Parla con Claude"><button class="tondo" id="voce" type="button" aria-label="Detta" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="tondo" aria-label="Manda"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+  <nav><button id="claude">Claude</button><button id="casa">Home</button><button id="avviso">Messaggio</button></nav>
+  <button id="rotella" aria-label="Rotella: trascina per girare, tocca per aprire, due tocchi per Claude, tieni premuto per tornare a casa"></button>
+  <p id="aiuto">Trascina la rotella per muoverti, toccala per aprire, due tocchi per Claude, tieni premuto per tornare a casa. Impegni, meteo e strada qui sono di esempio.</p>
+</footer>
+<script src="regole.js"></script>
+<script src="occhiali.js"></script>
+</body>
+</html>

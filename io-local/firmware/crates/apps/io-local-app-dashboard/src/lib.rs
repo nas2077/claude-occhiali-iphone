@@ -276,6 +276,8 @@ pub struct DashboardApp {
     refresh_due: bool,
     /// Claude was called with a double press: start listening at the next chance.
     speak_due: bool,
+    /// Whether a route was running when last looked in on.
+    on_the_way: bool,
     /// The clock and link state last seen, so the screen redraws when they change.
     seen: (u8, u8, bool),
     /// A mark of all that the resting dashboard shows, taken each tick while it is in front.
@@ -368,6 +370,7 @@ impl DashboardApp {
             flash_left_s: 0.0,
             refresh_due: false,
             speak_due: false,
+            on_the_way: false,
             seen: (0, 0, false),
             home_mark: None,
             rewind: 0,
@@ -1813,6 +1816,14 @@ impl IoLocalApp for DashboardApp {
                 self.rewind = 0;
             }
         }
+        // A route asked for by voice shows as soon as it starts, in place of the answer.
+        let on_the_way = !board().nav().is_empty();
+        if on_the_way && !self.on_the_way && self.view == View::Ask && self.stage() == Stage::Idle {
+            self.view = View::Glance;
+            self.at = 0;
+            self.flash.clear();
+        }
+        self.on_the_way = on_the_way;
         if self.speak_due {
             self.speak_due = false;
             if self.view == View::Ask && self.stage() == Stage::Idle {
@@ -1946,6 +1957,11 @@ impl IoLocalApp for DashboardApp {
             let x = if title.is_empty() { TEXT_X } else { TEXT_X + painter.measure_text(title, SMALL_SIZE).0 + 12.0 };
             painter.draw_text(&paused, x, HEADER_Y, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
         }
+        let answer = board().text(FIELD_LAST_ANSWER).unwrap_or("");
+        if self.view == View::Ask && self.stage() == Stage::Idle && !answer.is_empty() {
+            draw_answer(painter, board().text(FIELD_LAST_QUESTION).unwrap_or(""), answer);
+            return;
+        }
         if let (View::Agent, Stage::Idle, Some(needs)) = (self.view, self.stage(), self.open_needs()) {
             let mut rows: Vec<Line, BODY_LINES> = Vec::new();
             {
@@ -2033,6 +2049,32 @@ impl Sky {
         } else {
             Sky::Sun
         }
+    }
+}
+
+/// The sizes an answer may have, the most lines of each and how far apart they are.
+const ANSWER_SIZES: [(u8, usize, f32); 3] = [(27, 3, 33.0), (22, 4, 26.5), (19, 5, 22.0)];
+
+/// What was asked, small, and the answer as large as it fits: it is read at a glance.
+fn draw_answer<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, question: &str, answer: &str) {
+    let asked = fitted(painter, question, SMALL_SIZE, TEXT_WIDTH);
+    painter.draw_text(&asked, TEXT_X, RULE_TOP_Y + 15.0, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
+    let (top, bottom) = (if asked.is_empty() { RULE_TOP_Y } else { RULE_TOP_Y + 26.0 }, RULE_BOTTOM_Y);
+    for (at, (size, most, step)) in ANSWER_SIZES.into_iter().enumerate() {
+        let mut rows: Vec<Line, BODY_LINES> = Vec::new();
+        {
+            let measure = |text: &str| painter.measure_text(text, size).0;
+            wrap(&mut rows, answer, Tone::Bright, most, &measure);
+        }
+        let whole = rows.last().is_none_or(|line| !line.text.ends_with("...") || answer.ends_with("..."));
+        if !whole && at + 1 < ANSWER_SIZES.len() {
+            continue;
+        }
+        let first = (top + bottom - (rows.len() as f32 - 1.0) * step) / 2.0;
+        for (row, line) in rows.iter().enumerate() {
+            painter.draw_text(&line.text, TEXT_X, first + row as f32 * step, size, luma::BRIGHT, 255, TextAlign::Left);
+        }
+        return;
     }
 }
 
@@ -2175,7 +2217,7 @@ fn draw_drive<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, screen: &Scr
     let (distance, instruction, totals, then, destination, turn) = (part(), part(), part(), part(), part(), part());
 
     // On foot (the phone says so by sending the way to go) the title says so too.
-    let title = if parts.next().is_some_and(|bearing| !bearing.is_empty()) { "Walking" } else { "Driving" };
+    let title = if parts.next().is_some_and(|bearing| !bearing.is_empty()) { "A piedi" } else { "In viaggio" };
     painter.draw_text(title, 10.0, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
     if let Some(paused) = screen.header.as_bytes().windows(9).rposition(|at| at == b"IN PAUSA ").map(|at| &screen.header[at..]) {
         let x = 22.0 + painter.measure_text(title, SMALL_SIZE).0;
@@ -2246,7 +2288,7 @@ fn draw_drive<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, screen: &Scr
     });
     if !then.is_empty() {
         let mut next = String::<96>::new();
-        let _ = next.push_str("Then: ");
+        let _ = next.push_str("Poi: ");
         push_clipped(&mut next, then);
         painter.draw_text(&next, 10.0, 174.0, SMALL_SIZE, luma::TEXT, 255, TextAlign::Left);
     }

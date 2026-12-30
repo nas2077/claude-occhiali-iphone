@@ -2278,3 +2278,21 @@ fn a_quick_turn_down_the_to_dos_at_home_stops_at_the_last_and_a_new_one_opens_mo
     glasses.down();
     assert_eq!(glasses.app.view(), View::Menu);
 }
+
+#[test]
+fn a_route_asked_for_by_voice_takes_the_place_of_the_answer() {
+    let mut glasses = Glasses::new();
+    glasses.open(6);
+    glasses.rest(16);
+    update_feed(FIELD_LAST_QUESTION, "portami in via del Carroccio".as_bytes());
+    update_feed(FIELD_LAST_ANSWER, "In bici verso via del Carroccio.".as_bytes());
+    glasses.rest(16);
+    assert_eq!(glasses.app.view(), View::Ask);
+    update_feed(FIELD_NAV, "450 m\x1fGira a destra\x1f2,1 km".as_bytes());
+    glasses.rest(16);
+    assert_eq!(glasses.app.view(), View::Glance);
+    // Claude can still be asked something on the way, and is not taken away again.
+    glasses.open(6);
+    glasses.rest(16);
+    assert_eq!(glasses.app.view(), View::Ask);
+}
