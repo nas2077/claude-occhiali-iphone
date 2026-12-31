@@ -29,8 +29,9 @@ use crate::{
 pub const GPU_DEFAULT_FREQ_MHZ: u32 = 200;
 /// NVIC interrupt priority for `irq::GPU` (`33`), matching Stock `1.0.8.13` (`0xA0`).
 const GPU_IRQ_PRIORITY: u8 = 0xA0;
-/// Async submission completion timeout in milliseconds.
-const GPU_SUBMIT_TIMEOUT_MS: u64 = 500;
+/// Async submission completion timeout in milliseconds. A sessanta fotogrammi al secondo ne ha
+/// una quindicina: oltre questi il chip è fermo, e finché si aspetta la lente non si muove.
+const GPU_SUBMIT_TIMEOUT_MS: u64 = 200;
 /// Synchronous init / recovery flush poll timeout in microseconds.
 const GPU_SYNC_TIMEOUT_US: u64 = 50_000;
 
@@ -312,8 +313,18 @@ pub struct GpuDevice {
 impl GpuDevice {
     /// Bring up the GC265 GPU at 200 MHz, verify `CHIP_ID == 0x0265`, populate the
     /// `A8` glyph atlas, initialize hardware tessellation registers, and enable NVIC 33.
+    ///
+    /// Se non riesce si può richiamare: la memoria di lavoro torna libera.
     pub fn init() -> Result<Self, GpuError> {
-        let ws = take_gpu_workspace()?;
+        let res = Self::init_once(take_gpu_workspace()?);
+        if res.is_err() {
+            // `init_once` ha ridato indietro la sola strada per arrivarci.
+            GPU_WORKSPACE_TAKEN.store(false, Ordering::Release);
+        }
+        res
+    }
+
+    fn init_once(ws: &'static mut GpuWorkspace) -> Result<Self, GpuError> {
         ws.prev_eye_tiles = [[ALL_TILES_MASK; GPU_VIEWPORT_H]; 2];
         ws.grad_ramp_keys = [0u32; GPU_GRAD_SLOTS];
         #[cfg(feature = "legacy-bitmap-font")]
@@ -497,7 +508,7 @@ impl GpuDevice {
                 Ok(elapsed_us)
             }
             Err(_) => {
-                io_local_hal::log_println!("[GPU] SUBMIT TIMEOUT (>500ms) -> recovering");
+                io_local_hal::log_println!("[GPU] SUBMIT TIMEOUT (>200ms) -> recovering");
                 self.recover_sync();
                 Err(GpuError::SubmitTimeout)
             }

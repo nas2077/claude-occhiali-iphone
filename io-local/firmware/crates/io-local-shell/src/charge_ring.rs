@@ -193,6 +193,12 @@ impl LongPressCharge {
         lerp(1.0, LONG_PRESS_MIN_SCREEN_SCALE, clamped_v)
     }
 
+    /// L'anello copre tutta la lente: quello che sta sotto non si vede e non serve disegnarlo.
+    #[inline]
+    pub fn copre_tutto(&self) -> bool {
+        self.display_progress() >= 0.5
+    }
+
     /// Returns `true` while the charge ring or screen scale rebound is visibly active.
     #[inline]
     pub fn is_visible(&self) -> bool {
@@ -225,7 +231,8 @@ impl LongPressCharge {
             return;
         }
 
-        // Tutta la lente dice cosa succede se si continua a tenere: l'anello si chiude intorno al segno.
+        // Tutta la lente dice cosa succede se si continua a tenere: l'anello si chiude intorno al segno. Da metà in poi il
+        // nero è pieno: chi disegna i comandi butta via la pagina che c'è sotto e ricomincia da qui (`Gpu25DRecorder`).
         let layer = VisualProps::IDENTITY.with_depth(depth::HOVER).with_opacity(clamp01(p * 2.0));
         painter.with_layer(layer, |pr| {
             pr.fill_rect(RectF::from_min_max(-40.0, -40.0, VIEWPORT_W + 40.0, VIEWPORT_H + 40.0), 0.0, luma::BG, 255);

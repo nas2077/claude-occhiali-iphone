@@ -8,6 +8,12 @@
 
 /// The text sizes of the system: captions, body and titles.
 pub const SIZES: [u8; 3] = [19, 16, 22];
+/// Prima di tutte, le lettere del rullo (menu, elenchi, impostazioni) alla misura delle voci che non sono al centro: al
+/// primo scatto della corona ne entrano una decina in un colpo. Stanno in uno scaffale solo del foglio delle lettere
+/// piccole, che ha posto per gli altri.
+pub const ROLL_H: f32 = 30.0;
+const ROLL: &[u8] = b"aeiorntlscumpgdvzbHILMNAC";
+
 const FIRST: u8 = b'!';
 const LAST: u8 = b'~';
 const LETTERS: u16 = (LAST - FIRST + 1) as u16;
@@ -37,16 +43,24 @@ pub const fn per_frame(moving: bool) -> u16 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WarmUp {
     next: u16,
+    roll: u8,
 }
 
 impl WarmUp {
     pub const fn new() -> Self {
-        Self { next: 0 }
+        Self { next: 0, roll: 0 }
     }
 
     /// Whether there is anything left to do, now or later.
     pub const fn left(&self) -> bool {
-        self.next < COUNT
+        self.next < COUNT || (self.roll as usize) < ROLL.len()
+    }
+
+    /// La prossima lettera del rullo, da preparare alta [`ROLL_H`]. Vale come fatta.
+    pub fn take_roll(&mut self) -> Option<char> {
+        let ch = *ROLL.get(self.roll as usize)?;
+        self.roll += 1;
+        Some(ch as char)
     }
 
     /// Whether to do one letter now: late enough after the start, the display (last drawn at
@@ -71,7 +85,7 @@ impl WarmUp {
 
     /// The next letter and its size. It counts as done.
     pub fn take(&mut self) -> Option<(char, u8)> {
-        if !self.left() {
+        if self.next >= COUNT {
             return None;
         }
         let at = self.next;
@@ -79,7 +93,7 @@ impl WarmUp {
         Some(((FIRST + (at % LETTERS) as u8) as char, SIZES[(at / LETTERS) as usize]))
     }
 
-    /// There is no room for more, or no font: that is all.
+    /// There is no room for more, or no font: that is all. (Le lettere del rullo non vengono dal carattere: restano.)
     pub fn stop(&mut self) {
         self.next = COUNT;
     }
@@ -107,12 +121,22 @@ mod tests {
         assert_eq!((warm.in_ms(1_000, 900), warm.in_ms(10_100, 10_000)), (Some(3_000), Some(400)));
         assert_eq!(warm.in_ms(60_000, 10_000), Some(0));
         warm.stop();
+        while warm.take_roll().is_some() {}
         assert_eq!(warm.in_ms(60_000, 10_000), None);
     }
 
     #[test]
     fn every_letter_comes_once_at_each_size_and_then_it_is_over() {
         let mut warm = WarmUp::new();
+        warm.stop();
+        assert!(warm.left(), "il rullo si prepara anche senza carattere");
+        let rullo: std::string::String = core::iter::from_fn(|| warm.take_roll()).collect();
+        assert!(rullo.len() == ROLL.len() && !warm.left());
+        // Uno scaffale solo, coi due punti vuoti fra una lettera e l'altra.
+        let largo = crate::grande::larga(&rullo, crate::grande::Cifre::Alte, ROLL_H);
+        assert!(largo + rullo.len() as f32 * 3.0 < 512.0, "{largo}");
+        let mut warm = WarmUp::new();
+        while warm.take_roll().is_some() {}
         let mut seen = std::collections::BTreeSet::new();
         while let Some(one) = warm.take() {
             assert!(one.0.is_ascii_graphic() && [16, 19, 22].contains(&one.1));

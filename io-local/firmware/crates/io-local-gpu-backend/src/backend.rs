@@ -70,6 +70,9 @@ pub struct Gc265Backend<
     font_id: u8,
     icon_scratch: Option<&'a mut PathBuf<ICON_PATH_WORDS>>,
     lettere: Option<(&'a mut FoglioLettere, u32)>,
+    senza_grandi: bool,
+    /// Di quanto è stretta la pagina che si sta disegnando.
+    scala: f32,
     radial_mask_src: SourceDesc,
     edge_fade_src: SourceDesc,
     eye_sign: f32,
@@ -118,6 +121,8 @@ impl<
             font_id: 0,
             icon_scratch: None,
             lettere: None,
+            senza_grandi: false,
+            scala: 1.0,
             radial_mask_src,
             edge_fade_src,
             eye_sign: 0.0,
@@ -184,11 +189,27 @@ impl<
         self
     }
 
+    /// Quanto semplice deve essere il disegno, dopo un guasto del chip: 0 come sempre, 1 niente lettere fatte di contorni
+    /// (le grandi col carattere di sempre, ingrandito), 2 niente contorni del tutto.
+    #[inline]
+    pub fn with_semplice(mut self, quanto: u8) -> Self {
+        self.senza_grandi = quanto >= 1;
+        self.rec.set_senza_contorni(quanto >= 2);
+        self
+    }
+
     /// Copia dal foglio le lettere piccole. Dà `false`, senza aver disegnato niente, se non ci sono tutte.
     fn copia_lettere(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) -> bool {
-        let Some((foglio, bus_addr)) = self.lettere.as_mut().filter(|_| FoglioLettere::serve(h)) else {
+        let Some((foglio, bus_addr)) = self.lettere.as_mut() else {
             return false;
         };
+        // Se la pagina si sta stringendo o allargando sono le stesse di quando è ferma, strette quanto lei: rifarle tutte a
+        // contorni a ogni fotogramma riempirebbe la lista dei disegni, e non si vede.
+        let intera = fabsf(self.scala - 1.0) < 1e-4;
+        let (pronte_h, k) = if intera { (h, 1.0) } else { (roundf(h / self.scala), self.scala) };
+        if !FoglioLettere::serve(pronte_h) || fabsf(pronte_h * k - h) > 0.02 {
+            return false;
+        }
         let src = SourceDesc {
             bus_addr: *bus_addr,
             width: LETTERE_W as u16,
@@ -199,28 +220,28 @@ impl<
         };
         let scratch = self.atlas.scratch_mut();
         let mut tutte = true;
-        grande::componi(text, cifre, h, |lettera| tutte = tutte && foglio.prendi(lettera, h, scratch).is_some());
+        grande::componi(text, cifre, h, |lettera| tutte = tutte && foglio.prendi(lettera, pronte_h, scratch).is_some());
         if !tutte {
             return false;
         }
         // Sui punti interi dello schermo, come il testo di sempre: così i bordi restano netti.
         let off_x = self.base_dx + roundf(self.eye_sign * self.depth_px * self.parallax_scale * 2.0) * 0.5;
-        let (x, base) = (roundf(x + off_x) - off_x, roundf(base + self.base_dy) - self.base_dy);
+        let (x, base) = if intera { (roundf(x + off_x) - off_x, roundf(base + self.base_dy) - self.base_dy) } else { (x, base) };
         let mut fila = [A8GlyphQuad { src_x: 0, src_y: 0, src_w: 0, src_h: 0, dst_x: 0.0, dst_y: 0.0 }; 32];
         let mut quante = 0;
         let rec = &mut *self.rec;
         let mut res = Ok(());
         let mut manda = |fila: &[A8GlyphQuad]| {
             if !fila.is_empty() {
-                let una = rec.draw_a8_glyph_run(&src, fila, luma, alpha).map(|_| ());
+                let una = if intera { rec.draw_a8_glyph_run(&src, fila, luma, alpha) } else { rec.draw_a8_glyph_run_scaled(&src, fila, k, luma, alpha) }.map(|_| ());
                 res = core::mem::replace(&mut res, Ok(())).and(una);
             }
         };
         grande::componi(text, cifre, h, |lettera| {
-            let Some(pronta) = foglio.prendi(lettera, h, scratch).filter(|pronta| pronta.w > 0) else {
+            let Some(pronta) = foglio.prendi(lettera, pronte_h, scratch).filter(|pronta| pronta.w > 0) else {
                 return;
             };
-            let left = x + roundf(lettera.x) + pronta.sx as f32;
+            let left = x + if intera { roundf(lettera.x) } else { lettera.x } + pronta.sx as f32 * k;
             if left > VIEWPORT_W || left + pronta.w as f32 + 2.0 < 0.0 {
                 return;
             }
@@ -229,8 +250,8 @@ impl<
                 src_y: pronta.y - 1,
                 src_w: pronta.w as u16 + 2,
                 src_h: pronta.h as u16 + 2,
-                dst_x: left - 1.0,
-                dst_y: base + pronta.su as f32 - 1.0,
+                dst_x: left - k,
+                dst_y: base + (pronta.su as f32 - 1.0) * k,
             };
             quante += 1;
             if quante == fila.len() {
@@ -1185,8 +1206,18 @@ impl<
         }
     }
 
+    #[inline]
+    fn set_big_scale(&mut self, scale: f32) {
+        self.scala = if scale.is_finite() && scale > 0.05 { scale } else { 1.0 };
+    }
+
     fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) {
         if self.copia_lettere(text, x, base, h, cifre, luma, alpha) {
+            return;
+        }
+        if self.senza_grandi {
+            // Come fa `StereoPainter::draw_big` con gli alfabeti che le lettere grandi non hanno.
+            self.draw_text_scaled(text, x, base - h * 0.5, 40, h / 29.0, luma, alpha, TextAlign::Left);
             return;
         }
         // Più lettere in un contorno solo, finché c'è posto: ogni disegno a parte costa una quarantina di parole.

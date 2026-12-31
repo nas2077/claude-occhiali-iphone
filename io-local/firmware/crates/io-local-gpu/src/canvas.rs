@@ -53,6 +53,7 @@ pub struct Gpu25DRecorder<'a, const MAX_WORDS: usize> {
     clip: Option<Rect>,
     draw_calls: u16,
     stereo: Option<&'a mut StereoTrack>,
+    senza_contorni: bool,
 }
 
 impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
@@ -79,6 +80,7 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
             clip: None,
             draw_calls: 0,
             stereo: None,
+            senza_contorni: false,
         }
     }
 
@@ -94,6 +96,12 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
     pub fn with_stereo_track(mut self, track: &'a mut StereoTrack) -> Self {
         self.stereo = Some(track);
         self
+    }
+
+    /// Dopo un guasto del chip: niente contorni, solo rettangoli e lettere copiate. È il disegno più semplice che c'è.
+    #[inline]
+    pub fn set_senza_contorni(&mut self, senza: bool) {
+        self.senza_contorni = senza;
     }
 
     /// Explicitly invalidate Left->Right stereo replay for the current frame (e.g. when a
@@ -214,9 +222,23 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
         }
     }
 
+    /// Una tinta piena copre tutta la lente in tutti e due gli occhi: quello che c'era prima non si vedrà mai, quindi la
+    /// lista ricomincia da lì. Così il chip non fa lavoro inutile, e la cancellazione veloce resta il primo comando.
+    fn ricomincia(&mut self) {
+        self.cmd_buf.reset();
+        self.grad_slot = 0;
+        self.draw_calls = 0;
+        if let Some(track) = self.stereo.as_deref_mut() {
+            track.ricomincia();
+        }
+    }
+
     /// Clear the target surface (or active `clip` rect) to grayscale luminance `luma`.
     #[cfg_attr(target_arch = "arm", unsafe(link_section = ".itcm.gpu"))]
     pub fn clear(&mut self, luma: u8) -> Result<(), GpuError> {
+        if self.clip.is_none_or(|clip| self.target.bounds().intersect(clip) == Some(self.target.bounds())) {
+            self.ricomincia();
+        }
         self.ensure_headroom(20)?;
         let target = self.target;
         let clip = self.clip;
@@ -285,6 +307,9 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
         quality: Quality,
         blend: BlendMode,
     ) -> Result<(), GpuError> {
+        if self.senza_contorni {
+            return Ok(());
+        }
         let padded_path = (path_words.len() + if has_end { 0 } else { 1 } + 1) & !1;
         self.ensure_headroom(40 + padded_path)?;
         let eff_mat = self.offset_matrix(matrix);
@@ -378,6 +403,9 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
         quality: Quality,
         blend: BlendMode,
     ) -> Result<(), GpuError> {
+        if self.senza_contorni {
+            return Ok(());
+        }
         let eff_mat = self.offset_matrix(matrix);
         let (sx0, sy0) = eff_mat.transform_point(p0.0, p0.1);
         let (sx1, sy1) = eff_mat.transform_point(p1.0, p1.1);
@@ -497,6 +525,12 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
                 }) else {
                     return Ok(());
                 };
+                let tutta = self.target.bounds();
+                // Nell'altro occhio lo stesso rettangolo sta spostato di tanto.
+                let altro = Rect::new(raw.x + roundf(-2.0 * self.dx) as i32, raw.y, raw.w, raw.h);
+                if eff_bounds == tutta && tutta.intersect(raw) == Some(tutta) && tutta.intersect(altro) == Some(tutta) {
+                    self.ricomincia();
+                }
                 if eff_bounds.intersect(raw).is_some() {
                     self.ensure_headroom(20)?;
                 }
@@ -571,6 +605,9 @@ impl<'a, const MAX_WORDS: usize> Gpu25DRecorder<'a, MAX_WORDS> {
         luma: u8,
         alpha: u8,
     ) -> Result<(), GpuError> {
+        if self.senza_contorni {
+            return Ok(());
+        }
         let mut p = PathBuf::<160>::new();
         p.add_rounded_rect_stroke(x, y, w, h, r, stroke_w).finish();
         if w > 64.0 && h > 24.0 && self.stereo.is_some() {
@@ -1256,6 +1293,7 @@ impl Gpu25DCanvas {
             clip: self.clip,
             draw_calls: self.draw_calls,
             stereo: Some(&mut ws.stereo),
+            senza_contorni: false,
         };
         let out = f(&mut rec);
         self.grad_slot = rec.grad_slot;

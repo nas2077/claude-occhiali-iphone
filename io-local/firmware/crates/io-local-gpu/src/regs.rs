@@ -116,6 +116,22 @@ pub enum GpuError {
     AlreadyTaken,
 }
 
+impl GpuError {
+    /// Il genere del guasto in un numero da 1 a 15, per il registro che resta dopo un riavvio (`black_box` di io-local-bt).
+    pub const fn genere(self) -> u8 {
+        match self {
+            Self::ClockNotReady => 1,
+            Self::UnexpectedChipId(_) => 2,
+            Self::ResetTimeout => 3,
+            Self::SubmitTimeout => 4,
+            Self::CmdError(_) => 5,
+            Self::BusError { .. } => 6,
+            Self::CmdBufferOverflow => 7,
+            Self::AlreadyTaken => 8,
+        }
+    }
+}
+
 /// Destination render-target pixel format (`DST_CFG = 0x0A10`).
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

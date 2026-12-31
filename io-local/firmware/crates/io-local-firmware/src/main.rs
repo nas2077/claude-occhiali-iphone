@@ -33,7 +33,7 @@ mod vpu_test;
 use core::cell::UnsafeCell;
 use core::fmt::Write as _;
 use core::mem::MaybeUninit;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
@@ -50,6 +50,8 @@ use io_local_display::{
     DisplayController, Eye, MARGIN_LEFT_BYTES, STRIDE, VIEWPORT_HEIGHT, take_stereo_buffers,
 };
 use io_local_font::TtfFont;
+use io_local_bt::black_box::What;
+use io_local_display::ripresa::{self, Ripresa};
 use io_local_gpu::{DitherMode, Gpu25DCanvas, GpuError, GpuFrameStats};
 use io_local_gpu_backend::Gc265Backend;
 use io_local_hal::i2c::I2cBus;
@@ -105,6 +107,39 @@ static OTA_HEARD_MS: AtomicU32 = AtomicU32::new(0);
 // again (and it looks whether it has), so that a hang while it does ends in io-local with the
 // test switched off, not in stock.
 const _: () = assert!(mic_capture::CHANGE_AFTER_MS >= KEEP_IO_LOCAL_AFTER_MS + 10_000);
+
+/// Quando chi disegna è passato l'ultima volta (ms, 0: non ha ancora cominciato) e dov'era: li guarda [`watchdog_task`].
+static UI_SEEN_MS: AtomicU32 = AtomicU32::new(0);
+static UI_AT: AtomicU8 = AtomicU8::new(0);
+/// Quanto semplice va disegnata la pagina (`Ripresa::semplice`): cambia solo dopo un guasto del chip grafico.
+static SEMPLICE: AtomicU8 = AtomicU8::new(0);
+
+/// I punti di `display_ui_task` che [`UI_AT`] può dire. I numeri finiscono nella scatola nera: non si riusano.
+mod punto {
+    pub const EVENTI: u8 = 1;
+    pub const USCITE: u8 = 2;
+    pub const SPENTA: u8 = 3;
+    pub const ACCENDE: u8 = 4;
+    pub const FERMA: u8 = 5;
+    pub const SINISTRO: u8 = 6;
+    pub const DESTRO: u8 = 7;
+    pub const PROSSIMO: u8 = 8;
+    pub const PAUSA: u8 = 9;
+    pub const SENZA_CHIP: u8 = 10;
+}
+
+fn ui_at(dove: u8) {
+    UI_AT.store(dove, Ordering::Relaxed);
+}
+
+/// Il passo più lungo, in secondi, di quello che si muove sulla lente. Un fotogramma lento (lettere nuove da leggere) fa
+/// rallentare un attimo l'animazione, non la fa saltare: le molle durano un terzo di secondo. L'orologio va sempre giusto.
+const PASSO_S: f32 = 0.05;
+/// A lente ferma non c'è niente da saltare, e i conti alla rovescia (un avviso, il menu lasciato lì) vogliono il tempo
+/// vero: passa tutto, a passi così, fino a che qualcosa comincia a muoversi.
+const PASSO_FERMO_S: f32 = 0.30;
+/// E mai più di tanti passi in una volta: una pagina ferma dorme cinque secondi al massimo.
+const PASSI_FERMI: u8 = 20;
 
 /// Critical low-battery threshold (%) at which io-local cleanly rolls back to Stock.
 const CRITICAL_LOW_BATTERY_PCT: u8 = 10;
@@ -608,6 +643,7 @@ async fn watchdog_task() {
     let mut low_bat_streak: u8 = 0;
     let mut settled = false;
     let mut resting = false;
+    let mut stalled: u8 = 0;
     loop {
         io_local_boot::watchdog_feed();
         black_box::beat(FAST_OTA_ACTIVE.load(Ordering::Relaxed));
@@ -618,6 +654,24 @@ async fn watchdog_task() {
         {
             // The Bluetooth task holds the update: it gives it up at its next turn.
             deep::nudge_link();
+        }
+
+        // Chi disegna è rimasto fermo ad aspettare qualcosa che non arriva, e tutto il resto va avanti: la lente resterebbe
+        // così per sempre. Il chip che conta il tempo per il processore intero non se ne accorge: qui sì.
+        let now_ms = io_local_hal::time::now_ms() as u32;
+        if ripresa::chi_disegna_e_fermo(now_ms, UI_SEEN_MS.load(Ordering::Relaxed), SCREEN_ACTIVE_ATOMIC.load(Ordering::Relaxed), OS_EVENT_CH.is_full()) {
+            // Tre secondi di fila: a lente spenta la fila può riempirsi un attimo prima che chi dorme la legga.
+            stalled = stalled.saturating_add(1);
+            if stalled == ripresa::GIRI_FERMI {
+                let at = UI_AT.load(Ordering::Relaxed);
+                log_println!("[DISP] whoever draws has been silent for {} s, at {}", ripresa::FERMO_MS / 1_000, at);
+                black_box::note_picture(What::PictureStalled, at);
+            }
+            if stalled >= ripresa::GIRI_FERMI {
+                restart_for_picture();
+            }
+        } else {
+            stalled = 0;
         }
 
         // Until this has settled a new build, any reset, crash or hang falls back to stock. A
@@ -2559,6 +2613,115 @@ async fn dispatch_shell_outbound(
     }
 }
 
+/// Se sulla lente qualcosa si sta muovendo.
+fn si_muove(shell: &IoLocalShell, apps: &IoLocalAppSet) -> bool {
+    shell.has_active_animations() || apps.capabilities(shell.active_app()).continuous_render
+}
+
+/// Il tempo passato dall'ultima volta, prima di guardare cosa è successo. Se niente si muove passa tutto adesso, così un
+/// movimento che comincia fra un attimo comincia dal principio.
+fn passa_il_tempo_fermo(shell: &mut IoLocalShell, apps: &mut IoLocalAppSet, last_tick_us: &mut u64) {
+    if si_muove(shell, apps) {
+        return;
+    }
+    let now_us = io_local_hal::time::now_us();
+    let mut resta_s = (now_us.wrapping_sub(*last_tick_us) as f32) * 1e-6;
+    *last_tick_us = now_us;
+    shell.set_now_ms((now_us / 1_000) as u32);
+    for _ in 0..PASSI_FERMI {
+        if resta_s <= 0.0 || si_muove(shell, apps) {
+            break;
+        }
+        let dt_s = resta_s.min(PASSO_FERMO_S);
+        shell.tick(dt_s, apps);
+        resta_s -= dt_s;
+    }
+    if resta_s > 0.0 {
+        shell.advance_clock(resta_s);
+    }
+}
+
+/// Il tempo passato dall'ultima volta, dato a tutto quello che si muove; oltre [`PASSO_S`] va all'orologio soltanto.
+fn passa_il_tempo(shell: &mut IoLocalShell, apps: &mut IoLocalAppSet, last_tick_us: &mut u64) {
+    let now_us = io_local_hal::time::now_us();
+    let raw_dt_s = (now_us.wrapping_sub(*last_tick_us) as f32) * 1e-6;
+    let dt_s = raw_dt_s.clamp(0.0, PASSO_S);
+    *last_tick_us = now_us;
+    shell.set_now_ms((now_us / 1_000) as u32);
+    if raw_dt_s > dt_s {
+        shell.advance_clock(raw_dt_s - dt_s);
+    }
+    shell.tick(dt_s, apps);
+}
+
+/// Cosa c'è sulla lente adesso, per dire nella scatola nera durante cosa il chip si è fermato (`black_box::DISEGNO`).
+fn scena(shell: &IoLocalShell) -> u8 {
+    (shell.charge_ring().is_visible() as u8) << 1
+        | (shell.transitions().is_active() as u8) << 2
+        | ((shell.toast().is_visible() || shell.quick_panel().is_visible()) as u8) << 3
+}
+
+/// Un fotogramma non è riuscito: si segna, il chip si mette da parte e si decide come riprovare.
+#[inline(never)]
+fn picture_failed(e: GpuError, during: u8, ripresa: &mut Ripresa, gpu: &mut Gpu25DCanvas, display: &mut DisplayController) {
+    gpu.invalidate_tile_history();
+    gpu.sleep();
+    display.end_streaming();
+    let pausa = ripresa.errore(io_local_hal::time::now_ms());
+    SEMPLICE.store(ripresa.semplice(), Ordering::Relaxed);
+    log_println!("[GPU] frame error ({:?}, during {:#06b}) -> simpler drawing {}, wait {:?} ms", e, during, ripresa.semplice(), pausa);
+    black_box::note_picture(What::PictureError, e.genere() << 4 | during & 0xF);
+}
+
+/// I pannelli non hanno preso un fotogramma. Dopo tre di fila si spengono, e finita l'attesa si riaccendono da capo.
+#[inline(never)]
+fn panels_failed(e: io_local_display::DisplayError, ripresa: &mut Ripresa, display: &mut DisplayController) {
+    log_println!("[DISP] frame not taken: {:?}", e);
+    black_box::note_picture(What::PanelError, panel_error_code(e));
+    if let Some(pausa) = ripresa.errore(io_local_hal::time::now_ms()) {
+        log_println!("[DISP] three in a row -> panels off, on again in {} ms", pausa);
+        display.power_off();
+    }
+}
+
+const fn panel_error_code(e: io_local_display::DisplayError) -> u8 {
+    use io_local_display::DisplayError as E;
+    match e {
+        E::PoweredOff => 1,
+        E::UnexpectedPanelId { .. } => 2,
+        E::InvalidRowWindow => 3,
+        E::ScanoutTimeout => 4,
+        E::PanelSetupFailed => 5,
+        E::CommandTimeout => 6,
+    }
+}
+
+/// L'ultima strada per l'immagine: gli occhiali si riavviano, e ripartono da soli in questo sistema. Se invece ripartirebbe
+/// quello di fabbrica (una versione nuova non ancora tenuta) o è già successo due volte senza che l'immagine sia mai stata
+/// bene, non si fa e si torna indietro: chi chiama continua a provare.
+#[inline(never)]
+fn restart_for_picture() {
+    static SAID_REFUSED: AtomicBool = AtomicBool::new(false);
+    if FAST_OTA_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+    let restarts = black_box::picture_restarts();
+    let ours = io_local_boot::boot_latch_armed() == Some(true);
+    if !ripresa::si_riavvia(ours, restarts) {
+        if !SAID_REFUSED.swap(true, Ordering::Relaxed) {
+            log_println!("[DISP] the image needs a restart; not done (ours={} already={})", ours, restarts);
+            black_box::note_picture(What::PictureRefused, 1 + ours as u8);
+        }
+        return;
+    }
+    black_box::set_picture_restarts(restarts + 1);
+    log_println!("[DISP] restarting the glasses for the image (time {} in a row)", restarts + 1);
+    black_box::note_picture(What::PictureRestart, restarts + 1);
+    saved::flush("a restart for the image");
+    charge_feed::poke();
+    io_local_boot::soc_reset(false);
+}
+
 /// Render a single stereoscopic eye into `gpu`'s command buffer using [`Gc265Backend`].
 fn record_eye_commands(
     gpu: &mut Gpu25DCanvas,
@@ -2582,6 +2745,7 @@ fn record_eye_commands(
         )
         .with_icon_scratch(gfx.icon_scratch)
         .with_lettere(gfx.lettere, gfx.lettere_bus_addr)
+        .with_semplice(SEMPLICE.load(Ordering::Relaxed))
         .with_optional_font(font_ref, font_data);
         let mut painter = StereoPainter::new(&mut backend);
         shell.render_eye(&mut painter, eye_sign, apps);
@@ -2612,6 +2776,8 @@ struct LeftPresentRightRender {
     scan_y0: u16,
     scan_rows: u16,
     replayed: bool,
+    /// Il pannello sinistro non ha preso il fotogramma.
+    panel: Option<io_local_display::DisplayError>,
 }
 
 /// When the last press ended (the low 32 bits of the clock, in microseconds; 0: taken).
@@ -2736,9 +2902,6 @@ async fn present_left_and_render_right(
             left.stats.cmd_bytes
         );
     }
-    if let Err(e) = scan_l_res {
-        log_println!("[DISP] left present error: {:?}", e);
-    }
     let scan_l_us = display.last_scan_us();
     let right_stats = right_res?;
 
@@ -2756,6 +2919,7 @@ async fn present_left_and_render_right(
         scan_y0,
         scan_rows,
         replayed,
+        panel: scan_l_res.err(),
     })
 }
 
@@ -2780,6 +2944,8 @@ async fn prepare_next_left_eye(
     let mut got_imu_motion = false;
     let mut deferred_ambient: Option<u8> = None;
 
+    // A lente ferma il tempo passato è di prima di quello che sta per succedere: un movimento comincia da adesso.
+    passa_il_tempo_fermo(shell, apps, last_tick_us);
     if let Some(ev) = pending_event.take() {
         if matches!(ev, OsEvent::ImuMotion { .. }) {
             got_imu_motion = true;
@@ -2797,15 +2963,7 @@ async fn prepare_next_left_eye(
         }
     }
 
-    let now_us = io_local_hal::time::now_us();
-    let raw_dt_s = (now_us.wrapping_sub(*last_tick_us) as f32) * 1e-6;
-    let dt_s = raw_dt_s.clamp(0.0, 0.30);
-    *last_tick_us = now_us;
-    shell.set_now_ms((now_us / 1_000) as u32);
-    if raw_dt_s > dt_s {
-        shell.advance_clock(raw_dt_s - dt_s);
-    }
-    shell.tick(dt_s, apps);
+    passa_il_tempo(shell, apps, last_tick_us);
     note_began(timing, app_seen, shell);
 
     if !shell.should_power_display() {
@@ -2947,10 +3105,15 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
             Some(gpu)
         }
         Err(e) => {
-            log_println!("[GPU] init failed ({:?}) -> display UI idle", e);
+            log_println!("[GPU] init failed ({:?}) -> tried again in a while", e);
+            black_box::note(What::PictureError, e.genere() << 4);
             None
         }
     };
+    // Come si riprende l'immagine dopo un guasto: del chip grafico, e dei pannelli.
+    let mut ripresa = Ripresa::new();
+    let mut ripresa_pannelli = Ripresa::new();
+    while gpu_opt.is_none() && ripresa.errore(io_local_hal::time::now_ms()).is_none() {}
 
     charge_feed::poke();
     // Yield briefly so bluetooth_task & imu_task stay responsive before NAND LittleFS mount.
@@ -3026,7 +3189,9 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
     }
 
     let (fb_left, fb_right) = (&mut fb.left, &mut fb.right);
-    let mut gpu_consec_errors: u8 = 0;
+    // Dopo un guasto la pagina va ridisegnata anche se non è cambiato niente.
+    let mut ridisegna = false;
+    let mut guasto_ms: u64 = 0;
     let mut first_frame_logged = false;
     let mut first_idle_logged = false;
     let mut phone_clock_synced = false;
@@ -3044,6 +3209,8 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
     let mut update_frames: u8 = 0;
 
     loop {
+        UI_SEEN_MS.store((io_local_hal::time::now_ms() as u32).max(1), Ordering::Relaxed);
+        ui_at(punto::EVENTI);
         // 0. Fast Rust BLE OTA pause guard: give BLE 100% CPU & bus bandwidth during transfer,
         //    once a lit display says what is happening instead of standing still.
         if updating != FAST_OTA_ACTIVE.load(Ordering::Relaxed) {
@@ -3056,7 +3223,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 gpu.invalidate_tile_history();
             }
         }
-        if updating && (update_frames == 0 || gpu_opt.is_none()) {
+        if updating && (update_frames == 0 || gpu_opt.is_none() || ripresa.aspetta()) {
             if prebuilt_left.take().is_some()
                 && let Some(ref mut gpu) = gpu_opt
             {
@@ -3081,6 +3248,20 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         let mut tick_now_us = last_tick_us;
 
         if prebuilt.is_none() {
+            // Speech the microphone hears now, for the dashboard's listening mark.
+            shell.system_mut().speech_level = heard::level(io_local_hal::time::now_ms() as u32);
+            // The way the head faces, for the walking arrow and the About line: `None` unless
+            // the compass is set up and was read in the last three seconds.
+            {
+                let heading = compass::heading();
+                let sys = shell.system_mut();
+                sys.compass_deg = heading.map(|(deg, _)| deg);
+                sys.compass_true = heading.is_some_and(|(_, true_north)| true_north);
+                sys.compass_set_up = compass::set_up();
+            }
+            // A lente ferma si dorme anche mezzo secondo e più: quel tempo è di prima dello scatto della corona che sveglia,
+            // e si conta prima. Contato dopo, il movimento appena cominciato arrivava subito in fondo e non si vedeva.
+            passa_il_tempo_fermo(shell, apps, &mut last_tick_us);
             // 1. Drain wakeup event + all queued OS events into IoLocalShell & apps.
             if let Some(ev) = pending_event.take() {
                 if matches!(ev, OsEvent::ImuMotion { .. }) {
@@ -3110,29 +3291,9 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
             }
 
             // 2. Advance shell timers, springs, transitions, and active app.
-            //    Keep wall-clock accurate across arbitrarily long static idle sleeps (>0.30s) while
-            //    keeping spring/animation physics clamped to <=0.30s per step.
-            let now_us = io_local_hal::time::now_us();
-            let raw_dt_s = (now_us.wrapping_sub(last_tick_us) as f32) * 1e-6;
-            let dt_s = raw_dt_s.clamp(0.0, 0.30);
-            // Speech the microphone hears now, for the dashboard's listening mark.
-            shell.system_mut().speech_level = heard::level(io_local_hal::time::now_ms() as u32);
-            // The way the head faces, for the walking arrow and the About line: `None` unless
-            // the compass is set up and was read in the last three seconds.
-            {
-                let heading = compass::heading();
-                let sys = shell.system_mut();
-                sys.compass_deg = heading.map(|(deg, _)| deg);
-                sys.compass_true = heading.is_some_and(|(_, true_north)| true_north);
-                sys.compass_set_up = compass::set_up();
-            }
-            last_tick_us = now_us;
-            tick_now_us = now_us;
-            shell.set_now_ms((now_us / 1_000) as u32);
-            if raw_dt_s > dt_s {
-                shell.advance_clock(raw_dt_s - dt_s);
-            }
-            shell.tick(dt_s, apps);
+            //    Quello che si muove va avanti di un passo piccolo anche dopo un fotogramma lento; l'orologio di tutto.
+            passa_il_tempo(shell, apps, &mut last_tick_us);
+            tick_now_us = last_tick_us;
             note_began(&mut timing, &mut app_seen, shell);
         }
         if let Some(minute) = timing.minute(io_local_hal::time::now_us()) {
@@ -3140,14 +3301,49 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         }
 
         // 3. Dispatch outbound hardware settings, BLE pushes, and stock rollback requests.
+        ui_at(punto::USCITE);
         dispatch_shell_outbound(shell, &mut display, &mut manual_brightness_override).await;
         kept::keep(shell.system().look_around);
         // The panels' own heat, looked at between frames once a minute while they are on.
         let heat_now_ms = io_local_hal::time::now_ms();
         panel_heat.step(&mut display, heat_now_ms);
 
+        // Il chip grafico fermo: quando è ora si riaccende da capo e si riprova. Se non basta, si riavviano gli occhiali.
+        if ripresa.aspetta() {
+            prebuilt = None;
+            ridisegna = true;
+            if ripresa.disperata() {
+                restart_for_picture();
+            }
+            if ripresa.riaccendi(heat_now_ms) {
+                io_local_boot::watchdog_feed();
+                match gpu_opt {
+                    Some(ref mut gpu) => {
+                        gpu.gpu_mut().recover_sync();
+                        gpu.invalidate_tile_history();
+                    }
+                    None => match Gpu25DCanvas::init() {
+                        Ok(gpu) => gpu_opt = Some(gpu),
+                        Err(e) => {
+                            log_println!("[GPU] still not there: {:?}", e);
+                            let _ = ripresa.errore(heat_now_ms);
+                        }
+                    },
+                }
+                io_local_boot::watchdog_feed();
+                black_box::note(What::PictureAgain, ripresa.volta());
+                log_println!("[GPU] off and on again, time {}", ripresa.volta());
+            }
+        }
+        if ripresa_pannelli.riaccendi(heat_now_ms) {
+            ridisegna = true;
+        }
+        let gpu_works = gpu_opt.is_some() && !ripresa.disperata();
+        update_diag(|s| s.gpu_hw = gpu_works);
+
         // 4. Sync power-gating atomics & diagnostics telemetry.
-        let may_power = !panel_heat.held_off(heat_now_ms) && !battery_care::must_rest();
+        // Un'immagine che non torna non resta lì ferma: la lente si spegne finché non si riprova.
+        let may_power = !panel_heat.held_off(heat_now_ms) && !battery_care::must_rest() && !(ripresa.disperata() && ripresa.aspetta()) && !ripresa_pannelli.aspetta();
         let wanted = shell.should_power_display() && may_power;
         // Panels that do not answer are tried again: soon at first, then ever more seldom, and
         // when the display is asked for. Until they do, the shell runs with the display dark.
@@ -3171,7 +3367,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 caps.imu_pointer || caps.uses_imu_spatial
             });
 
-        PICTURE_ABLE.store(panels.up() && gpu_opt.is_some(), Ordering::Relaxed);
+        PICTURE_ABLE.store(panels.up() && gpu_works, Ordering::Relaxed);
         SCREEN_ACTIVE_ATOMIC.store(should_power, Ordering::Relaxed);
         if should_power {
             // power: full pace before the display is started, and for as long as it is on.
@@ -3218,8 +3414,16 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 s.frame_total_us = 0;
             });
 
+            ui_at(punto::SPENTA);
             let sleep_enter_us = io_local_hal::time::now_us();
-            let wake_ev = if panels.up() {
+            let wake_ev = if ripresa.aspetta() || ripresa_pannelli.aspetta() {
+                let now_ms = io_local_hal::time::now_ms();
+                let wait = [ripresa, ripresa_pannelli].iter().filter(|r| r.aspetta()).map(|r| r.aspetta_ms(now_ms)).min().unwrap_or(0).max(20);
+                match select(OS_EVENT_CH.receive(), Timer::after(Duration::from_millis(wait))).await {
+                    Either::First(ev) => Some(ev),
+                    Either::Second(()) => None,
+                }
+            } else if panels.up() {
                 Some(OS_EVENT_CH.receive().await)
             } else {
                 // Not before the next try; nor at once, should the panels have to rest just then.
@@ -3245,6 +3449,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         //    The first picture after a start comes this way too: `init` leaves the panels off.
         if !display.is_powered() {
             prebuilt = None;
+            ui_at(punto::ACCENDE);
             timing.began(Of::Wake, wake_event_us);
             io_local_boot::watchdog_feed();
             // The panels' start holds the processor in two parts; while they settle in between
@@ -3302,7 +3507,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
 
             // 7. True Dirty-Driven Zero-Redraw Gate: sleep GPU & QSPI clocks whenever scene is
             //    static and all cold glyphs have finished hydrating!
-            let need_render = shell.needs_render(apps) || gfx.atlas.has_deferred_misses() || update_frames > 0;
+            let need_render = shell.needs_render(apps) || gfx.atlas.has_deferred_misses() || update_frames > 0 || ridisegna;
             if !need_render {
                 if let Some(ref mut gpu) = gpu_opt {
                     gpu.sleep();
@@ -3339,6 +3544,15 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 if let Some(ms) = warm.in_ms(io_local_hal::time::now_ms(), last_drawn_ms).filter(|&ms| ms > 0) {
                     sleep_ms = sleep_ms.min(ms.max(16));
                 }
+                // Una pagina rimasta semplice dopo un guasto torna intera da sola.
+                if let Some(ms) = ripresa.intero_fra_ms(io_local_hal::time::now_ms()) {
+                    if ms == 0 {
+                        ridisegna = true;
+                        continue;
+                    }
+                    sleep_ms = sleep_ms.min(ms.max(16));
+                }
+                ui_at(punto::FERMA);
                 let wait_until_ms = io_local_hal::time::now_ms() + sleep_ms;
                 while pending_event.is_none()
                     && warm.due(io_local_hal::time::now_ms(), last_drawn_ms, FAST_OTA_ACTIVE.load(Ordering::Relaxed), !OS_EVENT_CH.is_empty())
@@ -3346,6 +3560,11 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 {
                     if let Either::First(ev) = select(OS_EVENT_CH.receive(), Timer::after(Duration::from_millis(warm::GAP_MS))).await {
                         pending_event = Some(ev);
+                    } else if !FAST_OTA_ACTIVE.load(Ordering::Relaxed)
+                        && let Some(ch) = warm.take_roll()
+                    {
+                        gfx.lettere.scalda(ch, warm::ROLL_H, gfx.atlas.scratch_mut());
+                        cortex_m::asm::dsb();
                     } else if !FAST_OTA_ACTIVE.load(Ordering::Relaxed)
                         && let Some((ch, size)) = warm.take()
                     {
@@ -3381,7 +3600,10 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         let frame_start_us = io_local_hal::time::now_us();
         last_drawn_ms = frame_start_us / 1_000;
         update_frames = update_frames.saturating_sub(1);
-        if let Some(ref mut gpu) = gpu_opt {
+        ui_at(punto::SINISTRO);
+        if let Some(ref mut gpu) = gpu_opt
+            && !ripresa.aspetta()
+        {
             display.begin_streaming();
             let left_res = match prebuilt {
                 Some(p) => Ok(p),
@@ -3400,6 +3622,8 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 }
             };
             let (first, new_glyphs, glyphs_us) = left_res.as_ref().map_or((First::default(), 0, 0), |left| (left.first, left.new_glyphs, left.glyphs_us));
+            let sinistro_fatto = left_res.is_ok();
+            ui_at(punto::DESTRO);
             let phase_a_res = match left_res {
                 Ok(left) => {
                     present_left_and_render_right(
@@ -3421,7 +3645,16 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
 
             match phase_a_res {
                 Ok(pr) => {
-                    gpu_consec_errors = 0;
+                    let semplice = ripresa.semplice();
+                    if ripresa.buono(io_local_hal::time::now_ms()) {
+                        log_println!("[GPU] image back, simple {}", ripresa.semplice());
+                        black_box::note(What::PictureBack, ripresa.semplice());
+                    }
+                    SEMPLICE.store(ripresa.semplice(), Ordering::Relaxed);
+                    // Il disegno torna intero da adesso: questo fotogramma era ancora semplice.
+                    ridisegna = semplice != ripresa.semplice();
+                    ui_at(punto::PROSSIMO);
+                    let mut panel_err = pr.panel;
                     shell.finish_frame(apps);
                     let had_deferred_misses = gfx.atlas.has_deferred_misses();
                     if !had_deferred_misses {
@@ -3481,9 +3714,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                             ),
                         )
                         .await;
-                        if let Err(e) = scan_r_res {
-                            log_println!("[DISP] right present error: {:?}", e);
-                        }
+                        panel_err = panel_err.or(scan_r_res.err());
                         match next_left_res {
                             Ok((next_prebuilt, deferred_ambient)) => {
                                 prebuilt_left = next_prebuilt;
@@ -3502,7 +3733,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                         .present_eye_rows_async(Eye::Right, &*fb_right, pr.scan_y0, pr.scan_rows)
                         .await
                     {
-                        log_println!("[DISP] right present error: {:?}", e);
+                        panel_err = panel_err.or(Some(e));
                     }
 
                     let scan_total_us = pr.scan_l_us.saturating_add(display.last_scan_us());
@@ -3577,30 +3808,42 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                         fps_win_frames = 0;
                     }
 
+                    match panel_err {
+                        Some(e) => {
+                            guasto_ms = io_local_hal::time::now_ms();
+                            ridisegna = true;
+                            prebuilt_left = None;
+                            gpu.invalidate_tile_history();
+                            panels_failed(e, &mut ripresa_pannelli, &mut display);
+                            if ripresa_pannelli.disperata() {
+                                restart_for_picture();
+                            }
+                        }
+                        None => {
+                            let _ = ripresa_pannelli.buono(io_local_hal::time::now_ms());
+                        }
+                    }
                     if let Some(e) = next_gpu_err {
                         prebuilt_left = None;
-                        gpu_consec_errors = gpu_consec_errors.saturating_add(1);
-                        log_println!("[GPU] pipelined left-eye error ({:?}) -> recovering", e);
-                        gpu.invalidate_tile_history();
-                        gpu.sleep();
-                        display.end_streaming();
-                        if gpu_consec_errors >= 3 {
-                            log_println!("[GPU] disabling HW GPU after 3 consecutive errors");
-                            gpu_opt = None;
-                            update_diag(|s| {
-                                s.gpu_hw = false;
-                                s.gpu_last_us = 0;
-                                s.gpu_last_pack_us = 0;
-                                s.gpu_last_draws = 0;
-                            });
-                        }
+                        ridisegna = true;
+                        guasto_ms = io_local_hal::time::now_ms();
+                        picture_failed(e, scena(shell), &mut ripresa, gpu, &mut display);
                         continue;
+                    }
+                    if panel_err.is_some() {
+                        yield_now().await;
+                        continue;
+                    }
+                    // Da un pezzo va tutto bene: i riavvii di prima per l'immagine non contano più.
+                    if (end_us / 1_000).saturating_sub(guasto_ms) >= ripresa::GUARITA_MS {
+                        black_box::set_picture_restarts(0);
                     }
 
                     // Pace active animations & continuous apps (~60 Hz, microsecond precision)
                     // while staying instantaneously interruptible by incoming OS events.
                     // Skip pacing sleep while cold glyphs are hydrating so new CJK screens finish
                     // filling in 2-4 frames without artificial delay.
+                    ui_at(punto::PAUSA);
                     let still_hydrating = had_deferred_misses || gfx.atlas.has_deferred_misses();
                     if still_hydrating {
                         yield_now().await;
@@ -3623,27 +3866,17 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 }
                 Err(e) => {
                     prebuilt_left = None;
-                    gpu_consec_errors = gpu_consec_errors.saturating_add(1);
-                    log_println!("[GPU] stereo frame error ({:?}) -> recovering", e);
-                    gpu.invalidate_tile_history();
-                    gpu.sleep();
-                    display.end_streaming();
-                    if gpu_consec_errors >= 3 {
-                        log_println!("[GPU] disabling HW GPU after 3 consecutive errors");
-                        gpu_opt = None;
-                        update_diag(|s| {
-                            s.gpu_hw = false;
-                            s.gpu_last_us = 0;
-                            s.gpu_last_pack_us = 0;
-                            s.gpu_last_draws = 0;
-                        });
-                    }
+                    ridisegna = true;
+                    guasto_ms = io_local_hal::time::now_ms();
+                    picture_failed(e, scena(shell) | sinistro_fatto as u8, &mut ripresa, gpu, &mut display);
                 }
             }
         } else {
             // Hardware GPU unavailable; finish logical frame and sleep cleanly.
+            // Fino a quando si riprova tutto il resto va avanti: la corona, il tempo, il telefono.
+            ui_at(punto::SENZA_CHIP);
             shell.finish_frame(apps);
-            let sleep_ms = shell.recommended_sleep_ms().max(33) as u64;
+            let sleep_ms = (shell.recommended_sleep_ms().max(33) as u64).min(ripresa.aspetta_ms(io_local_hal::time::now_ms()).max(33));
             if let Either::First(ev) = select(
                 OS_EVENT_CH.receive(),
                 Timer::after(Duration::from_millis(sleep_ms)),

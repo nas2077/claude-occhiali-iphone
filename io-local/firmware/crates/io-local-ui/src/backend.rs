@@ -642,6 +642,10 @@ pub trait RenderBackend {
         self.draw_text(text, x, base - h * 0.5, clamp(h / 0.72, 8.0, 255.0) as u8, luma, alpha, TextAlign::Left);
     }
 
+    /// Di quanto la pagina è stretta o allargata mentre si scrive il prossimo [`Self::draw_big`], che riceve `h` già
+    /// scalata: chi tiene pronte le lettere usa quelle di quando la pagina è ferma.
+    fn set_big_scale(&mut self, _scale: f32) {}
+
     /// How many words the list of drawing commands still has room for, for a backend that has
     /// one: what no longer fits is left out whole, so a page can choose what that is.
     fn room_words(&self) -> Option<usize> {
@@ -1194,6 +1198,7 @@ impl<'a, B: RenderBackend> StereoPainter<'a, B> {
         };
         let (tx, ty) = self.transform_point(left, base);
         if grande::sa(text) {
+            self.backend.set_big_scale(scale);
             self.backend.draw_big(text, tx, ty, h * scale, cifre, luma, a);
         } else {
             // Un alfabeto che le lettere grandi non hanno: 29 punti di maiuscola col carattere da 40.

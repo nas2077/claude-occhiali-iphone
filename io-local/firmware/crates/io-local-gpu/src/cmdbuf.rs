@@ -152,6 +152,15 @@ impl StereoTrack {
         self.valid = false;
     }
 
+    /// La lista dei comandi ricomincia da capo nello stesso fotogramma: quello che era segnato non c'è più. Se la
+    /// ripetizione per l'occhio destro era già esclusa resta esclusa.
+    #[inline]
+    pub fn ricomincia(&mut self) {
+        self.patch_len = 0;
+        self.tile_op_len = 0;
+        self.cur_tiles.fill(0);
+    }
+
     #[inline]
     pub fn push_packed_x(&mut self, word_idx: usize, delta_x: i16) {
         if delta_x == 0 || !self.valid {
@@ -622,6 +631,9 @@ impl<const MAX_WORDS: usize> CommandBuffer<MAX_WORDS> {
     }
 
     /// Encode a full-surface fast linear clear (`op = 4`) or partial rectangle clear (`op = 1`).
+    ///
+    /// La cancellazione veloce va solo da primo comando della lista: in mezzo ad altri disegni il chip vero si ferma e
+    /// non finisce più (31 dicembre 2026, a metà dell'anello del «tieni premuto»). Dopo il primo si riempie il riquadro.
     pub fn encode_clear(
         &mut self,
         target: &SurfaceDesc,
@@ -691,13 +703,14 @@ impl<const MAX_WORDS: usize> CommandBuffer<MAX_WORDS> {
             color.to_abgr32()
         };
         let marks_tiles = target.format != TargetFormat::L8 || color.r != 0;
+        let prima = self.len == 0;
 
         self.encode_set_target(target, None)?;
         self.push_state(state::PATH_CFG, 0)?;
         self.push_state(state::COLOR, color_word)?;
         self.push_state(state::TESS_ORIGIN, 0)?;
 
-        if clear_rect == full {
+        if clear_rect == full && prima {
             self.push_state(state::CTRL, 4)?;
             self.push_fast_clear_data(target.stride.saturating_mul(target.height as u32))?;
             if let Some((track, dx)) = stereo {
@@ -723,7 +736,7 @@ impl<const MAX_WORDS: usize> CommandBuffer<MAX_WORDS> {
                     let src_r = raw_rect.unwrap_or(clear_rect);
                     let raw_r = Rect::new(src_r.x + dx as i32, src_r.y, src_r.w, src_r.h);
                     match eff_bounds.intersect(raw_r) {
-                        Some(cr) if cr != full => {
+                        Some(cr) if cr != full || clear_rect == full => {
                             track.push_packed_x(rect_origin_word, (cr.x - clear_rect.x) as i16);
                             track.push_packed_x(rect_extent_word, (cr.w - clear_rect.w) as i16);
                             if marks_tiles {

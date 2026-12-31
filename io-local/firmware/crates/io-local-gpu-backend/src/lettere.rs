@@ -7,7 +7,8 @@
 use io_local_font::{OutlineSink, RasterScratch, Rasterizer};
 use io_local_ui::grande::{self, Lettera, Penna};
 
-/// Fino a questa altezza le lettere si copiano, se la misura è di punti interi: quelle che crescono sono contorni.
+/// Fino a questa altezza le lettere si copiano, se la misura è di punti interi: quelle che crescono sono contorni. Quando è
+/// tutta la pagina a stringersi si copiano le stesse, strette anche loro.
 pub const ATLANTE_H: f32 = 42.0;
 
 const QUANTE: usize = 192;
@@ -107,6 +108,16 @@ impl<const W: usize, const H: usize> Lettere<W, H> {
     /// Se una scritta alta `h` si copia da qui.
     pub fn serve(h: f32) -> bool {
         (8.0..=ATLANTE_H).contains(&h) && libm::fabsf(h - libm::roundf(h)) < 0.01
+    }
+
+    /// Prepara una lettera prima che serva. `false` se non c'è posto o il carattere non ce l'ha.
+    pub fn scalda(&mut self, ch: char, h: f32, scratch: &mut RasterScratch) -> bool {
+        let (mut b, mut fatta) = ([0; 4], false);
+        // Un foglio pieno si vuota al prossimo fotogramma: per una lettera che forse non serve non ne vale la pena.
+        if self.quante < QUANTE && !self.esaurito && self.alto + self.spesso.max(h as usize * 3 / 2) < H {
+            grande::componi(ch.encode_utf8(&mut b), grande::Cifre::Alte, h, |lettera| fatta = self.prendi(lettera, h, scratch).is_some());
+        }
+        fatta
     }
 
     /// La lettera pronta, disegnandola se è la prima volta. `None` quando non c'è posto.

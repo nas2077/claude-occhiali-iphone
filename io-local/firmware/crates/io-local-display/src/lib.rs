@@ -7,6 +7,7 @@
 pub mod canvas;
 pub mod depth;
 pub mod driver;
+pub mod ripresa;
 pub mod start;
 pub mod supplies;
 

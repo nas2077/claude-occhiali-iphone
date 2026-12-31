@@ -1409,3 +1409,63 @@ fn test_stereo_track_edge_and_clip_invalidation() {
         "vertically clipped shape within horizontal clip bounds must stay valid for stereo replay"
     );
 }
+
+/// Le parole DATA (il primo pacchetto di ogni disegno) coi `CTRL` che c'erano prima: 4 è la cancellazione di tutta la
+/// lente, 1 un riquadro o una figura (e la chiusura della lista), 2 un contorno.
+fn generi(words: &[u32]) -> std::vec::Vec<u32> {
+    parse_state_writes(words).into_iter().filter(|(reg, _)| *reg == crate::regs::state::CTRL).map(|(_, v)| v & 7).collect()
+}
+
+fn pagina_e_poi(dx: f32, coperta: (f32, f32, f32, f32, u8), cmd: &mut CommandBuffer<1024>, stereo: Option<&mut crate::cmdbuf::StereoTrack>) {
+    let target = SurfaceDesc { bus_addr: 0x2110_0000, width: 540, height: 220, stride: 576, format: TargetFormat::L8 };
+    let mut ramps = [[0u8; 256]; GPU_GRAD_SLOTS];
+    let ramp_addrs: [u32; GPU_GRAD_SLOTS] = core::array::from_fn(|i| 0x2113_0000 + (i as u32) * 0x100);
+    let mut rec = Gpu25DRecorder::new(cmd, &mut ramps, ramp_addrs, target, TessConfig::for_dimensions(540, 220));
+    if let Some(track) = stereo {
+        rec = rec.with_stereo_track(track);
+    }
+    rec.begin_frame(dx, 0.0);
+    rec.clear(0).unwrap();
+    rec.fill_rounded_rect(40.0, 40.0, 100.0, 60.0, 8.0, 200, 255).unwrap();
+    let (x, y, w, h, alpha) = coperta;
+    rec.fill_rect(x, y, w, h, 0, alpha).unwrap();
+    rec.fill_rounded_rect(200.0, 60.0, 80.0, 80.0, 40.0, 255, 255).unwrap();
+    rec.finish_commands().unwrap();
+}
+
+/// Il blocco del 31 dicembre 2026: il nero pieno dell'anello, sopra una pagina già disegnata, diventava una cancellazione
+/// veloce in mezzo alla lista, e il chip non finiva più.
+#[test]
+fn la_cancellazione_veloce_e_solo_il_primo_comando() {
+    let tutta = (-40.0, -40.0, 620.0, 300.0);
+    let mut cmd = CommandBuffer::<1024>::new();
+    // Opaco: la pagina sotto non c'è più, e la lista riparte da qui.
+    pagina_e_poi(0.0, (tutta.0, tutta.1, tutta.2, tutta.3, 255), &mut cmd, None);
+    assert_eq!(generi(cmd.as_words()), [4, 2, 1]);
+    // Mezzo trasparente: la pagina serve ancora.
+    pagina_e_poi(0.0, (tutta.0, tutta.1, tutta.2, tutta.3, 200), &mut cmd, None);
+    assert_eq!(generi(cmd.as_words())[..2], [4, 2]);
+    assert!(!generi(cmd.as_words())[1..].contains(&4));
+    // Copre un occhio ma non l'altro: resta un riquadro come gli altri.
+    pagina_e_poi(4.0, (-4.0, 0.0, 540.0, 220.0, 255), &mut cmd, None);
+    assert_eq!(generi(cmd.as_words()), [4, 2, 1, 2, 1]);
+}
+
+/// E quello che si ripete per l'occhio destro è uguale, parola per parola, a disegnarlo da capo.
+#[test]
+fn ricominciare_la_lista_non_rompe_la_ripetizione_per_l_altro_occhio() {
+    for coperta in [(-40.0, -40.0, 620.0, 300.0, 255), (-4.0, 0.0, 540.0, 220.0, 255)] {
+        let mut track = crate::cmdbuf::StereoTrack::new();
+        track.reset(true);
+        let (mut ripetuta, mut da_capo) = (CommandBuffer::<1024>::new(), CommandBuffer::<1024>::new());
+        pagina_e_poi(4.0, coperta, &mut ripetuta, Some(&mut track));
+        assert!(track.valid, "{coperta:?}");
+        track.apply_to_cmdbuf(&mut ripetuta);
+        pagina_e_poi(-4.0, coperta, &mut da_capo, None);
+        assert_eq!(ripetuta.len_words(), da_capo.len_words(), "{coperta:?}");
+        for (n, (&una, &altra)) in ripetuta.as_words().iter().zip(da_capo.as_words()).enumerate() {
+            let vicine = (f32::from_bits(una) - f32::from_bits(altra)).abs() < 1e-4;
+            assert!(una == altra || vicine, "{coperta:?} parola {n}: {una:#010X} e {altra:#010X}");
+        }
+    }
+}

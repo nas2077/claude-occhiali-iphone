@@ -20,14 +20,16 @@ use io_local_hal::{log_println, time};
 use io_local_pac::{mem, read32, write32};
 use io_local_storage::saved_log::key;
 
-/// The list, and after it three words: how long the run has lasted, the writes the chip has
-/// left, and the restarts for the radio's sake. Nothing else uses them (`kept` has the list).
+/// The list, and after it four words: how long the run has lasted, the writes the chip has
+/// left, and the restarts for the radio's sake and for the picture's. Nothing else uses them (`kept` has the list).
 const LIST: u32 = mem::BOOT_RECORD_ADDR + 0x1900;
 const LASTED: u32 = LIST + 4 * WORDS as u32;
 const LEFT: u32 = LASTED + 4;
 const RESTARTS: u32 = LASTED + 8;
-const _: () = assert!(RESTARTS + 4 <= mem::RAM_LOG_ADDR);
-/// Above a small number in each of the three; anything else there counts as nothing said.
+/// E i riavvii per l'immagine senza che sia mai tornata bene.
+const RESTARTS_PICTURE: u32 = LASTED + 12;
+const _: () = assert!(RESTARTS_PICTURE + 4 <= mem::RAM_LOG_ADDR);
+/// Above a small number in each of these; anything else there counts as nothing said.
 const SMALL: u32 = 0x4C00_0000;
 
 fn small(addr: u32) -> Option<u32> {
@@ -84,6 +86,7 @@ pub fn start() {
             state.before = before;
         } else {
             set_small(RESTARTS, 0);
+            set_small(RESTARTS_PICTURE, 0);
         }
     });
     set_small(LASTED, 0);
@@ -108,6 +111,24 @@ pub fn note_at_once(what: What, more: u8) {
     let value = STATE.lock(|state| state.borrow().now.to_value());
     crate::saved::set_bytes(key::LAST_RUN, &value);
     crate::saved::flush("the extra memory");
+}
+
+/// Un guasto dell'immagine: in memoria sempre, e sul chip subito, finché le scritture contate lo permettono. È una pagina
+/// sola, un paio di millesimi, e l'immagine in quel momento è già ferma.
+pub fn note_picture(what: What, more: u8) {
+    note(what, more);
+    let now = now_s();
+    let value = STATE.lock(|state| {
+        let mut state = state.borrow_mut();
+        (!crate::FAST_OTA_ACTIVE.load(Relaxed) && state.pace.subito(now)).then(|| {
+            set_small(LEFT, state.pace.left() as u32);
+            state.now.to_value()
+        })
+    });
+    if let Some(value) = value {
+        crate::saved::set_bytes(key::LAST_RUN, &value);
+        crate::saved::flush("an image error");
+    }
 }
 
 fn say() {
@@ -180,6 +201,18 @@ pub fn radio_restarts() -> u8 {
 pub fn set_radio_restarts(count: u8) {
     if radio_restarts() != count {
         set_small(RESTARTS, count as u32);
+        cortex_m::asm::dsb();
+    }
+}
+
+/// Riavvii per l'immagine, senza che sia più tornata bene. Come quelli per la radio.
+pub fn picture_restarts() -> u8 {
+    small(RESTARTS_PICTURE).unwrap_or(0).min(0xFF) as u8
+}
+
+pub fn set_picture_restarts(count: u8) {
+    if picture_restarts() != count {
+        set_small(RESTARTS_PICTURE, count as u32);
         cortex_m::asm::dsb();
     }
 }
