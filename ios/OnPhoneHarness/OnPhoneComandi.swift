@@ -43,7 +43,7 @@ import Foundation
     }
 
     await test("limiti: quelli salvati da un'app di prima si leggono ancora") {
-        let vecchio = try JSONDecoder().decode(PhoneSetup.Kept.self, from: Data(#"{"account":true,"ai":{"provider":"anthropic","base":"","fast":"","smart":""},"cards":false,"language":"it-IT"}"#.utf8))
+        let vecchio = try JSONDecoder().decode(PhoneSetup.Kept.self, from: Data(#"{"account":true,"ai":{"provider":"anthropic","models":{},"baseURL":"","search":false,"quickEffort":"","maxInput":0},"cards":false,"language":"it-IT"}"#.utf8))
         try same(vecchio.limiti, nil)
     }
 
