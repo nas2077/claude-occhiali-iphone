@@ -16,5 +16,5 @@ if time.time() - costruito.stat().st_mtime > 1800:
     sys.exit("Il firmware costruito ha più di mezz'ora: prima build-candidate.sh, e guarda che finisca bene.")
 shutil.rmtree(fuori, ignore_errors=True)
 sys.argv = ["", "--stock-zip", str(qui.parent.parent / "rayneo-io-archivio/firmware/originali/Strix-OS-1.0.8.22-original.zip"),
-            "--key", str(Path.home() / ".config/occhiali/firma.pem"), "--min-lens", "1", "--notes", "Il nostro sistema in italiano, con Claude.", "--out", str(fuori)]
+            "--key", str(Path.home() / ".config/occhiali/firma.pem"), "--min-lens", "1", "--notes", (qui / "novita.txt").read_text(encoding="utf-8").strip(), "--out", str(fuori)]
 m.main()
