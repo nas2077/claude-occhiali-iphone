@@ -78,7 +78,7 @@ jobs:
       - name: Il telefono parla col firmware vero, senza radio
         if: matrix.cosa == 'collegamento'
         run: |
-          (cd io-local/firmware && IO_LOCAL_TEST_FONT="$PWD/../../occhiali-finti/src/occhiali.ttf" cargo build -q --locked -p io-local-desktop-sim --bin rnlink_stdio --target aarch64-apple-darwin > "$RUNNER_TEMP/rust.log" 2>&1 || tail -40 "$RUNNER_TEMP/rust.log") &
+          (cd io-local/firmware && IO_LOCAL_AR=ar IO_LOCAL_TEST_FONT="$PWD/../../occhiali-finti/src/occhiali.ttf" cargo build -q --locked -p io-local-desktop-sim --bin rnlink_stdio --target aarch64-apple-darwin > "$RUNNER_TEMP/rust.log" 2>&1 || tail -40 "$RUNNER_TEMP/rust.log") &
           (cd ios && swift build > "$RUNNER_TEMP/swift.log" 2>&1) || { grep 'error:' "$RUNNER_TEMP/swift.log" | sort -u | head -40; exit 1; }
           wait
           mkfifo tubo; export JSC_useJIT=0

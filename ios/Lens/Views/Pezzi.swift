@@ -22,8 +22,11 @@ import UIKit
         if let pronte = fogli[nome] { return pronte }
         guard let foglio = una(nome)?.preparingForDisplay()?.cgImage else { return [] }
         let largo = CGFloat(foglio.width) / 5, alto = CGFloat(foglio.height) / 8
-        let pose = (0..<37).compactMap { i in
-            foglio.cropping(to: CGRect(x: CGFloat(i % 5) * largo, y: CGFloat(i / 5) * alto, width: largo, height: alto).insetBy(dx: 1, dy: 1)).map { UIImage(cgImage: $0) }
+        var pose: [UIImage] = []
+        for i in 0..<37 {
+            let x = CGFloat(i % 5) * largo, y = CGFloat(i / 5) * alto
+            let taglio = CGRect(x: x + 1, y: y + 1, width: largo - 2, height: alto - 2)
+            if let una = foglio.cropping(to: taglio) { pose.append(UIImage(cgImage: una)) }
         }
         pronte[nome] = nil
         fogli[nome] = pose

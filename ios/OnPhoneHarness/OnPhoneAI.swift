@@ -354,9 +354,9 @@ enum Say {
         let error = try await failure { _ = try await client().ask(asking(timeout: .seconds(1))) }
         try expect(error.kind == .timeout && Date().timeIntervalSince(began) < 1.8, "\(error) after \(Date().timeIntervalSince(began))")
         Stub.lay(Stub.Answer(hangs: true))
-        let asking = Task { try await client().complete(system: "S", user: "hello") }
+        let inCorso = Task { try await client().complete(system: "S", user: "hello") }
         try await Task.sleep(for: .milliseconds(200))
-        asking.cancel()
+        inCorso.cancel()
         let stopped = Date()
         if case .failure(let error) = await asking.result { try expect(error is CancellationError, "\(error)") } else { throw Wrong(what: "it answered") }
         try expect(Date().timeIntervalSince(stopped) < 1 && Stub.asked.count == 1, "it went on")

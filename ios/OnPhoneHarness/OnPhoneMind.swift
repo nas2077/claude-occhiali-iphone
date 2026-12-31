@@ -384,9 +384,16 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
 private func claudeFinto() -> ClaudeMio {
     let web = AITransport.plain
     web.protocolClasses = [Stub.self]
-    return ClaudeMio(base: "https://claude.example/v1", key: SecretKey("sk-test-claude"), transport: web)
+    return ClaudeMio(base: "https://claude.example/v1", key: SecretKey("sk-test-claude")!, transport: web)
 }
 private func dice(_ testo: String) -> Stub.Answer { .events([["choices": [["delta": ["content": .string(testo)]]]]], named: false, done: true) }
+
+private final class Domande: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fatte: [String] = []
+    func segna(_ una: String) -> Int { lock.withLock { fatte.append(una); return fatte.count } }
+    var tutte: [String] { lock.withLock { fatte } }
+}
 
 /// La traduzione per chi parla italiano, e le app scritte da Claude.
 @MainActor func italianoTests() async {
@@ -438,13 +445,12 @@ private func dice(_ testo: String) -> Stub.Answer { .events([["choices": [["delt
     await test("app fatta da Claude: quella rotta torna indietro con l'errore, quella buona parte") {
         let rotta = "{\"nome\": \"Dadi\", \"codice\": \"iolocal.draw((c) => { c.text(sbagliato, 270, 110) })\"}"
         let buona = "```json\n{\"nome\": \"Dadi\", \"codice\": \"let n = 1; const d = () => iolocal.draw((c) => c.number(String(n), 270, 60, {height: 90, align: 'center'})); iolocal.on('press', () => { n = n % 6 + 1; d() }); d()\"}\n```"
-        var domande: [String] = []
+        let domande = Domande()
         let app = try await AppFatta.scrivi("lancia un dado") { testo, _ in
-            domande.append(testo)
-            return domande.count == 1 ? rotta : buona
+            domande.segna(testo) == 1 ? rotta : buona
         }
-        try same(domande.count, 2)
-        try expect(domande[1].contains("sbagliato"), domande[1])
+        try same(domande.tutte.count, 2)
+        try expect(domande.tutte.last?.contains("sbagliato") == true, "l'errore non è tornato a Claude")
         try same(app.pacchetto, "local.anas.dadi")
         try expect(app.rpk().starts(with: Data("PK".utf8)), "non è un rpk")
         let mai = try await failure { _ = try await AppFatta.scrivi("x") { _, _ in "non saprei" } }

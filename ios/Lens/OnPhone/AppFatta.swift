@@ -29,7 +29,7 @@ struct AppFatta: Codable, Equatable, Sendable {
     init(nome: String, codice: String) { (self.nome, self.codice) = (nome, codice) }
 
     /// Chiede a Claude, prova quello che torna e, se si rompe, glielo ridà con l'errore. `chiedi` prende il testo e le regole.
-    static func scrivi(_ idea: String, da vecchia: AppFatta? = nil, chiedi: (String, String) async throws -> String) async throws -> AppFatta {
+    static func scrivi(_ idea: String, da vecchia: AppFatta? = nil, chiedi: @Sendable (String, String) async throws -> String) async throws -> AppFatta {
         var testo = vecchia.map { "Questa è l'app di adesso, «\($0.nome)»:\n\($0.codice)\n\nCambiala così: \(idea)" } ?? "L'app che voglio: \(idea)"
         var errore = ""
         for _ in 0..<3 {
