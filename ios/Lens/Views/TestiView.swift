@@ -3,6 +3,9 @@ import SwiftUI
 /// I testi da leggere sugli occhiali.
 struct TestiView: View {
     @State private var testi = Testi.shared
+    @State private var sceglie = false
+    @State private var nuovo: Testi.Testo?
+    @State private var problema: String?
 
     var body: some View {
         Screen {
@@ -20,8 +23,18 @@ struct TestiView: View {
                 }
             }
             NavigationLink { TestoView(testo: Testi.Testo(titolo: "", testo: "")) } label: { Text("Nuovo testo") }.buttonStyle(SignalButton())
+            Button("Apri un PDF o un file") { problema = nil; sceglie = true }.buttonStyle(QuietButton())
+            if let problema { Panel { ProblemBanner(text: problema) } }
         }
         .navigationTitle("Testi").navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $sceglie, allowedContentTypes: TestoDaFile.tipi) { esito in
+            do {
+                let testo = try TestoDaFile.leggi(try esito.get())
+                testi.salva(testo)
+                nuovo = testo
+            } catch { problema = error.localizedDescription }
+        }
+        .navigationDestination(item: $nuovo) { TestoView(testo: $0) }
     }
 }
 
@@ -96,7 +109,7 @@ struct LenteTesto: View {
             // Una finestra di parole che va avanti a gruppi, così il testo resta fermo mentre si legge.
             let inizio = max(0, qui / 12 * 12 - 6), fine = min(parole.count, inizio + 30)
             Lente {
-                Text(righe(parole, inizio..<max(inizio, fine), qui)).font(.title2.weight(.medium)).lineSpacing(5).lineLimit(6).frame(height: 178, alignment: .topLeading).animation(.easeOut(duration: 0.12), value: qui)
+                Text(righe(parole, inizio..<max(inizio, fine), qui)).font(.title2.weight(.medium)).lineSpacing(5).lineLimit(6).frame(height: 178, alignment: .topLeading).animation(.smooth(duration: 0.2), value: qui)
             }
         }
     }

@@ -126,7 +126,7 @@ struct SchermoView: View {
             .foregroundStyle(Theme.lente.opacity(luce))
             .scaleEffect([1.12, 1, 0.84][min(2, max(0, adesso.distance))])
             .offset(y: adesso.row.map { (Double($0) - 30) * 0.8 } ?? 0)
-            .animation(.spring(duration: 0.4), value: adesso)
+            .animation(.smooth, value: adesso)
         }
         .frame(height: 168).accessibilityHidden(true)
     }
@@ -162,7 +162,7 @@ private struct Profilo: View {
                 .frame(width: raggio * 0.86)
                 .rotationEffect(.degrees(-gradi), anchor: UnitPoint(x: 0, y: 0.5))
                 .position(x: perno.x + raggio * 0.43, y: perno.y)
-                .animation(.spring(duration: 0.5, bounce: 0.2), value: gradi)
+                .animation(.snappy, value: gradi)
         }
         .accessibilityHidden(true)
     }

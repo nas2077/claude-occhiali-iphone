@@ -1959,7 +1959,7 @@ fn new_standby_starts_without_fake_demo_activates_on_live_nav_and_returns_to_sta
     )));
     assert!(standby_backend.cmds.iter().any(|c| matches!(
         c,
-        DrawCmd::DrawText { text, .. } if text == "Parte quando dici a Claude dove andare"
+        DrawCmd::DrawText { text, .. } if text == "Parte quando dici all'IA dove andare"
     )));
     assert!(
         !standby_backend

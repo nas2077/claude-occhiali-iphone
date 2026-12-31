@@ -33,6 +33,8 @@ actor PhoneMind {
         var viaggio: @Sendable (Viaggio) async -> String = { _ in "Qui la navigazione non c'è." }
         /// Quello che si è detto in questi giorni, se il life log è acceso: la risposta, o nil se non lo sa lui.
         var passato: @Sendable (String) async -> String? = { _ in nil }
+        /// La risposta appena arrivata sulla lente, per chi la vuole anche a voce.
+        var detto: @Sendable (String) -> Void = { _ in }
     }
 
     /// Un viaggio chiesto a voce: «portami in via del Carroccio», «ferma la navigazione».
@@ -162,6 +164,7 @@ actor PhoneMind {
         do {
             let made = try await answer(question)
             reply["pushes"] = [made["answer"] ?? ""]
+            if let words = made["answer"]?.string { parts.detto(words) }
             if let item = made["captured"] { reply["reminders"] = [item] }
             if let timer = made["timer"] { reply["timers"] = [timer] }
         } catch {

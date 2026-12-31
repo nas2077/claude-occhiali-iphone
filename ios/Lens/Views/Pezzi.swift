@@ -40,7 +40,7 @@ struct OcchialiCheGirano: View {
     @Environment(\.accessibilityReduceMotion) private var fermo
     @State private var posa = 10.0
     @State private var presa: Double?
-    @State private var corsa: Task<Void, Never>?
+    @State private var corsa = Fotogrammi()
 
     var body: some View {
         let pose = Foto.giro(schema == .dark)
@@ -55,44 +55,61 @@ struct OcchialiCheGirano: View {
             DragGesture(minimumDistance: 12)
                 .onChanged { dito in
                     guard abs(dito.translation.width) > abs(dito.translation.height) || presa != nil else { return }
-                    corsa?.cancel()
+                    corsa.ferma()
                     let da = presa ?? posa
                     presa = da
                     posa = stretta(da + dito.translation.width / 9)
                 }
                 .onEnded { dito in
                     presa = nil
-                    lancia((dito.predictedEndTranslation.width - dito.translation.width) / 9)
+                    lancia(dito.velocity.width / 9)
                 }
         )
         .onAppear {
             guard !fermo, posa == 10 else { return }
             posa = 34
-            muovi(per: 1.7) { 34 - 24 * $0 }
+            let molla = Spring.smooth(duration: 1)
+            corsa.muovi(per: 1.6) { posa = stretta(34 + molla.value(target: -24.0, time: $0)) }
         }
         .accessibilityLabel("I tuoi occhiali")
     }
 
     private func stretta(_ p: Double) -> Double { min(36, max(0, p)) }
 
-    private func lancia(_ di: Double) {
-        let da = posa
-        guard !fermo, abs(di) > 0.5 else { return }
-        muovi(per: 0.9) { da + di * $0 }
+    /// Lasciati andare rallentano come una lista di iOS: ogni millesimo di secondo resta il 99,8% della velocità.
+    private func lancia(_ velocita: Double) {
+        guard !fermo, abs(velocita) > 2 else { return }
+        let da = posa, resta = Double(UIScrollView.DecelerationRate.normal.rawValue)
+        corsa.muovi(per: 3) { posa = stretta(da + velocita * (pow(resta, $0 * 1000) - 1) / (1000 * log(resta))) }
+    }
+}
+
+/// Un movimento disegnato a ogni fotogramma dello schermo, 120 al secondo dove si può.
+@MainActor
+final class Fotogrammi: NSObject {
+    private var orologio: CADisplayLink?
+    private var inizio = 0.0, durata = 0.0
+    private var passo: (Double) -> Void = { _ in }
+
+    /// `passo` riceve i secondi passati, e per ultimo `secondi`.
+    func muovi(per secondi: Double, _ passo: @escaping (Double) -> Void) {
+        ferma()
+        (inizio, durata, self.passo) = (CACurrentMediaTime(), secondi, passo)
+        let uno = CADisplayLink(target: self, selector: #selector(batte))
+        uno.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        uno.add(to: .main, forMode: .common)
+        orologio = uno
     }
 
-    /// Un movimento che rallenta: `dove` riceve da 0 a 1.
-    private func muovi(per secondi: Double, _ dove: @escaping (Double) -> Double) {
-        corsa?.cancel()
-        corsa = Task { @MainActor in
-            let inizio = Date()
-            while !Task.isCancelled {
-                let k = min(1, Date().timeIntervalSince(inizio) / secondi)
-                posa = stretta(dove(1 - pow(1 - k, 4)))
-                if k >= 1 { return }
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-        }
+    func ferma() {
+        orologio?.invalidate()
+        orologio = nil
+    }
+
+    @objc private func batte(_ orologio: CADisplayLink) {
+        let passati = min(durata, max(0, orologio.targetTimestamp - inizio))
+        passo(passati)
+        if passati >= durata { ferma() }
     }
 }
 

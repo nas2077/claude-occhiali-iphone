@@ -31,11 +31,14 @@ pub enum EaseKind {
     EaseInOutQuint,
     /// Stronger quartic deceleration ideal for horizontal slides and cards.
     EaseOutQuart,
+    /// Apple's spring with no bounce (`.smooth`), from start to rest. Its time is one and a half
+    /// times the duration Apple names it by ([`EaseKind::SMOOTH_WINDOW`]): by then 0.08 % is left.
+    Smooth,
 }
 
 impl EaseKind {
     /// All [`EaseKind`] variants in declaration order (useful for exhaustive testing/inspection).
-    pub const ALL: [EaseKind; 8] = [
+    pub const ALL: [EaseKind; 9] = [
         EaseKind::Linear,
         EaseKind::EaseOutExpo,
         EaseKind::EaseInExpo,
@@ -44,7 +47,11 @@ impl EaseKind {
         EaseKind::EaseOutBack,
         EaseKind::EaseInOutQuint,
         EaseKind::EaseOutQuart,
+        EaseKind::Smooth,
     ];
+
+    /// How many of Apple's durations [`EaseKind::Smooth`] lasts.
+    pub const SMOOTH_WINDOW: f32 = 1.5;
 
     /// Sample the easing curve at normalized time `t`.
     ///
@@ -95,6 +102,13 @@ impl EaseKind {
                 let u = 1.0 - t;
                 let u2 = u * u;
                 1.0 - u2 * u2
+            }
+            EaseKind::Smooth => {
+                // w = 2 pi / duration, over a window of 1.5 durations: w t = 3 pi for t = 1.
+                const W: f32 = 3.0 * core::f32::consts::PI;
+                // What is left at the end, taken off so that it ends in its place.
+                const LEFT: f32 = 8.417e-4;
+                (1.0 - (1.0 + W * t) * libm::expf(-W * t)) / (1.0 - LEFT)
             }
         }
     }

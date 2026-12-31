@@ -926,12 +926,12 @@ fn dirty_tracker_gates_gpu_once_settled_and_wakes_immediately_on_change() {
 
     // 3. Continuous-render foreground app (Nav) keeps needs_render == true at full 60 Hz cadence
     shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartNav), &mut reg);
-    step_and_render(&mut shell, &mut reg, &mut backend, 30, 0.016);
+    step_and_render(&mut shell, &mut reg, &mut backend, 40, 0.016);
     assert!(!shell.has_active_animations());
     assert!(shell.needs_render(&reg));
     assert_eq!(
         shell.recommended_sleep_ms(),
-        DirtyTracker::DEFAULT_ACTIVE_FRAME_MS
+        DirtyTracker::DEFAULT_CONTINUOUS_FRAME_MS
     );
 }
 
@@ -940,7 +940,7 @@ fn dirty_tracker_gates_gpu_once_settled_and_wakes_immediately_on_change() {
 // ============================================================================
 
 #[test]
-fn an_app_arrives_in_160_ms_and_leaves_in_120_and_a_dark_display_comes_on_whole() {
+fn an_app_arrives_and_leaves_in_apples_time_and_a_dark_display_comes_on_whole() {
     let took = |shell: &mut IoLocalShell, reg: &mut MockRegistry| {
         let mut ms = 0;
         while shell.transitions().is_active() {
@@ -953,9 +953,9 @@ fn an_app_arrives_in_160_ms_and_leaves_in_120_and_a_dark_display_comes_on_whole(
     let mut shell = IoLocalShell::new_active(&mut reg);
     assert!(!shell.transitions().is_active(), "whole from the first picture");
     shell.open_settings(&mut reg);
-    assert!((159..=161).contains(&took(&mut shell, &mut reg)));
+    assert!((524..=526).contains(&took(&mut shell, &mut reg)));
     shell.open_menu(&mut reg);
-    assert!((119..=121).contains(&took(&mut shell, &mut reg)));
+    assert!((374..=376).contains(&took(&mut shell, &mut reg)));
 
     // Off and on again, by a press and by a look: whole, though another app was in front; and
     // what follows the head waits a moment as ever.
@@ -1010,8 +1010,8 @@ fn spatial_zoom_open_and_inverse_close_render_both_outgoing_and_incoming_apps() 
     }
     assert_eq!(reg.rendered_last_frame, vec![AppId::Hub, AppId::Nav]);
 
-    // After 0.30s settles, only Nav renders
-    step_and_render(&mut shell, &mut reg, &mut backend, 20, 0.016);
+    // Once it has settled, only Nav renders
+    step_and_render(&mut shell, &mut reg, &mut backend, 30, 0.016);
     reg.rendered_last_frame.clear();
     {
         let mut painter = StereoPainter::new(&mut backend);
@@ -1725,7 +1725,7 @@ fn quick_panel_click_pulse_bounces_icon_and_converges_cleanly_with_brightness_me
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
     let (fx, fy) = QuickPanel::cell_center(QuickAction::FocusDepth);
     shell.set_pointer_screen_pos(fx, fy, 1.0 / 60.0);
-    step_and_render(&mut shell, &mut reg, &mut backend, 60, 1.0 / 60.0);
+    step_and_render(&mut shell, &mut reg, &mut backend, 90, 1.0 / 60.0);
     assert!(shell.quick_panel().is_open());
     assert!(!shell.quick_panel().is_animating());
     assert!(!shell.needs_render(&reg));
@@ -1923,7 +1923,7 @@ fn debug_hud_setting_delta_sync_render_and_idle_power_gating() {
         anchor: (VIEWPORT_CX, VIEWPORT_CY),
     });
     shell.handle_input(ShellInput::CrownShortPress, &mut reg);
-    step_and_render(&mut shell, &mut reg, &mut backend, 30, 0.016);
+    step_and_render(&mut shell, &mut reg, &mut backend, 40, 0.016);
     let _ = shell.drain_outbound();
 
     // ToggleDebugHud via Settings app -> flips true, emits SyncSettings, marks dirty
@@ -2141,7 +2141,7 @@ fn toast_countdown_progress_bar_animates_smoothly_at_60hz_then_returns_to_idle()
         NotifyAppKind::WeChat,
         2000,
     )));
-    step_and_render(&mut shell, &mut reg, &mut backend, 50, 1.0 / 60.0);
+    step_and_render(&mut shell, &mut reg, &mut backend, 75, 1.0 / 60.0);
 
     assert!(shell.toast().is_presenting());
     assert!(
@@ -2149,7 +2149,7 @@ fn toast_countdown_progress_bar_animates_smoothly_at_60hz_then_returns_to_idle()
         "slide-in spring should already be settled at TOAST_VISIBLE_Y, got {}",
         shell.toast().current_y()
     );
-    assert!(shell.toast().remaining_s() > 1.0);
+    assert!(shell.toast().remaining_s() > 0.6);
 
     // Even AFTER the slide-in spring has settled, the bottom countdown hairline MUST keep
     // animation active, mutate the fine-grained state hash every 60 Hz frame, stay at <=16 ms
@@ -2247,7 +2247,7 @@ fn toast_renders_merged_16x16_bitmap_icon_and_falls_back_when_none_or_empty() {
     let mut toast_with_bmp = sample_toast(401, NotifyAppKind::WeChat, 4500);
     toast_with_bmp.icon_16x16 = Some(bits);
     shell.on_notify_message(NotifyMessage::Toast(toast_with_bmp));
-    step_and_render(&mut shell, &mut reg, &mut backend, 50, 1.0 / 60.0);
+    step_and_render(&mut shell, &mut reg, &mut backend, 75, 1.0 / 60.0);
     assert!((shell.toast().current_y() - TOAST_VISIBLE_Y).abs() < 1e-3);
 
     backend.fill_rects.clear();

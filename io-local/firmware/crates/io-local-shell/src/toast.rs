@@ -155,7 +155,7 @@ pub fn toast_source(toast: &NotificationToast) -> (Glyph, &str, &str) {
     if toast.id == io_local_app_sdk::OWN_TOAST_ID {
         // The glasses' own: a card, which is Claude's when it says so, a reminder, a to-do, a timer.
         if let Some(answer) = words.strip_prefix("Claude: ") {
-            return (Glyph::Spark, "Claude", answer);
+            return (Glyph::Spark, "IA", answer);
         }
         let icon = match sender {
             "Promemoria" => Glyph::Bell,

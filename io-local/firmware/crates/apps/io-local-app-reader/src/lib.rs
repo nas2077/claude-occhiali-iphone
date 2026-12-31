@@ -402,7 +402,7 @@ impl ReaderApp {
             paused: false,
             scroll_y: 0.0,
             scroll_velocity: 0.0,
-            crown_scroll_spring: Spring1D::new(0.0, SpringPreset::Critical),
+            crown_scroll_spring: Spring1D::new(0.0, SpringPreset::Interactive),
             base_speed_px_s: DEFAULT_BASE_SPEED_PX_S,
             roll_multiplier: 1.0,
             last_roll_target_mult: 1.0,
@@ -1416,7 +1416,7 @@ impl ReaderApp {
                 awake,
                 faded,
                 HUD_FADE_OUT_DURATION_S,
-                EaseKind::EaseOutCubic,
+                EaseKind::Smooth,
             )
         } else {
             anim.tween(
@@ -1424,7 +1424,7 @@ impl ReaderApp {
                 faded,
                 awake,
                 HUD_WAKE_DURATION_S,
-                EaseKind::EaseOutCubic,
+                EaseKind::Smooth,
             )
         };
         clamp(libm::roundf(alpha_f), 0.0, 255.0) as u8

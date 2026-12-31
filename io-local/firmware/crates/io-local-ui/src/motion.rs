@@ -26,10 +26,10 @@ pub type Ms = u64;
 
 /// How long things take, in milliseconds.
 pub mod ms {
-    /// Something arrives or changes place.
-    pub const IN: u32 = 160;
-    /// Something leaves.
-    pub const OUT: u32 = 120;
+    /// Something arrives or changes place: Apple's `.smooth(duration: 0.25)`, whole.
+    pub const IN: u32 = 375;
+    /// Something leaves: `.smooth(duration: 0.2)`.
+    pub const OUT: u32 = 300;
     /// The clock writes itself when the display comes on.
     pub const DRAW_ON: u32 = 400;
     /// The edge hint brightens and settles when a card lands on that side.
@@ -50,10 +50,10 @@ pub mod ms {
 pub const TRAVEL_PX: f32 = 8.0;
 /// How bright the page stays behind a banner.
 pub const PAGE_DIM: f32 = 0.36;
-/// The curve of every arrival: fast first, then settling.
-pub const EASE: EaseKind = EaseKind::EaseOutCubic;
-/// The curve of a page sliding to the side in "Look around": gathers speed, then settles.
-pub const PAGE_SLIDE_EASE: EaseKind = EaseKind::EaseInOutCubic;
+/// The curve of everything that moves: Apple's spring with no bounce.
+pub const EASE: EaseKind = EaseKind::Smooth;
+/// A page sliding to the side in "Look around" moves the same way.
+pub const PAGE_SLIDE_EASE: EaseKind = EASE;
 
 /// How far a page has slid, 0 to 1, when `part` (0 to 1) of the slide's time has gone by.
 #[inline]
@@ -69,17 +69,19 @@ pub struct Slide {
     from: f32,
     to: f32,
     at: f32,
+    /// How fast it was going when it was sent, and how fast it goes.
+    sent_at: f32,
+    speed: f32,
     gone_s: f32,
     length_s: f32,
 }
 
 impl Slide {
     pub const fn at(value: f32) -> Self {
-        Self { from: value, to: value, at: value, gone_s: 0.0, length_s: 0.0 }
+        Self { from: value, to: value, at: value, sent_at: 0.0, speed: 0.0, gone_s: 0.0, length_s: 0.0 }
     }
 
-    /// Go to `to`. A whole slide (a distance of 1) takes `whole_s`; a shorter way, as on a
-    /// change of mind, takes its share of that, and never less than a third of it.
+    /// Go to `to` in `whole_s`, with the way it has: a change of mind bends the slide, as in iOS.
     pub fn send(&mut self, to: f32, whole_s: f32) {
         if to == self.to {
             return;
@@ -87,7 +89,8 @@ impl Slide {
         self.from = self.at;
         self.to = to;
         self.gone_s = 0.0;
-        self.length_s = whole_s * (to - self.at).abs().clamp(1.0 / 3.0, 1.0);
+        self.sent_at = self.speed;
+        self.length_s = whole_s;
         if self.at == to || !(self.length_s > 0.0) {
             self.snap(to);
         }
@@ -105,7 +108,9 @@ impl Slide {
             if self.gone_s >= self.length_s {
                 self.snap(self.to);
             } else {
-                self.at = self.from + (self.to - self.from) * page_slide(self.gone_s / self.length_s);
+                let w = 2.0 * core::f32::consts::PI * EaseKind::SMOOTH_WINDOW / self.length_s;
+                let (away, speed) = io_local_anim::after(self.from - self.to, self.sent_at, w * w, 2.0 * w, self.gone_s);
+                (self.at, self.speed) = (self.to + away, speed);
             }
         }
         self.at
@@ -316,12 +321,28 @@ impl Run {
 pub struct Glide {
     from: f32,
     to: f32,
+    /// How fast it was going when it was sent, a second: as in iOS, a change of mind bends the
+    /// movement and does not stop it.
+    speed: f32,
     run: Run,
+}
+
+/// Where Apple's `.smooth` spring is, `now` within `run`, and how fast it goes.
+fn sprung(from: f32, to: f32, speed: f32, run: &Run, now: Ms) -> (f32, f32) {
+    if !run.wants_frame(now) {
+        return (to, 0.0);
+    }
+    let length_s = run.length as f32 / 1000.0;
+    let w = 2.0 * core::f32::consts::PI * EaseKind::SMOOTH_WINDOW / length_s;
+    let t = (now - run.start) as f32 / 1000.0;
+    let (away, speed) = io_local_anim::after(from - to, speed, w * w, 2.0 * w, t);
+    // At the end 0.08 % of the way is left, less than anyone can see: there it is in its place.
+    (to + away, speed)
 }
 
 impl Glide {
     pub const fn at(value: f32) -> Self {
-        Self { from: value, to: value, run: Run::REST }
+        Self { from: value, to: value, speed: 0.0, run: Run::REST }
     }
 
     /// Go to `to` in [`ms::IN`], from wherever it is now.
@@ -334,7 +355,7 @@ impl Glide {
         if to == self.to {
             return;
         }
-        self.from = self.value(now);
+        (self.from, self.speed) = sprung(self.from, self.to, self.speed, &self.run, now);
         self.to = to;
         self.run = Run::begin(now, length, policy);
     }
@@ -345,7 +366,7 @@ impl Glide {
     }
 
     pub fn value(&self, now: Ms) -> f32 {
-        self.from + (self.to - self.from) * self.run.eased(now)
+        sprung(self.from, self.to, self.speed, &self.run, now).0
     }
 
     pub const fn target(&self) -> f32 {
@@ -366,19 +387,21 @@ impl Glide {
 pub struct HighlightGlide {
     from: RectF,
     to: RectF,
+    /// How fast each side was going when it was sent.
+    speed: RectF,
     run: Run,
 }
 
 impl HighlightGlide {
     pub const fn at(rect: RectF) -> Self {
-        Self { from: rect, to: rect, run: Run::REST }
+        Self { from: rect, to: rect, speed: RectF::new(0.0, 0.0, 0.0, 0.0), run: Run::REST }
     }
 
     pub fn move_to(&mut self, now: Ms, to: RectF, policy: MotionPolicy) {
         if to == self.to {
             return;
         }
-        self.from = self.rect(now);
+        (self.from, self.speed) = self.sprung(now);
         self.to = to;
         self.run = Run::begin(now, ms::IN, policy);
     }
@@ -388,9 +411,14 @@ impl HighlightGlide {
     }
 
     pub fn rect(&self, now: Ms) -> RectF {
-        let part = self.run.eased(now);
-        let mix = |a: f32, b: f32| a + (b - a) * part;
-        RectF::new(mix(self.from.x, self.to.x), mix(self.from.y, self.to.y), mix(self.from.w, self.to.w), mix(self.from.h, self.to.h))
+        self.sprung(now).0
+    }
+
+    fn sprung(&self, now: Ms) -> (RectF, RectF) {
+        let one = |from, to, speed| sprung(from, to, speed, &self.run, now);
+        let (x, y) = (one(self.from.x, self.to.x, self.speed.x), one(self.from.y, self.to.y, self.speed.y));
+        let (w, h) = (one(self.from.w, self.to.w, self.speed.w), one(self.from.h, self.to.h, self.speed.h));
+        (RectF::new(x.0, y.0, w.0, h.0), RectF::new(x.1, y.1, w.1, h.1))
     }
 
     pub fn wants_frame(&self, now: Ms) -> bool {
@@ -1145,7 +1173,7 @@ mod tests {
         clock.minute(2_000, FULL);
         let ClockFrame::Roll(first) = clock.frame(2_000) else { panic!("rolls") };
         assert_eq!((first.old_dy, first.old_alpha, first.new_dy, first.new_alpha), (0.0, 1.0, TRAVEL_PX, 0.0));
-        let ClockFrame::Roll(mid) = clock.frame(2_080) else { panic!("rolls") };
+        let ClockFrame::Roll(mid) = clock.frame(2_100) else { panic!("rolls") };
         assert!(mid.old_dy < 0.0 && mid.old_dy >= -TRAVEL_PX && mid.new_dy > 0.0 && mid.new_dy <= TRAVEL_PX);
         assert!((mid.old_alpha + mid.new_alpha - 1.0).abs() < 1e-6);
         assert_eq!(clock.frame(2_000 + ms::IN as Ms), ClockFrame::Rest);
@@ -1161,8 +1189,11 @@ mod tests {
         glide.set(0, 20.0, FULL);
         let half = glide.value(80);
         assert!(half > 15.0 && half < 20.0, "fast first: {half}");
+        let before_that = glide.value(79);
         glide.set(80, 0.0, FULL);
         assert_eq!(glide.value(80), half);
+        // As in iOS the change of mind bends the movement: it goes on a moment, then turns back.
+        assert!((glide.value(81) - half - (half - before_that)).abs() < 0.02, "no jolt");
         assert!(glide.wants_frame(80 + ms::IN as Ms - 1));
         assert_eq!(glide.value(80 + ms::IN as Ms), 0.0);
         // Sent where it is going already: the run is not started again.
@@ -1196,17 +1227,18 @@ mod tests {
     }
 
     #[test]
-    fn the_banner_comes_in_160_and_leaves_in_120_with_the_page_dimmed_behind() {
+    fn the_banner_comes_and_leaves_in_its_time_with_the_page_dimmed_behind() {
         let mut banner = Banner::default();
         assert_eq!(banner.frame(0), BannerFrame { visible: false, dy: -TRAVEL_PX, alpha: 0.0, page: 1.0 });
         banner.show(1_000, FULL);
-        assert!(banner.wants_frame(1_159) && !banner.wants_frame(1_160));
+        let (there, gone) = (1_000 + ms::IN as Ms, 5_000 + ms::OUT as Ms);
+        assert!(banner.wants_frame(there - 1) && !banner.wants_frame(there));
         let mid = banner.frame(1_050);
         assert!(mid.visible && mid.dy < 0.0 && mid.dy > -TRAVEL_PX && mid.page < 1.0 && mid.page > PAGE_DIM);
-        assert_eq!(banner.frame(1_160), BannerFrame { visible: true, dy: 0.0, alpha: 1.0, page: PAGE_DIM });
+        assert_eq!(banner.frame(there), BannerFrame { visible: true, dy: 0.0, alpha: 1.0, page: PAGE_DIM });
         banner.hide(5_000, FULL);
-        assert!(banner.wants_frame(5_119) && !banner.wants_frame(5_120));
-        assert_eq!(banner.frame(5_120), BannerFrame { visible: false, dy: -TRAVEL_PX, alpha: 0.0, page: 1.0 });
+        assert!(banner.wants_frame(gone - 1) && !banner.wants_frame(gone));
+        assert_eq!(banner.frame(gone), BannerFrame { visible: false, dy: -TRAVEL_PX, alpha: 0.0, page: 1.0 });
         // Taken back half-way in: it leaves from where it had got to.
         banner.show(6_000, FULL);
         let at = banner.frame(6_040).alpha;
@@ -1381,14 +1413,15 @@ mod tests {
             hasher.finish()
         };
         assert_eq!(hash(1_000), hash(1_100));
-        assert_ne!(hash(1_159), hash(1_160));
-        assert_eq!(hash(1_160), hash(99_999_999));
+        let end = 1_000 + ms::IN as Ms;
+        assert_ne!(hash(end - 1), hash(end));
+        assert_eq!(hash(end), hash(99_999_999));
     }
 
     #[test]
     fn a_slide_depends_on_time_alone_goes_on_without_a_jump_and_ends() {
-        assert_eq!((page_slide(0.0), page_slide(0.5), page_slide(1.0)), (0.0, 0.5, 1.0));
-        assert!(page_slide(0.1) < 0.1 && page_slide(0.9) > 0.9, "slow at both ends");
+        assert_eq!((page_slide(0.0), page_slide(1.0)), (0.0, 1.0));
+        assert!(page_slide(0.02) < 0.02 && page_slide(0.5) > 0.9, "sets off gently, then settles");
         let mut slide = Slide::at(0.0);
         assert!(!slide.moving());
         slide.send(1.0, 0.6);
@@ -1396,14 +1429,14 @@ mod tests {
         let mut frames = 0;
         while slide.moving() {
             let at = slide.step(1.0 / 60.0);
-            assert!(at >= last && at - last < 0.09, "smooth: {last} to {at}");
+            assert!(at >= last && at - last < 0.1, "smooth: {last} to {at}");
             last = at;
             frames += 1;
         }
         assert_eq!((slide.value(), frames), (1.0, 36));
-        // Sent back half-way: from where it is, and a shorter way takes less time.
+        // Sent back on the way: from where it is, and with the way it has.
         slide.send(0.0, 0.6);
-        for _ in 0..18 {
+        for _ in 0..7 {
             slide.step(1.0 / 60.0);
         }
         let mid = slide.value();
@@ -1411,13 +1444,13 @@ mod tests {
         slide.send(1.0, 0.6);
         assert_eq!(slide.value(), mid);
         let first = slide.step(1.0 / 60.0);
-        assert!((first - mid).abs() < 0.02, "no jump: {mid} to {first}");
+        assert!((first - mid).abs() < 0.06, "no jump: {mid} to {first}");
         let mut frames = 1;
         while slide.moving() {
             slide.step(1.0 / 60.0);
             frames += 1;
         }
-        assert!(frames < 36 && frames >= 12, "{frames}");
+        assert_eq!(frames, 36);
         // Sending it where it is going changes nothing; at rest it stays, for good.
         let before = slide;
         slide.send(1.0, 0.6);

@@ -223,6 +223,6 @@ private struct MappaStrada: View {
 
     private func segui() {
         guard let qui = navigator.qui else { return }
-        withAnimation(.easeInOut(duration: 0.9)) { vista = .camera(MapCamera(centerCoordinate: qui, distance: 850, heading: navigator.verso, pitch: 0)) }
+        withAnimation(.smooth) { vista = .camera(MapCamera(centerCoordinate: qui, distance: 850, heading: navigator.verso, pitch: 0)) }
     }
 }

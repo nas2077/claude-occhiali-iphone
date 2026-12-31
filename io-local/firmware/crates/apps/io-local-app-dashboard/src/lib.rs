@@ -157,7 +157,7 @@ fn timer_words() -> String<24> {
 
 /// What turning the crown on the resting dashboard brings up: the things the app menu (one
 /// press from there) has no item for. To-dos, Live, Agents and the day are opened from it.
-const MENU: [&str; 4] = ["Notifiche", "Claude", "Traduci", "Pausa 30 min"];
+const MENU: [&str; 4] = ["Notifiche", "IA", "Traduci", "Pausa 30 min"];
 const MENU_NOTICES: u8 = 0;
 const MENU_ASK: u8 = 1;
 const MENU_TRANSLATE: u8 = 2;
@@ -1061,7 +1061,7 @@ impl DashboardApp {
 
         if stage != Stage::Idle {
             let target = if self.view == View::Ask {
-                "CLAUDE"
+                "IA"
             } else {
                 board.agents().get(self.agent as usize).map_or("AGENTE", |a| a.title.as_str())
             };
@@ -1415,7 +1415,7 @@ impl DashboardApp {
                     }
                 }
                 View::Ask => {
-                    push_clipped(&mut screen.header, "CLAUDE");
+                    push_clipped(&mut screen.header, "IA");
                     let answer = text(FIELD_LAST_ANSWER);
                     if answer.is_empty() {
                         let idle = "Fai una domanda a voce. Ti ascolto.";

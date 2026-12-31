@@ -55,7 +55,7 @@ targets:
         # Le animazioni nostre a 120 al secondo, come quelle di sistema.
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: { UIColorName: Sfondo }
-        UIBackgroundModes: [bluetooth-central, location]
+        UIBackgroundModes: [bluetooth-central, location, audio]
         NSBluetoothAlwaysUsageDescription: Serve per parlare con i tuoi occhiali - schermate, strada, notifiche e il suono del loro microfono.
         NSCalendarsFullAccessUsageDescription: Mostra i tuoi prossimi impegni sugli occhiali.
         NSLocationWhenInUseUsageDescription: Serve per il meteo, la strada e la bussola degli occhiali.

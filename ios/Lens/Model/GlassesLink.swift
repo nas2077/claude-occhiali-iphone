@@ -34,7 +34,11 @@ struct RelayBackend: GlassesBackend {
     func agentPrompt(pane: String, text: String) async throws { try await relay.agentPrompt(pane, text) }
     func ask(_ question: String) async throws -> String {
         // On the lens there is room for a few words of what went wrong.
-        do { return try await brain.ask(question) } catch let error as AIError { throw RNLink.Failure(error.lens) }
+        do {
+            let words = try await brain.ask(question)
+            await LetturaVoce.shared.leggi(words)
+            return words
+        } catch let error as AIError { throw RNLink.Failure(error.lens) }
     }
 }
 

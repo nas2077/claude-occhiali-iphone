@@ -55,7 +55,7 @@ const ICON_X: f32 = 90.0;
 const LABEL_X: f32 = 118.0;
 const RIGHT: f32 = 484.0;
 const FOOT_Y: f32 = 209.0;
-const EASE_TAU_S: f32 = 0.07;
+const EASE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
 
 /// Every row of the list, in the order shown.
 #[repr(u8)]

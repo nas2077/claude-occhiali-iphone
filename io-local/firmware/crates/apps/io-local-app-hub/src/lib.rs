@@ -71,7 +71,7 @@ pub const MENU_ITEMS: [MenuItem; 9] = [
 ];
 
 /// Le voci che non ci sono di serie: si aggiungono dal telefono. I numeri (`OrdineMenu`) vanno da [`MENU_ITEMS`] in poi.
-const ALTRE: [MenuItem; 2] = [view(DashboardView::Claude, MenuIcon::Agents, "Claude"), view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
+const ALTRE: [MenuItem; 2] = [view(DashboardView::Claude, MenuIcon::Agents, "IA"), view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
 
 fn voce(numero: u8) -> Option<MenuItem> {
     MENU_ITEMS.iter().chain(&ALTRE).nth(numero as usize).copied()
@@ -111,7 +111,7 @@ const HINT_Y: f32 = 210.0;
 /// to the head, long enough that the sensor's steps (a tenth of a degree or two at a time,
 /// which is two to five pixels of the row) and its noise are smoothed away; two stages
 /// leave far less of them than one of twice the length. A step of the crown eases the same way.
-const EASE_TAU_S: f32 = 0.045;
+const EASE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
 
 /// See the crate.
 #[derive(Debug, Clone)]
@@ -392,7 +392,7 @@ impl IoLocalApp for HubApp {
         } else if self.menu.walking() {
             "Cammini  \u{b7}  scegli con la rotella"
         } else {
-            "Premi: apri  \u{b7}  due volte: Claude"
+            "Premi: apri  \u{b7}  due volte: IA"
         };
         painter.draw_text(hint, VIEWPORT_CX, HINT_Y, 16, TEXT, 255, TextAlign::Center);
     }

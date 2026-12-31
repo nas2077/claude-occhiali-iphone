@@ -55,6 +55,8 @@ jobs:
           foto foglio -apri gesti -foglio 'Due clic'; foto scuro-foglio -apri traduci -foglio Lingua -aspetto scuro
           foto viaggio -apri strada -vai 'Duomo di Milano'; sleep 15; xcrun simctl io "$D" screenshot foto/viaggio.png
           for t in casa giornata claude app regola; do foto scuro-$t -startTab $t -aspetto scuro; done
+          foto ia-chatgpt -startTab claude -ia chatgpt; foto scuro-ia-chatgpt -startTab claude -ia chatgpt -aspetto scuro
+          xcrun simctl terminate "$D" "$ID"; sleep 3; xcrun simctl io "$D" screenshot foto/icona.png; xcrun simctl ui "$D" appearance dark; sleep 3; xcrun simctl io "$D" screenshot foto/scuro-icona.png
           for p in schermo gesti traduci testi avvisi avanzate schermate; do foto scuro-$p -apri $p -aspetto scuro; done; sleep 12; xcrun simctl io "$D" screenshot foto/scuro-schermate.png
           find ~/Library/Logs/DiagnosticReports -name 'Lens*' -exec cp {} foto/ \; || true
           cat "$(xcrun simctl get_app_container "$D" "$ID" data)/Library/Application Support/opening-trail.txt" || true

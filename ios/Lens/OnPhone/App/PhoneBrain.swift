@@ -35,7 +35,8 @@ final class PhoneBrain: LensBrain {
             claude: { setup.mente },
             impegni: { Self.impegni() },
             viaggio: { await Navigator.shared.viaggia($0) },
-            passato: { await GiornataViva.shared.perVoce($0) }
+            passato: { await GiornataViva.shared.perVoce($0) },
+            detto: { parole in Task { @MainActor in LetturaVoce.shared.leggi(parole) } }
         ))
     }
 

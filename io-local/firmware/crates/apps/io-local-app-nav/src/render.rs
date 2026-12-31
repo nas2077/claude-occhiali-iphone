@@ -2035,7 +2035,7 @@ pub fn render_idle<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
             TextAlign::Center,
         );
         p.draw_text(
-            "Dimmi dove andare: «Claude, portami in...»",
+            "Dimmi dove andare: «portami in...»",
             VIEWPORT_CX,
             148.0,
             12,
@@ -2060,7 +2060,7 @@ pub fn render_standby<B: RenderBackend>(painter: &mut StereoPainter<'_, B>) {
             TextAlign::Center,
         );
         p.draw_text(
-            "Parte quando dici a Claude dove andare",
+            "Parte quando dici all'IA dove andare",
             VIEWPORT_CX,
             148.0,
             12,

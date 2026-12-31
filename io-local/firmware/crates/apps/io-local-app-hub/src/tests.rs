@@ -601,7 +601,7 @@ fn at_rest_the_chosen_item_is_centred_in_brackets_with_its_neighbours_dimmer() {
     assert_eq!(stops, [58.0, 111.0, 164.0, 217.0, 270.0, 376.0, 429.0, 482.0]);
     assert!(frame.cmds.contains(&Cmd::Circle { cx: 323.0, cy: 186.0, r: 6.0, w: 2.0, luma: 255 }));
     assert_eq!(frame.caret_x(), Some(323.0));
-    assert_eq!(frame.text("Premi: apri  \u{b7}  due volte: Claude").map(|t| (t.2, t.3)), Some((16, 187)));
+    assert_eq!(frame.text("Premi: apri  \u{b7}  due volte: IA").map(|t| (t.2, t.3)), Some((16, 187)));
 }
 
 #[test]
@@ -682,7 +682,7 @@ fn the_brackets_glide_to_the_item_chosen_and_the_caret_does_not_shake_with_the_h
     rig.input(AppInput::CrownRotate(1));
     let mut cmds = ShellCmdQueue::new();
     let mut seen = Vec::new();
-    for _ in 0..12 {
+    for _ in 0..22 {
         rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
         assert!(rig.hub.capabilities().continuous_render);
         // Against the row, in items: from Navigation (5) towards Reader (6).
@@ -691,7 +691,7 @@ fn the_brackets_glide_to_the_item_chosen_and_the_caret_does_not_shake_with_the_h
     }
     assert!(seen[0] > 5.0 && seen[0] < 5.5, "{seen:?}");
     assert!(seen.windows(2).all(|pair| pair[1] >= pair[0]), "{seen:?}");
-    assert_eq!(seen[11], 6.0, "{seen:?}");
+    assert!(seen[21] > 5.99, "{seen:?}");
     rig.rest(0.8);
     assert_eq!(bracket_x(&mut rig), 270.0);
     assert!(!rig.hub.capabilities().continuous_render);

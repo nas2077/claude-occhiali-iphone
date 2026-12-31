@@ -1596,15 +1596,15 @@ fn what_moves_on_the_dashboard_asks_for_frames_only_while_it_moves_and_never_wak
         }
         asked
     };
-    // The dashboard comes up over the menu in 160 ms, whole, and then nothing is asked.
+    // The dashboard comes up over the menu in half a second, whole, and then nothing is asked.
     let woke = run(&mut shell, &mut apps, 60);
-    assert!((9..=13).contains(&woke), "{woke} frames as the dashboard came up");
+    assert!((30..=34).contains(&woke), "{woke} frames as the dashboard came up");
     assert_eq!(run(&mut shell, &mut apps, 120), 0, "at rest");
 
-    // The minute turns: the numeral rolls for 160 ms (ten frames, and the one at rest).
+    // The minute turns: the numeral rolls for 375 ms (twenty-three frames, and the one at rest).
     shell.system_mut().minute = 42;
     let rolled = run(&mut shell, &mut apps, 60);
-    assert!((9..=13).contains(&rolled), "{rolled} frames for the minute");
+    assert!((21..=26).contains(&rolled), "{rolled} frames for the minute");
     assert_eq!(run(&mut shell, &mut apps, 120), 0, "at rest again");
 
     // Motion reduced, by the wearer or because the battery is low: the minute is one frame.

@@ -13,6 +13,7 @@ struct IAView: View {
     @State private var schede = ProactiveCards.shared
     @State private var pausa = ListeningPause.shared
     @State private var frase = WakePhrase.shared
+    @State private var lettura = LetturaVoce.shared
     @FocusState private var scrive: Bool
     private static let spunti = ["Portami a casa", "Cosa ho domani?", "Timer da 10 minuti", "Che tempo fa stasera?"]
 
@@ -68,6 +69,13 @@ struct IAView: View {
                     RowLabel(symbol: pausa.isPaused ? "play.circle" : "pause.circle", title: pausa.isPaused ? "Riprendi ad ascoltare" : "Pausa di 30 minuti", leads: false)
                 }
                 .buttonStyle(.plain)
+            }
+            Rule()
+            Toggle(isOn: $lettura.accesa) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Leggi le risposte a voce").fontWeight(.medium)
+                    Text("Nelle cuffie, o dal telefono").font(.footnote).foregroundStyle(Theme.dim)
+                }
             }
         }
         if let scheda = schede.latest {

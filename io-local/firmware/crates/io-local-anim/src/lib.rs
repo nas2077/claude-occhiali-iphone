@@ -21,7 +21,7 @@ pub mod transition;
 pub use bank::{AnimBank, DefaultAnimBank};
 pub use ease::{EaseKind, Tween};
 pub use id::{AnimId, FNV1A_OFFSET_BASIS, FNV1A_PRIME};
-pub use spring::{Spring1D, Spring2D, SpringPreset};
+pub use spring::{after, Spring1D, Spring2D, SpringPreset};
 pub use transition::{TransitionKind, TransitionState};
 
 /// Clamp `x` to `[min, max]`, mapping non-finite inputs to `min`.

@@ -84,10 +84,39 @@ fn spring_critical_has_no_overshoot_and_bouncy_overshoots() {
         peak = peak.max(bouncy.step(1.0 / 60.0));
     }
     assert!(
-        peak > 105.0,
-        "bouncy spring should overshoot noticeably, got peak={peak}"
+        (104.4..104.8).contains(&peak),
+        "Apple's .bouncy goes 4.6 % past its place, got peak={peak}"
     );
     assert!(bouncy.is_settled(1e-3));
+}
+
+#[test]
+fn a_spring_is_where_apple_says_whatever_the_frames() {
+    // Against the closed form in f64, for each of Apple's springs, with frames of any length.
+    for (preset, duration, bounce) in [(SpringPreset::Snappy, 0.5, 0.15), (SpringPreset::Gentle, 0.5, 0.0), (SpringPreset::Bouncy, 0.5, 0.3), (SpringPreset::Interactive, 0.15, 0.14)] {
+        let (w, z) = (2.0 * std::f64::consts::PI / duration, 1.0 - bounce);
+        for frame in [1.0 / 120.0, 1.0 / 90.0, 1.0 / 60.0, 1.0 / 25.0] {
+            let mut s = Spring1D::with_target(0.0, 1.0, preset);
+            let mut t = 0.0_f64;
+            while t < 0.9 {
+                s.step(frame);
+                t += frame as f64;
+                let left = if bounce == 0.0 { (1.0 + w * t) * (-w * t).exp() } else {
+                    let wd = w * (1.0 - z * z as f64).sqrt();
+                    (-z * w * t).exp() * ((wd * t).cos() + z * w / wd * (wd * t).sin())
+                };
+                assert!((s.value() as f64 - (1.0 - left)).abs() < 2e-3, "{preset:?} at {t}: {} against {}", s.value(), 1.0 - left);
+            }
+        }
+    }
+    // Overdamped, as the spring under UIKit's pages: no jump and no way past.
+    let mut push = Spring1D::with_target(0.0, 1.0, SpringPreset::Custom { stiffness: 1000.0 / 3.0, damping: 500.0 / 3.0 });
+    let mut last = 0.0;
+    for _ in 0..200 {
+        let v = push.step(0.016);
+        assert!(v >= last && v <= 1.0, "{last} -> {v}");
+        last = v;
+    }
 }
 
 #[test]

@@ -4,9 +4,9 @@
 //! # Power States
 //! - [`PowerState::Off`]: Display powered off, GPU asleep, zero redraws once exit animations finish.
 //! - [`PowerState::Glance`]: Auto-wake restrained top bar:
-//!   - LEFT side (time + date) slides in from `-48 px` with [`EaseKind::EaseOutExpo`] + fade-in.
+//!   - LEFT side (time + date) slides in from `-48 px` with [`EaseKind::Smooth`] + fade-in.
 //!   - RIGHT side (unread app icons + phone/glasses battery) slides in from `+48 px` with
-//!     [`EaseKind::EaseOutExpo`] + fade-in.
+//!     [`EaseKind::Smooth`] + fade-in.
 //!   - Optional ultra-faint live navigation or music footer line when active.
 //!   - Auto-fades & nonlinearly slides out back to [`PowerState::Off`] after `4.5 s` idle.
 //! - [`PowerState::Active`]: Foreground app running inside `AppRegistry`.
@@ -117,7 +117,7 @@ impl GlanceState {
     pub fn start_enter(&mut self) {
         let cur = self.progress();
         self.slide_tween
-            .start(cur, 1.0, GLANCE_ENTER_DURATION_S, EaseKind::EaseOutExpo);
+            .start(cur, 1.0, GLANCE_ENTER_DURATION_S, EaseKind::Smooth);
         self.idle_elapsed_s = 0.0;
         self.shake_exit = false;
         self.shake_elapsed_s = 0.0;
@@ -142,9 +142,9 @@ impl GlanceState {
             return;
         }
         let (dur, ease) = if shaken {
-            (GLANCE_SHAKE_EXIT_DURATION_S, EaseKind::EaseOutExpo)
+            (GLANCE_SHAKE_EXIT_DURATION_S, EaseKind::Smooth)
         } else {
-            (GLANCE_EXIT_DURATION_S, EaseKind::EaseInOutCubic)
+            (GLANCE_EXIT_DURATION_S, EaseKind::Smooth)
         };
         self.slide_tween.start(cur, 0.0, dur, ease);
         self.shake_exit = shaken;
@@ -159,7 +159,7 @@ impl GlanceState {
             return;
         }
         self.slide_tween
-            .start(cur, 0.0, GLANCE_PROMOTE_EXIT_DURATION_S, EaseKind::EaseOutCubic);
+            .start(cur, 0.0, GLANCE_PROMOTE_EXIT_DURATION_S, EaseKind::Smooth);
         self.shake_exit = false;
         self.shake_elapsed_s = 0.0;
     }

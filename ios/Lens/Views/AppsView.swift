@@ -21,10 +21,10 @@ struct AppsView: View {
                             .draggable(pagina.rawValue) { Image(systemName: pagina.segno).font(.title).frame(width: 78, height: 78).background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
                             .dropDestination(for: String.self) { portate, _ in
                                 guard let da = portate.first.flatMap(Vai.Pagina.init(rawValue:)) else { return false }
-                                withAnimation(.spring(duration: 0.4, bounce: 0.25)) { vai.sposta(da, su: pagina) }
+                                withAnimation(.snappy) { vai.sposta(da, su: pagina) }
                                 return true
                             } isTargeted: { dentro in
-                                withAnimation(.spring(duration: 0.25)) { if dentro { sopra = pagina } else if sopra == pagina { sopra = nil } }
+                                withAnimation(.snappy) { if dentro { sopra = pagina } else if sopra == pagina { sopra = nil } }
                             }
                     }
                     if brain != BrainMode.phone.rawValue {

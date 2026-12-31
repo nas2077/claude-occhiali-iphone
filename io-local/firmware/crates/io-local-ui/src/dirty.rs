@@ -132,8 +132,10 @@ impl Default for DirtyTracker {
 }
 
 impl DirtyTracker {
-    /// Default frame interval while animations are active (`16 ms` ≈ 60 Hz).
-    pub const DEFAULT_ACTIVE_FRAME_MS: u32 = 16;
+    /// Default frame interval while something moves: `8 ms`, up to 120 a second as on an iPhone.
+    /// Drawing and sending both eyes takes longer than that at times, and then the next frame
+    /// simply starts when it can.
+    pub const DEFAULT_ACTIVE_FRAME_MS: u32 = 8;
     /// Default frame interval during steady continuous rendering (`16 ms` ≈ 60 Hz).
     pub const DEFAULT_CONTINUOUS_FRAME_MS: u32 = 16;
     /// Default deep-idle sleep interval when nothing requires redraw (`2000 ms`).

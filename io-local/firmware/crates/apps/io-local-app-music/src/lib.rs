@@ -938,7 +938,7 @@ impl MusicApp {
             TRACK_FADE_START,
             1.0,
             TRACK_FADE_DURATION_S,
-            EaseKind::EaseOutCubic,
+            EaseKind::Smooth,
         );
     }
 
@@ -948,7 +948,7 @@ impl MusicApp {
             return (0.0, 1.0);
         }
         let slide_x = anim.spring(ID_TRACK_SLIDE_X, 0.0, SpringPreset::Snappy);
-        let fade = anim.tween(ID_TRACK_FADE, 1.0, 1.0, 0.0, EaseKind::EaseOutCubic);
+        let fade = anim.tween(ID_TRACK_FADE, 1.0, 1.0, 0.0, EaseKind::Smooth);
         (slide_x, clamp01(fade))
     }
 

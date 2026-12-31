@@ -1,37 +1,48 @@
 //! Damped harmonic spring physics ([`SpringPreset`], [`Spring1D`], [`Spring2D`]).
 //!
-//! Uses semi-implicit (symplectic) Euler integration with frame-time clamping
-//! (`dt <= 0.05 s`) and automatic sub-stepping whenever `dt > 0.016 s` or when
-//! custom stiffness/damping parameters require finer steps for numerical stability.
+//! Solved exactly, as Core Animation does: where a spring is depends on time alone, never on how
+//! many frames were drawn on the way. One step is clamped to 0.05 s, so that a wake from deep
+//! sleep does not skip a movement whole.
 
-/// Pre-tuned spring physics profiles for io-local UI interactions.
+const PI: f32 = core::f32::consts::PI;
+
+/// Apple's springs, by the names SwiftUI gives them. Each is a duration and a bounce, as in
+/// `Spring(duration:bounce:)`: `k = (2 pi / duration)^2`, `c = 4 pi (1 - bounce) / duration`, unit mass.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum SpringPreset {
-    /// Crisp, responsive UI motion (`k = 280`, `c = 26`, zeta ≈ 0.78).
+    /// `.snappy`: 0.5 s, bounce 0.15.
     #[default]
     Snappy,
-    /// Soft, calm transition (`k = 150`, `c = 20`, zeta ≈ 0.82).
+    /// `.smooth`: 0.5 s, no bounce.
     Gentle,
-    /// Expressive, playful bounce (`k = 240`, `c = 16`, zeta ≈ 0.52).
+    /// `.bouncy`: 0.5 s, bounce 0.3.
     Bouncy,
-    /// Critically damped zero-overshoot settle (`k = 200`, `c = 28.3`, zeta ≈ 1.00).
+    /// `.smooth` as well: for what must never go past its place.
     Critical,
-    /// Slow, ambient motion (`k = 90`, `c = 17`, zeta ≈ 0.90).
+    /// `.smooth(duration: 0.8)`, for what only breathes.
     Slow,
+    /// `.interactiveSpring()`: 0.15 s, bounce 0.14. For what follows the crown.
+    Interactive,
     /// Caller-supplied spring stiffness (`k`) and damping (`c`).
     Custom { stiffness: f32, damping: f32 },
 }
 
 impl SpringPreset {
+    /// The spring SwiftUI makes of a duration (seconds) and a bounce (0 none, below 1).
+    pub const fn apple(duration: f32, bounce: f32) -> (f32, f32) {
+        let w = 2.0 * PI / duration;
+        (w * w, 2.0 * w * (1.0 - bounce))
+    }
+
     /// Return `(stiffness, damping)` for this preset.
     #[inline]
     pub const fn params(self) -> (f32, f32) {
         match self {
-            SpringPreset::Snappy => (280.0, 26.0),
-            SpringPreset::Gentle => (150.0, 20.0),
-            SpringPreset::Bouncy => (240.0, 16.0),
-            SpringPreset::Critical => (200.0, 28.3),
-            SpringPreset::Slow => (90.0, 17.0),
+            SpringPreset::Snappy => Self::apple(0.5, 0.15),
+            SpringPreset::Gentle | SpringPreset::Critical => Self::apple(0.5, 0.0),
+            SpringPreset::Bouncy => Self::apple(0.5, 0.3),
+            SpringPreset::Slow => Self::apple(0.8, 0.0),
+            SpringPreset::Interactive => Self::apple(0.15, 0.14),
             SpringPreset::Custom { stiffness, damping } => (stiffness, damping),
         }
     }
@@ -64,10 +75,47 @@ impl SpringPreset {
     }
 }
 
+/// Where a spring is `t` seconds on, and how fast it goes: `x` is how far it is from its place
+/// now, `v` its speed. The exact solution, for any `k` and `c`.
+pub fn after(x: f32, v: f32, k: f32, c: f32, t: f32) -> (f32, f32) {
+    if !(k > 0.0) {
+        // No spring, only a brake.
+        if !(c > 0.0) {
+            return (x + v * t, v);
+        }
+        let e = libm::expf(-c * t);
+        return (x + v * (1.0 - e) / c, v * e);
+    }
+    let w = libm::sqrtf(k);
+    let half = c * 0.5;
+    let bend = half / w;
+    if bend < 0.999 {
+        let wd = w * libm::sqrtf(1.0 - bend * bend);
+        let e = libm::expf(-half * t);
+        let (sin, cos) = libm::sincosf(wd * t);
+        let b = (v + half * x) / wd;
+        let at = x * cos + b * sin;
+        (e * at, e * (wd * (b * cos - x * sin) - half * at))
+    } else if bend < 1.001 {
+        let e = libm::expf(-w * t);
+        let b = v + w * x;
+        let at = x + b * t;
+        (e * at, e * (b - w * at))
+    } else {
+        let s = w * libm::sqrtf(bend * bend - 1.0);
+        // The slow root without taking two near numbers from each other.
+        let fast = -(half + s);
+        let slow = k / fast;
+        let b = (v - slow * x) / (fast - slow);
+        let a = x - b;
+        let (ea, eb) = (libm::expf(slow * t), libm::expf(fast * t));
+        (a * ea + b * eb, a * slow * ea + b * fast * eb)
+    }
+}
+
 /// 1D unit-mass damped harmonic oscillator spring.
 ///
-/// Integrates `a = -k * (x - target) - c * v` with semi-implicit Euler and
-/// automatic sub-stepping to guarantee stability across variable frame rates.
+/// `a = -k * (x - target) - c * v`, solved exactly by [`after`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring1D {
     value: f32,
@@ -89,18 +137,11 @@ impl Spring1D {
     /// Larger spikes (e.g., wake from deep sleep) are clamped to prevent energy injection.
     pub const MAX_DT: f32 = 0.05;
 
-    /// Maximum substep interval (`16 ms` ≈ 62.5 Hz). Any `dt > MAX_SUBSTEP_DT` is
-    /// evenly subdivided into multiple substeps.
-    pub const MAX_SUBSTEP_DT: f32 = 0.016;
-
     /// Recommended default settling tolerance for [`Self::is_settled`].
     pub const DEFAULT_EPS: f32 = 1e-3;
 
     /// Internal denormal snap threshold to prevent subnormal float stalls on Cortex-M55.
     const DENORMAL_SNAP_EPS: f32 = 1e-6;
-
-    /// Maximum stability substeps per frame for extreme custom spring parameters.
-    const MAX_SUBSTEPS: u32 = 64;
 
     /// Create a new spring already resting at `initial` (`value == target == initial`, `velocity == 0`).
     #[inline]
@@ -236,8 +277,6 @@ impl Spring1D {
     ///
     /// - Non-finite or non-positive `dt` is a no-op.
     /// - `dt` is clamped to `<= 0.05` s.
-    /// - Sub-steps automatically when `dt > 0.016` s (or when custom parameters demand
-    ///   smaller steps for semi-implicit Euler stability).
     pub fn step(&mut self, dt: f32) -> f32 {
         if !self.value.is_finite() || !self.velocity.is_finite() || !self.target.is_finite() {
             let safe = if self.target.is_finite() {
@@ -272,40 +311,9 @@ impl Spring1D {
         };
 
         let dt_clamped = if dt > Self::MAX_DT { Self::MAX_DT } else { dt };
-
-        // Base substep count for dt > 0.016s.
-        let mut steps: u32 = if dt_clamped > Self::MAX_SUBSTEP_DT {
-            libm::ceilf(dt_clamped / Self::MAX_SUBSTEP_DT) as u32
-        } else {
-            1
-        };
-        if steps < 1 {
-            steps = 1;
-        }
-
-        // Adaptive stability guard for extreme custom parameters: keep c*h <= 0.8 and k*h^2 <= 0.5.
-        let mut h = dt_clamped / (steps as f32);
-        if c * h > 0.8 || k * h * h > 0.5 {
-            let steps_c = libm::ceilf((dt_clamped * c) / 0.8) as u32;
-            let steps_k = libm::ceilf(dt_clamped * libm::sqrtf(k / 0.5)) as u32;
-            let needed = if steps_c > steps_k { steps_c } else { steps_k };
-            if needed > steps {
-                steps = if needed > Self::MAX_SUBSTEPS {
-                    Self::MAX_SUBSTEPS
-                } else {
-                    needed
-                };
-                h = dt_clamped / (steps as f32);
-            }
-        }
-
-        // Semi-implicit (symplectic) Euler integration.
-        for _ in 0..steps {
-            let displacement = self.value - self.target;
-            let accel = -k * displacement - c * self.velocity;
-            self.velocity += accel * h;
-            self.value += self.velocity * h;
-        }
+        let (away, velocity) = after(self.value - self.target, self.velocity, k, c, dt_clamped);
+        self.value = self.target + away;
+        self.velocity = velocity;
 
         // Recover gracefully if absurd user parameters overflowed float range.
         if !self.value.is_finite() || !self.velocity.is_finite() {

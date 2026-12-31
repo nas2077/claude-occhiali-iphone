@@ -200,14 +200,14 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
     glasses.down();
     assert_eq!(glasses.app.view(), View::Menu);
     assert_eq!(glasses.screen().header, "ALTRO");
-    assert_eq!(glasses.body(), ["> Notifiche", "  Claude", "  Traduci", "  Pausa 30 min"]);
+    assert_eq!(glasses.body(), ["> Notifiche", "  IA", "  Traduci", "  Pausa 30 min"]);
     glasses.press();
     assert_eq!(glasses.app.view(), View::Notices);
     assert_eq!(glasses.body(), ["Ancora niente dal telefono."]);
     glasses.out();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.down();
-    assert!(glasses.body().iter().any(|row| row == "> Claude"));
+    assert!(glasses.body().iter().any(|row| row == "> IA"));
     glasses.up();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.out();
@@ -378,7 +378,7 @@ fn turning_the_crown_throws_a_draft_away_and_a_tap_on_the_temple_does_not() {
     glasses.open(6);
     assert_eq!(glasses.press(), [action(Kind::Listen, 0, 0, 0)]);
     update_feed(FIELD_DRAFT, b"What is on my calendar tomorrow?");
-    assert_eq!(glasses.screen().header, "PARLA - CLAUDE");
+    assert_eq!(glasses.screen().header, "PARLA - IA");
     assert_eq!(glasses.down(), [action(Kind::DiscardDraft, 0, 0, 0)]);
     assert_eq!(glasses.app.view(), View::Ask);
 
@@ -1128,7 +1128,7 @@ fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     let home = home::home(board(), &glasses.sys);
     assert_eq!((home.corner.as_str(), home.corner_bright), ("IN PAUSA 29m - REC 12m - Standup", true));
     update_feed(FIELD_MODE, b"");
-    for (row, header) in [(2, "COSE DA FARE - 0 - IN PAUSA 29m"), (3, "OGGI - IN PAUSA 29m"), (4, "AGENTI - 0 - IN PAUSA 29m"), (6, "CLAUDE - IN PAUSA 29m")] {
+    for (row, header) in [(2, "COSE DA FARE - 0 - IN PAUSA 29m"), (3, "OGGI - IN PAUSA 29m"), (4, "AGENTI - 0 - IN PAUSA 29m"), (6, "IA - IN PAUSA 29m")] {
         glasses.open(row);
         assert_eq!(glasses.screen().header, header);
         glasses.up();
@@ -1517,9 +1517,9 @@ fn look_around_is_off_until_switched_on_and_then_a_glance_shows_what_is_beside_h
     turn_head(&mut glasses, &mut yaw, 0.0, 1.0, 1.0);
     let before = hash(&glasses.app);
     assert!(!glasses.app.capabilities().uses_imu_spatial);
-    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.8);
     assert_eq!((glasses.app.look_page(), hash(&glasses.app)), (None, before));
-    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.8);
 
     // On: the head is followed on the resting dashboard, and no frames are drawn for it at rest.
     glasses.sys.look_around = true;
@@ -1535,21 +1535,21 @@ fn look_around_is_off_until_switched_on_and_then_a_glance_shows_what_is_beside_h
     assert_eq!(page.header, "ULTIMA SCHEDA");
     assert_eq!(page.lines[0].text, "The Treaty of Ghent ended the War of 1812.");
     // Looking back is home, as it was.
-    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.8);
     assert_eq!((glasses.app.look_page(), hash(&glasses.app)), (None, resting));
-    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 0.8);
     assert_eq!(glasses.app.look_page(), None);
-    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.8);
 
     // Under a banner the view is home, whatever the head does.
     glasses.sys.hold_still = true;
-    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.8);
     assert_eq!((glasses.app.look_page(), hash(&glasses.app)), (None, resting));
     glasses.sys.hold_still = false;
     turn_head(&mut glasses, &mut yaw, -18.0, 80.0, 1.5);
 
     // A press on the side page opens what it shows; on another page the head is not followed.
-    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.5);
+    turn_head(&mut glasses, &mut yaw, 18.0, 80.0, 0.8);
     glasses.press();
     assert_eq!(glasses.app.view(), View::Live);
     turn_head(&mut glasses, &mut yaw, 0.0, 1.0, 0.1);
