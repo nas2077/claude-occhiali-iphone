@@ -201,7 +201,12 @@ struct GestiView: View {
     }
 
     private func riga(_ gesto: Gesto, _ gesti: Gesti) -> some View {
-        RigaScelta(titolo: gesto.nome, scelta: Binding(get: { gesti[gesto] }, set: { cambia(gesto, $0) }), voci: gesto.scelte.map { ($0, $0.nome(per: gesto), $0.segno) })
+        // Quello che il gesto fa già di suo sta in cima, e non si ripete più sotto.
+        let doppione: Azione? = switch gesto { case .doppio: .claude; case .clic: .app; default: nil }
+        let voci = gesto.scelte.filter { $0 != doppione }.map { azione in
+            (valore: azione, nome: azione.nome(per: gesto), segno: azione == .solito ? (doppione?.segno ?? azione.segno) : azione.segno) as (valore: Azione, nome: String, segno: String?)
+        }
+        return RigaScelta(titolo: gesto.nome, scelta: Binding(get: { gesti[gesto] == doppione ? .solito : gesti[gesto] }, set: { cambia(gesto, $0) }), voci: voci)
             .disabled(link.gesti == nil).opacity(link.gesti == nil ? 0.5 : 1)
     }
 
