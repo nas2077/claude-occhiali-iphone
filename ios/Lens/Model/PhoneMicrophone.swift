@@ -58,7 +58,8 @@ final class PhoneMicrophone: GlassesVoice {
     /// The microphone a voice sample is being recorded from, while one is.
     private var sampling: LiveMicrophone?
     private var samplePreparing = false
-    private var wantsCards: Bool { ProactiveCards.shared.on }
+    /// Chi legge un testo ad alta voce non sta parlando con nessuno.
+    private var wantsCards: Bool { ProactiveCards.shared.on && !SeguiVoce.shared.segue }
     private var busy: Bool { listening || preparing || translation != nil || sampling != nil }
     /// Something asked for is using a microphone, or about to: a question, a translation, a voice sample.
     var asked: Bool { busy || samplePreparing }

@@ -156,6 +156,10 @@ actor GlassesBridge {
         case agentOutput(String)
         /// The driving screen: a new frame from the navigator, or `.off` when the route ends.
         case nav(NavFrame)
+        /// I testi da leggere, e i posti del navigatore col mezzo scelto.
+        case testi(String)
+        case posti(String, mezzo: String)
+        case trovati(String, token: Int)
         /// The apps whose phone notifications the glasses show (see `NotifyApps.rows`).
         case notify([String])
         case heard(String, token: Int)
@@ -190,6 +194,8 @@ actor GlassesBridge {
 
     private enum Target: Sendable {
         case ask
+        /// Un posto dove andare, detto nel Navigatore.
+        case posto
         case agent(AgentInfo)
     }
 
@@ -215,6 +221,12 @@ actor GlassesBridge {
     private var agents: [AgentInfo] = []
     private var summaries: [String: String] = [:]
     private var nav = NavFrame.off
+    private var testi = ""
+    private var posti = (elenco: "", mezzo: "")
+    /// Chi fa quello che il ponte non sa fare: aprire un testo, partire per un posto.
+    private let altro: @Sendable (GlassesWire.Action) -> Void
+    /// I posti trovati per quello che si è detto (`Posti.riga`).
+    private let cerca: @Sendable (String) async throws -> String
     private var notifyApps: [String] = []
     private var target: Target?
     private var draft = ""
@@ -244,12 +256,16 @@ actor GlassesBridge {
     init(
         session: GlassesSession, backend: any GlassesBackend, voice: any GlassesVoice,
         noteTime: Duration = .seconds(6), answerSettle: Duration = .seconds(2),
+        altro: @escaping @Sendable (GlassesWire.Action) -> Void = { _ in },
+        cerca: @escaping @Sendable (String) async throws -> String = { _ in "" },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.session = session
         self.backend = backend
         self.voice = voice
         self.noteTime = noteTime
+        self.altro = altro
+        self.cerca = cerca
         self.answerSettle = answerSettle
         self.now = now
         (events, sink) = AsyncStream.makeStream(of: Event.self)
@@ -316,6 +332,8 @@ actor GlassesBridge {
         try await sendPause()
         try await sendTimers()
         try await sendNav()
+        if !testi.isEmpty { try await put(.testi, testi, raw: true) }
+        try await sendPosti()
         // Always sent again: glasses that restarted have forgotten it, and it is what makes
         // them ask the phone to secure the link.
         try await put(.notifyApp, notifyApps, force: true)
@@ -338,17 +356,25 @@ actor GlassesBridge {
         }
     }
 
+    private func sendPosti() async throws {
+        guard !posti.mezzo.isEmpty else { return }
+        try await put(.navMezzo, posti.mezzo, raw: true)
+        // Gli occhiali lo cancellano da soli quando comincia una ricerca.
+        try await put(.navPlaces, posti.elenco, raw: true, force: true)
+    }
+
     /// The pose goes first so the map never turns under an old position; the words last, because
     /// they are what switches the driving screen on.
     private func sendNav() async throws {
         if nav.text.isEmpty {
             try await put(.nav, "", raw: true)
-            return
+            // Senza una strada resta la mappa di dove si è, se il Navigatore è aperto.
+            guard !nav.pose.isEmpty else { return }
         }
         try await put(.navPose, nav.pose, raw: true)
         try await put(.navRoute, nav.route, raw: true)
         try await put(.navRoad, nav.roads)
-        try await put(.nav, nav.text, raw: true)
+        if !nav.text.isEmpty { try await put(.nav, nav.text, raw: true) }
     }
 
     // MARK: Sending only what changed
@@ -454,6 +480,17 @@ actor GlassesBridge {
         case .nav(let frame):
             nav = frame
             try await sendNav()
+        case .testi(let elenco):
+            testi = elenco
+            try await put(.testi, elenco, raw: true)
+        case .posti(let elenco, let mezzo):
+            posti = (elenco, mezzo)
+            try await sendPosti()
+        case .trovati(let elenco, let token):
+            guard token == voiceToken else { return }
+            try await put(.navPlaces, elenco, raw: true, force: true)
+            try await put(.status, "")
+            try await put(.draft, "")
         case .notify(let apps):
             notifyApps = apps
             try await put(.notifyApp, apps)
@@ -688,35 +725,20 @@ actor GlassesBridge {
                 sink.yield(.agentSummary(pane: agent.pane, summary: summary))
             }
 
+        case .testo: altro(action)
+        // «Cerca un posto»: si ascolta come per una domanda.
+        case .mappa where action.arg == 5: try await listen(for: .posto)
+        case .mappa: altro(action)
+
         case .pause:
             let minutes = action.arg
             Task { [voice] in await voice.pauseListening(minutes: minutes) }
 
         case .listen:
             if action.arg == 0 {
-                target = .ask
+                try await listen(for: .ask)
             } else if let agent = agent(action) {
-                target = .agent(agent)
-            } else {
-                return
-            }
-            draft = ""
-            voiceToken += 1
-            let token = voiceToken
-            try await put(.draft, "")
-            // Né «ci penso» né un avviso della domanda di prima.
-            noteToken += 1
-            try await put(.status, "")
-            try await setVoice(.listening)
-            Task { [voice, sink] in
-                do {
-                    sink.yield(.heard(try await voice.listen { sink.yield(.sentendo($0, token: token)) }, token: token))
-                } catch is CancellationError {
-                    sink.yield(.voiceIdle(token: token))
-                } catch {
-                    sink.yield(.voiceIdle(token: token))
-                    if let words = RelayCall.problem(error) { sink.yield(.note(words)) }
-                }
+                try await listen(for: .agent(agent))
             }
 
         case .stopListening:
@@ -744,6 +766,17 @@ actor GlassesBridge {
             case .agent(let agent):
                 try await put(.draft, "")
                 prompt(agent, text)
+            case .posto:
+                noteToken += 1
+                try await put(.status, "Cerco...")
+                let token = voiceToken
+                Task { [cerca, sink] in
+                    do {
+                        sink.yield(.trovati(try await cerca(text), token: token))
+                    } catch {
+                        sink.yield(.nonRisponde(RelayCall.problem(error) ?? "Mappe non risponde.", token: token))
+                    }
+                }
             case .ask:
                 // Un avviso di prima, scadendo, cancellerebbe anche questo. La domanda resta sulla lente finché c'è la risposta.
                 noteToken += 1
@@ -785,6 +818,29 @@ actor GlassesBridge {
                 await voice.stopTranslating()
                 try await setVoice(.idle)
                 post(.refresh)
+            }
+        }
+    }
+
+    /// Si ascolta una frase: le parole compaiono mentre si dicono, e finita parte da sola.
+    private func listen(for wanted: Target) async throws {
+        target = wanted
+        draft = ""
+        voiceToken += 1
+        let token = voiceToken
+        try await put(.draft, "")
+        // Né «ci penso» né un avviso della domanda di prima.
+        noteToken += 1
+        try await put(.status, "")
+        try await setVoice(.listening)
+        Task { [voice, sink] in
+            do {
+                sink.yield(.heard(try await voice.listen { sink.yield(.sentendo($0, token: token)) }, token: token))
+            } catch is CancellationError {
+                sink.yield(.voiceIdle(token: token))
+            } catch {
+                sink.yield(.voiceIdle(token: token))
+                if let words = RelayCall.problem(error) { sink.yield(.note(words)) }
             }
         }
     }

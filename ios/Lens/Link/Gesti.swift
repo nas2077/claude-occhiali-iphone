@@ -183,11 +183,14 @@ enum LeggioWire {
         return fuori
     }
 
-    static func apri(_ id: UInt32, lungo: Int, da: Int = 0, titolo: String, paroleAlMinuto: Int, carattere: Int) -> Data {
+    static func apri(_ id: UInt32, lungo: Int, da: Int = 0, titolo: String, paroleAlMinuto: Int, carattere: Int, modo: Int = 0) -> Data {
         let passo = UInt16(clamping: paroleAlMinuto)
         return Data(testa + [1] + quattro(id) + quattro(UInt32(lungo)) + quattro(UInt32(da)) + parole(titolo, 64) + parole("", 48)
-            + [UInt8(passo & 255), UInt8(passo >> 8), UInt8(clamping: carattere)])
+            + [UInt8(passo & 255), UInt8(passo >> 8), UInt8(clamping: carattere), UInt8(clamping: modo)])
     }
+
+    /// La voce è arrivata qui: la prossima parola da dire comincia a questo byte.
+    static func segui(_ id: UInt32, a byte: Int) -> Data { Data(testa + [5] + quattro(id) + quattro(UInt32(clamping: byte))) }
 
     /// Il pezzo che comincia a `da`, tagliato fra una lettera e l'altra. Nil oltre la fine.
     static func pezzo(_ id: UInt32, _ tutto: [UInt8], da: Int) -> Data? {

@@ -66,6 +66,129 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         locator.activityType = .otherNavigation
     }
 
+    // MARK: Il Navigatore sulla lente
+
+    /// Dove si mandano i posti: il ponte con gli occhiali.
+    @ObservationIgnored var ponte: ((GlassesBridge.Event) -> Void)?
+    /// Quelli mostrati adesso: gli occhiali scelgono per numero.
+    @ObservationIgnored private var mostrati: [(cerca: String, trovato: MKMapItem?)] = []
+    @ObservationIgnored private var trovatiAlle = Date.distantPast
+    /// La pagina è aperta: gli occhiali lo ridicono ogni quaranta secondi.
+    @ObservationIgnored private var apertaFino = Date.distantPast
+    @ObservationIgnored private var guardia: Task<Void, Never>?
+    private var aperta: Bool { apertaFino > Date() }
+
+    /// Quello che si è scelto sulla lente (`DashboardActionKind::Mappa` nel firmware).
+    func chiesto(_ azione: GlassesWire.Action) async {
+        switch azione.arg {
+        case 0: chiudi()
+        case 1:
+            apertaFino = Date().addingTimeInterval(90)
+            // Mentre si sceglie fra quelli trovati i numeri non devono cambiare.
+            if Date().timeIntervalSince(trovatiAlle) > 60 { mandaPosti() }
+            libera()
+        case 2:
+            let tutti = Mezzo.allCases, adesso = tutti.firstIndex(of: running ? mezzo : .scelto) ?? 0
+            mezzo = tutti[(adesso + 1) % tutti.count]
+            UserDefaults.standard.set(mezzo.rawValue, forKey: Mezzo.key)
+            mandaPosti()
+            if state == .driving, let dove = locator.location { reroute(from: dove, subito: true) }
+        case 3:
+            guard mostrati.indices.contains(azione.index) else { return mandaPosti() }
+            let posto = mostrati[azione.index]
+            trovatiAlle = .distantPast
+            await start(posto.cerca, request: nil, known: posto.trovato)
+            if case .failed(let perche) = state { ponte?(.note(perche)) }
+            mandaPosti()
+        case 4: stop()
+        default: break
+        }
+    }
+
+    /// Casa, gli appuntamenti con un indirizzo e gli ultimi posti.
+    func mandaPosti() {
+        var posti: [(nome: String, cerca: String)] = []
+        let casa = (UserDefaults.standard.string(forKey: Self.casaKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !casa.isEmpty { posti.append(("Casa", casa)) }
+        let noti = PlaceSearch()
+        noti.refresh()
+        posti += noti.upcoming.prefix(2).map { ($0.title, $0.query) } + noti.recent.map { (Posti.corto($0), $0) }
+        var visti = Set<String>()
+        posti = posti.filter { !$0.nome.isEmpty && visti.insert($0.cerca.lowercased()).inserted }
+        mostrati = posti.prefix(Posti.quanti).map { ($0.cerca, nil) }
+        ponte?(.posti(Posti.riga(cercato: "", posti.map { ($0.nome, nil) }), mezzo: (running ? mezzo : .scelto).rawValue))
+    }
+
+    /// Detto a voce nel Navigatore: i più vicini che ci somigliano.
+    func cerca(_ detto: String) async throws -> String {
+        let cercato = Posti.cercato(detto)
+        if ["casa", "casa mia"].contains(cercato.lowercased()), let casa = UserDefaults.standard.string(forKey: Self.casaKey), !casa.isEmpty {
+            (mostrati, trovatiAlle) = ([(casa, nil)], Date())
+            return Posti.riga(cercato: cercato, [("Casa", nil)])
+        }
+        guard let qui = await locate() else { throw RNLink.Failure("Non riesco a sapere dove sei.") }
+        let domanda = MKLocalSearch.Request()
+        domanda.naturalLanguageQuery = cercato
+        domanda.region = MKCoordinateRegion(center: qui.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000)
+        var trovati: [MKMapItem] = []
+        do { trovati = try await MKLocalSearch(request: domanda).start().mapItems } catch {
+            guard (error as? MKError)?.code == .placemarkNotFound else { throw RNLink.Failure("Mappe non risponde.") }
+        }
+        let vicini = trovati.map { uno in
+            (uno, CLLocation(latitude: uno.placemark.coordinate.latitude, longitude: uno.placemark.coordinate.longitude).distance(from: qui))
+        }.sorted { $0.1 < $1.1 }.prefix(Posti.quanti)
+        mostrati = vicini.map { ($0.0.name ?? cercato, $0.0) }
+        trovatiAlle = Date()
+        return Posti.riga(cercato: cercato, vicini.map { ($0.0.name ?? cercato, $0.1) })
+    }
+
+    func scollegato() {
+        ponte = nil
+        chiudi()
+    }
+
+    private func chiudi() {
+        apertaFino = .distantPast
+        trovatiAlle = .distantPast
+        guardia?.cancel()
+        guardia = nil
+        guard !running, frame.text.isEmpty, state == .idle || isFailed else { return }
+        locator.stopUpdatingLocation()
+        locator.allowsBackgroundLocationUpdates = false
+        (anchor, roads, roadsFor) = (nil, [], nil)
+        frame = .off
+    }
+
+    private var isFailed: Bool { if case .failed = state { true } else { false } }
+
+    /// Senza una strada si vede dove si è, finché la pagina è aperta. Il permesso non si chiede da qui.
+    private func libera() {
+        guard aperta, !running, state == .idle || isFailed, [.authorizedAlways, .authorizedWhenInUse].contains(locator.authorizationStatus) else { return }
+        if locator.authorizationStatus == .authorizedAlways { locator.allowsBackgroundLocationUpdates = true }
+        locator.startUpdatingLocation()
+        if let dove = locator.location { vaga(dove) }
+        guard guardia == nil else { return }
+        guardia = Task { [weak self] in
+            while !Task.isCancelled, self?.aperta == true { try? await Task.sleep(for: .seconds(5)) }
+            guard !Task.isCancelled, let self else { return }
+            self.guardia = nil
+            self.chiudi()
+        }
+    }
+
+    /// La mappa di dove si è, con le vie intorno.
+    private func vaga(_ location: CLLocation) {
+        guard aperta, !running, state == .idle || isFailed, location.horizontalAccuracy >= 0, location.horizontalAccuracy < 200 else { return }
+        let here = NavMap.Place(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
+        if anchor.map({ NavMap.distance($0, here) > 300 }) ?? true { anchor = here }
+        guard let anchor else { return }
+        if location.course >= 0, location.speed > 1 { verso = (location.course / 5).rounded() * 5 }
+        if roadsFor != anchor { fetchRoads(for: anchor, heading: verso) }
+        guard roadsFor == anchor else { return }
+        let now = NavFrame(pose: NavMap.pose(here, heading: verso, anchor: anchor), roads: roads)
+        if now != frame, Date().timeIntervalSince(lastSent) > 1.9 { send(now) }
+    }
+
     /// Con che cosa ci si muove, scelto prima nelle impostazioni.
     enum Mezzo: String, CaseIterable, Sendable {
         case bici, piedi, auto
@@ -169,6 +292,8 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         stop()
         let mine = trip
         mezzo = scelto ?? .scelto
+        guardia?.cancel()
+        guardia = nil
         state = .working("Cerco dove sei...")
         let dove = await locate()
         // Fermato, o ripartito per un altro posto: di questo viaggio non si tocca più niente.
@@ -228,6 +353,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         toTurn = ""
         totals = ""
         send(.off)
+        libera()
     }
 
     // MARK: Route
@@ -322,8 +448,8 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     }
 
     /// A new route from here, one request at a time, further and further apart while none comes.
-    private func reroute(from location: CLLocation) {
-        guard !rerouting, rerouteWait.pronta(), let target else { return }
+    private func reroute(from location: CLLocation, subito: Bool = false) {
+        guard !rerouting, subito || rerouteWait.pronta(), let target else { return }
         rerouting = true
         let mine = trip
         Task {
@@ -360,7 +486,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
             guard anchor == wanted else { return }
             roads = lines.compactMap { NavMap.road(kind: $0.tipo, metres: $0.punti, centre: centre, anchor: wanted) }
             roadsFor = wanted
-            if let last = locator.location { update(last) }
+            if let last = locator.location { running ? update(last) : vaga(last) }
         }
     }
 
@@ -404,7 +530,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
             // Vecchia o troppo imprecisa: meglio aspettare la prossima che spostare la freccia a caso.
             guard Rotta.buona(precisione: last.horizontalAccuracy, vecchia: -last.timestamp.timeIntervalSinceNow, daUltima: Date().timeIntervalSince(goodAt)) else { return }
             goodAt = Date()
-            update(last)
+            running ? update(last) : vaga(last)
         }
     }
 

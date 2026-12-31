@@ -20,12 +20,15 @@ enum GlassesWire {
         case timers
         /// Chi risponde, per il suo logo: `chatgpt` o `claude`.
         case ia
+        /// I testi da leggere (`ElencoTesti`); i posti dove andare e con che mezzo (`Posti`).
+        case testi = "texts"
+        case navPlaces, navMezzo
 
         /// Fields added after the first firmware with a dashboard. Glasses that do not know one
         /// yet refuse it, and that is not an error.
         var isExtra: Bool {
             switch self {
-            case .agenda, .rain, .sun, .place, .live, .pause, .timers, .ia: true
+            case .agenda, .rain, .sun, .place, .live, .pause, .timers, .ia, .testi, .navPlaces, .navMezzo: true
             default: false
             }
         }
@@ -50,6 +53,9 @@ enum GlassesWire {
             case .live: liveBytes + 16
             case .timers: timersBytes
             case .ia: 40
+            case .testi: 240
+            case .navPlaces: 256
+            case .navMezzo: 8
             }
         }
     }
@@ -187,6 +193,8 @@ enum GlassesWire {
             /// `pause`: keep nothing heard for `arg` minutes, or with 0 listen again. `approve`: answer what
             /// agent `index` is waiting on; `arg` is its number times four plus the answer's (see `answers`).
             case pause, approve
+            /// Il teleprompter e il navigatore: vanno a chi li tiene sul telefono (vedi `DashboardActionKind` nel firmware).
+            case testo, mappa
         }
         let kind: Kind
         let index: Int

@@ -31,6 +31,20 @@ final class Testi {
     /// In pixel della lente.
     var carattere: Int = UserDefaults.standard.object(forKey: "testiCarattere") as? Int ?? 22 { didSet { UserDefaults.standard.set(carattere, forKey: "testiCarattere") } }
 
+    /// Chi lo fa andare avanti sulla lente: il tempo, la rotella o la voce.
+    var modo = ElencoTesti.Modo(rawValue: UserDefaults.standard.integer(forKey: "testiModo")) ?? .daSolo {
+        didSet {
+            UserDefaults.standard.set(modo.rawValue, forKey: "testiModo")
+            if modo != oldValue { elenca() }
+        }
+    }
+
+    /// Dove si manda l'elenco: il ponte con gli occhiali.
+    @ObservationIgnored var ponte: ((GlassesBridge.Event) -> Void)?
+    /// L'ultimo elenco mandato: gli occhiali scelgono per numero.
+    @ObservationIgnored private var elencati: [UUID] = []
+    @ObservationIgnored private var elencaPresto: Task<Void, Never>?
+
     /// Quello che gli occhiali stanno chiedendo a pezzi.
     private struct Mandato {
         var id: UUID
@@ -87,6 +101,7 @@ final class Testi {
             let quante = await Task.detached(priority: .utility) { Leggere.parole(Array(testo.testo.utf8)) }.value
             guard tutti.contains(where: { $0.id == testo.id && $0.testo == testo.testo }) else { return }
             parole[testo.id] = quante
+            elenca()
         }
     }
 
@@ -103,7 +118,8 @@ final class Testi {
         leggi()
         tutti.removeAll { $0.id == id }
         (segni[id], parole[id]) = (nil, nil)
-        if aperto == id { aperto = nil }
+        if aperto == id { aperto = nil; SeguiVoce.shared.basta() }
+        elenca()
         scriviTesti()
         scriviSegni()
     }
@@ -127,6 +143,62 @@ final class Testi {
         }
     }
 
+    // MARK: L'elenco sulla lente
+
+    /// I più recenti per primi, con quanto durano o quanto se n'è letto.
+    private var elenco: [(nome: String, quanto: String)] {
+        tutti.prefix(ElencoTesti.quanti).map { testo in
+            let segno = segni[testo.id] ?? Segnalibro()
+            if segno.aMeta { return (testo.nome, "\(Int(segno.parte * 100))%") }
+            guard let parole = parole[testo.id] else { return (testo.nome, "") }
+            return (testo.nome, "\(max(1, Int((Double(parole) / Double(max(1, passo))).rounded(.up)))) min")
+        }
+    }
+
+    private func titolo(_ testo: Testo) -> String { ElencoTesti.titolo(testo.nome, largo: ElencoTesti.largo(modo, elenco)) }
+
+    /// Cambiato qualcosa: agli occhiali va una volta sola, quando si è fermato.
+    func elenca(fra attesa: Duration = .milliseconds(300)) {
+        elencaPresto?.cancel()
+        elencaPresto = Task {
+            try? await Task.sleep(for: attesa)
+            guard !Task.isCancelled else { return }
+            mandaElenco()
+        }
+    }
+
+    private func mandaElenco() {
+        elencati = tutti.prefix(ElencoTesti.quanti).map(\.id)
+        ponte?(.testi(ElencoTesti.riga(modo, elenco)))
+    }
+
+    /// Quello che si è scelto sulla lente (`DashboardActionKind::Testo` nel firmware).
+    func chiesto(_ azione: GlassesWire.Action) async {
+        leggi()
+        switch azione.arg {
+        case 0: mandaElenco()
+        case 1:
+            guard elencati.indices.contains(azione.index), let testo = tutti.first(where: { $0.id == elencati[azione.index] }) else { return mandaElenco() }
+            do { try await manda(testo) } catch { ponte?(.note(error.localizedDescription)) }
+        case 2: if azione.index == 1 { segui() } else { SeguiVoce.shared.basta() }
+        case 3:
+            modo = modo.dopo
+            mandaElenco()
+        default: break
+        }
+    }
+
+    /// Dietro alla voce, dal punto dove si è.
+    private func segui() {
+        guard let mandato, let sessione else { return }
+        let numero = mandato.numero, id = mandato.id, lungo = mandato.byte.count
+        SeguiVoce.shared.segui(numero, mandato.byte, da: segni[id]?.byte ?? 0, arrivo: { [weak self] byte in
+            guard let self, self.mandato?.numero == numero else { return }
+            self.segna(id, byte, su: lungo)
+            Task { try? await sessione.mandaTesto(LeggioWire.segui(numero, a: byte)) }
+        }, problema: { [weak self] in self?.ponte?(.note($0)) })
+    }
+
     // MARK: Gli occhiali
 
     func connesso(_ sessione: GlassesSession) {
@@ -140,6 +212,7 @@ final class Testi {
 
     func scollegato() {
         ascolta?.cancel()
+        SeguiVoce.shared.basta()
         (sessione, aperto) = (nil, nil)
     }
 
@@ -168,7 +241,7 @@ final class Testi {
         // Prima di mandarlo: possono chiedere il primo pezzo ancora prima che l'invio sia finito.
         mandato = nuovo
         do {
-            try await sessione.mandaTesto(LeggioWire.apri(nuovo.numero, lungo: byte.count, da: inizio, titolo: testo.nome, paroleAlMinuto: passo, carattere: carattere))
+            try await sessione.mandaTesto(LeggioWire.apri(nuovo.numero, lungo: byte.count, da: inizio, titolo: titolo(testo), paroleAlMinuto: passo, carattere: carattere, modo: modo.rawValue))
         } catch {
             if mandato?.numero == nuovo.numero { mandato = prima }
             throw error
@@ -179,6 +252,7 @@ final class Testi {
             UserDefaults.standard.set(dati, forKey: Self.ricordatoKey)
         }
         segna(testo.id, inizio, su: byte.count)
+        if modo == .voce { segui() } else { SeguiVoce.shared.basta() }
     }
 
     /// Passo o grandezza cambiati mentre si legge: il testo riparte dalla frase di adesso con quelli nuovi.
@@ -198,6 +272,8 @@ final class Testi {
         guard segni[id] != nuovo, tutti.contains(where: { $0.id == id }) else { return }
         segni[id] = nuovo
         scriviSegni()
+        // Sulla lente adesso c'è il testo, non l'elenco: basta che sia giusto quando ci si torna.
+        elenca(fra: .seconds(3))
     }
 
     private func arriva(_ risposta: LeggioWire.Risposta, da sessione: GlassesSession) async {
@@ -211,6 +287,8 @@ final class Testi {
             segna(questo.id, Leggere.daRichiesta(da, prima: segni[questo.id]?.byte ?? 0), su: questo.byte.count)
         case .arrivato(_, let da, _):
             segna(questo.id, da, su: questo.byte.count)
+            // Dietro alla voce lo dicono solo quando si gira la rotella.
+            SeguiVoce.shared.spostato(numero, a: da)
         }
     }
 

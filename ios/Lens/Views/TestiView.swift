@@ -85,6 +85,9 @@ struct TestoView: View {
             Panel {
                 NamedSlider(title: "Passo", value: Binding(get: { Double(testi.passo) }, set: { testi.passo = Int($0) }), range: 60...240, step: 5, shown: "\(testi.passo) parole al minuto", low: "tortoise", high: "hare") { riapplica() }
                 Rule()
+                Text("Va avanti").padding(.bottom, 10)
+                Linguette(scelta: Binding(get: { testi.modo }, set: { testi.modo = $0; riapplica() }), voci: ElencoTesti.Modo.allCases.map { ($0, $0.nome) })
+                Rule()
                 Text("Grandezza").padding(.bottom, 10)
                 Linguette(scelta: Binding(get: { testi.carattere }, set: { testi.carattere = $0; riapplica() }), voci: [(18, "Piccola"), (22, "Media"), (26, "Grande")])
             }

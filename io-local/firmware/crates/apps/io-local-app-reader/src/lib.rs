@@ -688,7 +688,7 @@ impl IoLocalApp for ReaderApp {
     }
 
     fn on_exit(&mut self) {
-        // Uscire è fermarsi: rientrando si riprende da qui. Alla voce che ci seguiva pensa il telefono, che vede la pagina chiusa.
+        // Uscire è fermarsi: rientrando si riprende da qui. Al telefono che seguiva la voce lo dice la shell.
         (self.fermo, self.conto_s, self.appena) = (true, 0.0, false);
     }
 

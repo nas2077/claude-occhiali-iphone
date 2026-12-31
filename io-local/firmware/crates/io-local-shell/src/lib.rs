@@ -2141,7 +2141,7 @@ impl IoLocalShell {
         let prev = self.active_app;
         if prev != target {
             if self.app_entered {
-                registry.on_exit(prev);
+                self.esce(prev, registry);
             }
             self.active_app = target;
             registry.on_enter(target, &self.sys);
@@ -2191,7 +2191,7 @@ impl IoLocalShell {
         }
         let prev = self.active_app;
         if self.app_entered {
-            registry.on_exit(prev);
+            self.esce(prev, registry);
         }
         self.active_app = AppId::Hub;
         registry.on_enter(AppId::Hub, &self.sys);
@@ -2251,7 +2251,7 @@ impl IoLocalShell {
                 if self.power_state == PowerState::Off {
                     if self.active_app != self.base() {
                         if self.app_entered {
-                            registry.on_exit(self.active_app);
+                            self.esce(self.active_app, registry);
                             self.app_entered = false;
                         }
                         self.active_app = self.base();
@@ -2556,6 +2556,18 @@ impl IoLocalShell {
     fn emit_status(&mut self) {
         let status = self.glasses_status();
         self.push_outbound(ShellOutbound::PushGlassesStatus(status));
+    }
+
+    /// Una pagina si chiude. Chi sul telefono lavorava per lei (la voce da seguire, la mappa) può smettere.
+    fn esce<R: AppRegistry>(&mut self, app: AppId, registry: &mut R) {
+        use io_local_app_sdk::{DashboardAction, DashboardActionKind as Kind};
+        registry.on_exit(app);
+        let (kind, arg) = match app {
+            AppId::Reader => (Kind::Testo, 2),
+            AppId::Nav => (Kind::Mappa, 0),
+            _ => return,
+        };
+        self.push_outbound(ShellOutbound::SendDashboardAction(DashboardAction { kind, index: 0, rev: 0, arg }));
     }
 
     fn push_outbound(&mut self, event: ShellOutbound) {

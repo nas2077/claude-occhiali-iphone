@@ -86,6 +86,7 @@ final class GlassesEars {
     private var wanted: Bool {
         guard ListeningConsent.agreed() else { return false }
         // All day only with something to listen for it: capturing costs the glasses' battery.
+        if SeguiVoce.shared.segue { return true }
         return (ProactiveCards.shared.on && !ListeningPause.shared.isPaused && Brain.current != nil) || PhoneMicrophone.shared.asked
             || MeetingRecorder.shared.recordingMeeting
     }
@@ -262,6 +263,7 @@ final class GlassesEars {
         ears.add(chunk, own: own)
         MeetingRecorder.shared.sound(chunk)
         SpeechTrial.shared.feed(chunk)
+        SeguiVoce.shared.senti(chunk)
         tally.samples += chunk.count
         for value in chunk {
             tally.squares += Double(value) * Double(value)
@@ -274,6 +276,7 @@ final class GlassesEars {
         ears.quiet(count)
         MeetingRecorder.shared.quiet(count)
         SpeechTrial.shared.quiet(count)
+        SeguiVoce.shared.zitto(count)
     }
 
     /// A sentence was cut from the glasses' sound and sent on.

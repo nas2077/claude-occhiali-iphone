@@ -101,6 +101,12 @@ final class PhoneBrain: LensBrain {
         return Diretta { try await mind.sessione() }
     }
 
+    /// Chi trasforma in parole un discorso lungo, mentre lo si dice.
+    func ascolto(_ lingua: String) async throws -> SpeechChain {
+        try Self.allowed()
+        return try await OnPhoneSpeech.engine(for: lingua)
+    }
+
     func ask(_ question: String) async throws -> String {
         let made = try await mind.answer(question)
         if let item = made["captured"] {

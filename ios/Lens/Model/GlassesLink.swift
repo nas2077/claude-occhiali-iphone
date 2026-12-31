@@ -352,12 +352,20 @@ final class GlassesLink {
             // Il sistema originale vuole un momento dopo il collegamento, prima di rispondere.
             if !nostri { try await Task.sleep(for: .seconds(3)) }
             let session = GlassesSession(transport: link, phone: phone)
-            let bridge = GlassesBridge(session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared)
+            let bridge = GlassesBridge(session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared, altro: { azione in
+                Task { @MainActor in
+                    if azione.kind == .testo { await Testi.shared.chiesto(azione) } else { await Navigator.shared.chiesto(azione) }
+                }
+            }, cerca: { try await Navigator.shared.cerca($0) })
             self.bridge = bridge
             bridge.post(.nav(Navigator.shared.frame))
             bridge.post(.notify(NotifyApps.rows(notifications)))
             bridge.post(.pause(until: ListeningPause.shared.until))
             bridge.post(.timers(Timers.shared.wire))
+            Testi.shared.ponte = { [weak bridge] in bridge?.post($0) }
+            Testi.shared.elenca(fra: .zero)
+            Navigator.shared.ponte = { [weak bridge] in bridge?.post($0) }
+            Navigator.shared.mandaPosti()
             let ticker = Task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(15))
@@ -371,6 +379,7 @@ final class GlassesLink {
                 GlassesEars.shared.disconnected()
                 HostedApps.shared.disconnected()
                 Testi.shared.scollegato()
+                Navigator.shared.scollegato()
                 GlassesMirror.shared.disconnected()
             }
             let level = UIDevice.current.batteryLevel
