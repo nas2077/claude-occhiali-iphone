@@ -43,7 +43,12 @@ try:
 except Exception as e: print('CPU',e)
 sc.cycles.samples=96; sc.cycles.use_denoising=True; sc.render.use_persistent_data=True
 sc.render.image_settings.file_format='PNG'; sc.render.image_settings.color_mode='RGBA'
-if a[2]=='prova': fr=[(-28,'p0'),(0,'p1'),(35,'p2')]; sc.render.resolution_x,sc.render.resolution_y=900,520
+if a[2] in ('latog','latos'):
+    if a[2]=='latos':
+        for n_,e in (('sopra',4),('sx',6),('dx',5),('dietro',9),('fronte',.3)): bpy.data.lights[n_].energy=e
+    co.location=(0,-.5,.03); cam.lens=95; co.rotation_euler=(Vector((0,0,0))-co.location).to_track_quat('-Z','Y').to_euler()
+    fr=[(82,a[2])]; sc.render.resolution_x,sc.render.resolution_y=1000,560
+elif a[2]=='prova': fr=[(-28,'p0'),(0,'p1'),(35,'p2')]; sc.render.resolution_x,sc.render.resolution_y=900,520
 elif a[2]=='lente': # vista da chi li porta: una lente sola, vuota
     for o in bpy.data.objects:
         if any(k in o.name for k in ('blade','earpiece','clear lens','silicone','saddle','nose pad')): o.hide_render=True

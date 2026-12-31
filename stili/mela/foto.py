@@ -20,6 +20,8 @@ for pre in 'gs':
         if i==8: salva(a,f'{pre}08.webp',86)
     salva(F,f'giro-{pre}.webp',82)
     print(pre,a.size)
+for m in 'gs':
+    a=Image.open(os.path.join(s,f'lato{m}.png')); a=a.crop(a.getchannel('A').getbbox()); salva(a.resize((560,round(560*a.height/a.width)),3),f'lato-{m}.webp',86)
 salva(Image.open(os.path.join(s,'eroechiaro.png')),'eroe-chiaro.webp',88); salva(Image.open(os.path.join(s,'eroescuro.png')).convert('RGB'),'eroe-scuro.webp',90)
 l=Image.open(os.path.join(s,'lente.png')); salva(l,'lente.webp',88)
 m=Image.open(mil).convert('RGB'); salva(m,'milano.webp',84)
