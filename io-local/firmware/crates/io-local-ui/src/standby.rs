@@ -209,8 +209,9 @@ pub const PASSO: f32 = 44.0;
 /// Quante righe sopra e sotto quella scelta si vedono, e in quanto spazio svaniscono: prima di toccare il bordo.
 const VISTE: f32 = 2.0;
 const SVANISCE: f32 = 0.35;
-/// Una riga lunga si stringe fino a qui, e poi va su due.
+/// Una riga lunga si stringe fino a qui, e poi va su due, più piccole perché due voci lunghe di fila non si tocchino.
 const STRETTA: f32 = 18.0;
+const SU_DUE: f32 = 14.0;
 pub const SEGNO_X: f32 = 36.0;
 pub const PAROLE_X: f32 = 68.0;
 const SEGNO: (f32, f32) = (28.0, 2.6);
@@ -264,8 +265,8 @@ fn parola_in<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parola: &str,
         painter.draw_big(parola, x, y + h * 0.5, h, Cifre::Alte, luce, 255, TextAlign::Left);
         return;
     }
-    let intero = STRETTA * (1.0 + RIGA);
-    testo(painter, parola, RectF::new(x, y - intero * 0.5, largo, intero + 0.5), STRETTA, STRETTA, luce);
+    let intero = SU_DUE * (1.0 + RIGA);
+    testo(painter, parola, RectF::new(x, y - intero * 0.5, largo, intero + 0.5), SU_DUE, SU_DUE, luce);
 }
 
 /// Una voce col suo valore che si apre per cambiarlo: la parola resta e sale, il valore va sotto, da solo.

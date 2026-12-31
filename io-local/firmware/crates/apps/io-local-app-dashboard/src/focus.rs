@@ -834,9 +834,9 @@ impl HomeMotion {
     }
 
     /// Uno scatto dove non c'è altro: quello che è davanti cede un poco e torna. Un rullo di un ottavo di voce, una
-    /// pagina intera di una decina di punti.
+    /// pagina intera di otto punti.
     pub fn tira(&mut self, avanti: bool, pagina_intera: bool, policy: MotionPolicy) {
-        let quanto = if pagina_intera { 0.05 } else { 0.12 };
+        let quanto = if pagina_intera { 0.036 } else { 0.12 };
         let chi = if pagina_intera { &mut self.cede } else { &mut self.elenco };
         chi.tira(self.now, if avanti { quanto } else { -quanto }, policy);
         self.settle.wants(true);

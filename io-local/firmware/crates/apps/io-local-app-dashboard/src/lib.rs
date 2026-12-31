@@ -814,6 +814,10 @@ impl IoLocalApp for DashboardApp {
             let come = io_local_ui::VisualProps::IDENTITY.with_offset(0.0, da * 56.0 * (1.0 - arrivata) - cede).with_opacity((0.15 + arrivata * 1.6).min(1.0));
             painter.with_layer(come, |painter| self.disegna(painter, sys));
         }
+        // Un avviso sta fermo, qualunque cosa faccia la pagina sotto.
+        if !self.on_made() && self.view != View::Glance {
+            pagine::avviso(painter, self.avviso(sys), self.view == View::Day);
+        }
         self.moves.drew(self.policy);
     }
 }
@@ -840,7 +844,6 @@ impl DashboardApp {
             }
         } else {
             self.draw_pagina(painter, sys);
-            pagine::avviso(painter, self.avviso(sys));
         }
     }
 }

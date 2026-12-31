@@ -25,12 +25,13 @@ const GIORNO_X: f32 = 326.0;
 /// Quante righe di un momento del Life Log si vedono insieme.
 pub(crate) const RIGHE_MOMENTO: usize = 6;
 
-/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo, e poi se ne va.
-pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str) {
+/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo, e poi se ne va. Copre righe intere: quelle
+/// del calendario sono più fitte.
+pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str, calendario: bool) {
     if parole.is_empty() {
         return;
     }
-    painter.fill_rect(RectF::new(0.0, BASSO - PICCOLA - 12.0, 540.0, 60.0), 0.0, 0, 255);
+    painter.fill_rect(RectF::from_min_max(0.0, if calendario { 187.0 } else { 178.0 }, 540.0, 240.0), 0.0, 0, 255);
     standby::riga(painter, parole, LEFT, BASSO, PICCOLA, LARGO, PIENA, TextAlign::Left);
 }
 

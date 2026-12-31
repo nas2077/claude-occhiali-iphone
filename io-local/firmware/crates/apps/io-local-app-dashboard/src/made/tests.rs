@@ -169,14 +169,11 @@ fn the_crown_goes_down_the_rows_a_press_ticks_one_off_and_another_has_it_back() 
     glasses.rest(100);
     assert_eq!(glasses.app.struck(), None, "had back");
 
-    // Past the last row, with a new turn, is the app menu's list; up from the first lets go.
-    for _ in 0..hits.len() {
-        assert_eq!(glasses.app.view(), View::Glance);
+    // Past the last row there is nothing else.
+    for _ in 0..hits.len() + 3 {
         glasses.down();
+        assert_eq!(glasses.app.view(), View::Glance);
     }
-    assert_eq!(glasses.app.view(), View::Glance);
-    glasses.down();
-    assert_ne!(glasses.app.view(), View::Glance);
 }
 
 const UNDO: u32 = crate::focus::UNDO_MS;
@@ -230,7 +227,7 @@ fn a_preview_takes_the_place_of_home_and_gives_it_back() {
     busy(&mut glasses);
     glasses.rest(100);
     let own = hash(&glasses);
-    let plain = format!("{:?}", glasses.app.compose(&glasses.sys, &|text| text.len() as f32 * 8.0).lines.iter().map(|line| line.text.clone()).collect::<List<_>>());
+    let plain = glasses.foglio().scritte;
     preview(Some(&template("clock-only")), 0).unwrap();
     glasses.rest(20);
     assert!(glasses.app.on_made() && glasses.app.stays_awake());
@@ -241,7 +238,7 @@ fn a_preview_takes_the_place_of_home_and_gives_it_back() {
     assert!(previewing(), "one that is refused changes nothing");
     preview(None, 0).unwrap();
     glasses.rest(20);
-    assert_eq!((hash(&glasses), format!("{:?}", glasses.app.compose(&glasses.sys, &|text| text.len() as f32 * 8.0).lines.iter().map(|line| line.text.clone()).collect::<List<_>>())), (own, plain));
+    assert_eq!((hash(&glasses), glasses.foglio().scritte), (own, plain));
 }
 
 #[test]

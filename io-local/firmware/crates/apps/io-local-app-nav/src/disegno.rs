@@ -2,7 +2,7 @@
 
 use io_local_app_dashboard::{FIELD_NAV_MEZZO, FIELD_PLACE, MAX_ROUTE_POINTS, MapPoint, Pose, Voice, board};
 use io_local_app_sdk::SystemSnapshot;
-use io_local_ui::MenuIcon;
+use io_local_ui::{MenuIcon, grande};
 use io_local_ui::standby::{self, LIEVE, MEDIA, NORMALE, PICCOLA, PIENA, RIGHT, Segno};
 use io_local_ui::stroke::Glyph;
 use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign, luma};
@@ -57,23 +57,22 @@ pub(crate) fn mappa_e_svolta<B: RenderBackend>(painter: &mut StereoPainter<'_, B
     standby::riga(painter, strada.manca, PAROLE + 56.0, 52.0, NORMALE + 2.0, largo - 56.0, PIENA, TextAlign::Left);
     let cosa = if strada.cosa.is_empty() { strada.meta } else { strada.cosa };
     let (_, fine) = standby::testo(painter, cosa, RectF::from_min_max(PAROLE, 76.0, RIGHT, 142.0), 18.0, 14.0, PIENA);
-    if !strada.poi.is_empty() && fine < 120.0 {
+    if !strada.poi.is_empty() && fine < 134.0 {
         let mut poi = heapless::String::<96>::new();
         for c in "Poi ".chars().chain(strada.poi.chars()) {
             let _ = poi.push(c);
         }
         standby::riga(painter, &poi, PAROLE, fine + 24.0, 14.0, largo, LIEVE, TextAlign::Left);
     }
-    // Quanto manca in tutto e quando si arriva: una riga per cosa, che insieme non ci stanno.
-    let mut pezzi = strada.totale.rsplit(" - ");
-    let mut base = 206.0;
-    for luce in [PIENA, MEDIA, MEDIA] {
-        let Some(pezzo) = pezzi.next().filter(|pezzo| !pezzo.is_empty()) else { break };
-        standby::riga(painter, pezzo, PAROLE, base, PICCOLA - 1.0, largo, luce, TextAlign::Left);
-        base -= 23.0;
-        if base < fine + 22.0 {
+    // Quando si arriva, e sopra quanto manca: il tempo e poi la strada, se ci stanno tutti e due.
+    let mut pezzi = strada.totale.rsplit(" - ").filter(|pezzo| !pezzo.is_empty());
+    standby::riga(painter, pezzi.next().unwrap_or(""), PAROLE, 206.0, PICCOLA - 1.0, largo, PIENA, TextAlign::Left);
+    let mut x = PAROLE;
+    for pezzo in pezzi.take(2) {
+        if x > PAROLE && x + grande::larga(pezzo, grande::Cifre::Alte, PICCOLA - 1.0) > RIGHT {
             break;
         }
+        x += standby::riga(painter, pezzo, x, 183.0, PICCOLA - 1.0, RIGHT - x, MEDIA, TextAlign::Left) + 14.0;
     }
 }
 

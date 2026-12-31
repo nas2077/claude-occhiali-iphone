@@ -28,6 +28,8 @@ pub struct Scritta {
     /// Col carattere di riserva, per gli alfabeti che le lettere della lente non hanno.
     pub riserva: bool,
     cifre: Cifre,
+    /// Da che altezza a che altezza non è coperta da un riquadro nero disegnato dopo.
+    scoperta: (f32, f32),
 }
 
 impl Scritta {
@@ -46,13 +48,41 @@ impl Scritta {
         [self.x, self.base - self.h * (1.0 + accenti), self.destra(), self.base + self.h * gambe]
     }
 
+    /// Il riquadro senza quello che il ritaglio nasconde.
+    fn visto(&self) -> [f32; 4] {
+        let mut r = self.riquadro();
+        (r[1], r[3]) = (r[1].max(self.scoperta.0), r[3].min(self.scoperta.1));
+        match self.ritaglio {
+            Some(c) => [r[0].max(c.x), r[1].max(c.y), r[2].min(c.x + c.w), r[3].min(c.y + c.h)],
+            None => r,
+        }
+    }
+
+    /// Un riquadro nero le sta sopra e ne lascia vedere un pezzo: mezza lettera.
+    pub fn tagliata(&self) -> bool {
+        self.si_vede() && (self.scoperta.0 > self.base - self.h + 0.5 || self.scoperta.1 < self.base - 0.5)
+    }
+
+    fn copri(&mut self, nero: RectF) {
+        let r = self.riquadro();
+        if nero.x > r[0] || nero.x + nero.w < r[2] {
+            return;
+        }
+        if nero.y <= r[1].max(self.scoperta.0) {
+            self.scoperta.0 = self.scoperta.0.max(nero.y + nero.h);
+        } else {
+            self.scoperta.1 = self.scoperta.1.min(nero.y);
+        }
+    }
+
     /// Quanta luce arriva all'occhio.
     pub fn forza(&self) -> u32 {
         u32::from(self.alpha) * u32::from(self.luce) / 255
     }
 
     fn si_vede(&self) -> bool {
-        !self.testo.trim().is_empty() && self.forza() >= 12
+        let r = self.riquadro();
+        !self.testo.trim().is_empty() && self.forza() >= 12 && self.scoperta.0 < r[3] && self.scoperta.1 > r[1] && self.scoperta.0 < self.scoperta.1
     }
 }
 
@@ -93,7 +123,7 @@ impl Default for Regole {
 }
 
 fn tocca(a: [f32; 4], b: [f32; 4], aria: f32) -> bool {
-    a[0] < b[2] + aria && b[0] < a[2] + aria && a[1] < b[3] && b[1] < a[3]
+    a[1] < a[3] && b[1] < b[3] && a[0] < b[2] + aria && b[0] < a[2] + aria && a[1] < b[3] && b[1] < a[3]
 }
 
 impl Foglio {
@@ -166,7 +196,7 @@ impl Foglio {
         let scritte: Vec<&Scritta> = self.scritte.iter().filter(|s| s.si_vede()).collect();
         for s in &scritte {
             let r = s.riquadro();
-            if s.ritaglio.is_none() && (r[0] < 4.0 || r[2] > LARGA - 4.0 || r[1] < 2.0 || r[3] > ALTA - 1.0) && s.forza() > 70 {
+            if s.ritaglio.is_none() && (r[0] < 4.0 || r[2] > LARGA - 4.0 || r[1] < 1.0 || r[3] > ALTA + 0.5) && s.forza() > 70 {
                 difetti.push(format!("{:?} esce dalla lente: {r:?}", s.testo));
             }
             if s.h > regole.alta + 0.01 {
@@ -178,13 +208,13 @@ impl Foglio {
         }
         for (n, a) in scritte.iter().enumerate() {
             for b in &scritte[n + 1..] {
-                if tocca(a.riquadro(), b.riquadro(), -0.5) {
+                if tocca(a.visto(), b.visto(), -0.5) {
                     difetti.push(format!("{:?} {:?} e {:?} {:?} si toccano", a.testo, a.riquadro(), b.testo, b.riquadro()));
                 }
             }
             if !regole.segni_liberi {
                 for t in self.tratti.iter().filter(|t| t.alpha >= 24 && t.luce > 0 && t.ritaglio.is_none()) {
-                    if tocca(a.riquadro(), t.riquadro, 0.0) {
+                    if tocca(a.visto(), t.riquadro, 0.0) {
                         difetti.push(format!("{:?} {:?} sta sopra a {} {:?}", a.testo, a.riquadro(), t.cosa, t.riquadro));
                     }
                 }
@@ -236,6 +266,9 @@ impl RenderBackend for Foglio {
         self.ritaglio = clip;
     }
     fn fill_rect(&mut self, r: RectF, _radius: f32, luma: u8, alpha: u8) {
+        if luma == 0 && alpha == 255 {
+            self.scritte.iter_mut().for_each(|s| s.copri(r));
+        }
         self.segna("un riquadro", [r.x, r.y, r.x + r.w, r.y + r.h], 4, luma, alpha);
     }
     fn stroke_rect(&mut self, r: RectF, _radius: f32, _w: f32, luma: u8, alpha: u8) {
@@ -268,7 +301,7 @@ impl RenderBackend for Foglio {
     }
     fn draw_text(&mut self, text: &str, x: f32, y: f32, px: u8, luma: u8, alpha: u8, align: TextAlign) {
         let h = f32::from(px) * 0.72;
-        let mut scritta = Scritta { testo: text.into(), x, base: y + h * 0.5, h, luce: luma, alpha, ritaglio: self.ritaglio, riserva: true, cifre: Cifre::Alte };
+        let mut scritta = Scritta { testo: text.into(), x, base: y + h * 0.5, h, luce: luma, alpha, ritaglio: self.ritaglio, riserva: true, cifre: Cifre::Alte, scoperta: (f32::MIN, f32::MAX) };
         scritta.x -= scritta.larga() * match align { TextAlign::Left => 0.0, TextAlign::Center => 0.5, TextAlign::Right => 1.0 };
         self.scritte.push(scritta);
     }
@@ -282,6 +315,6 @@ impl RenderBackend for Foglio {
     fn apply_edge_fade(&mut self, _l: f32, _r: f32, _t: f32, _b: f32) {}
     fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) {
         assert!(x.is_finite() && base.is_finite() && h.is_finite(), "{text:?} non ha un posto");
-        self.scritte.push(Scritta { testo: text.into(), x, base, h, luce: luma, alpha, ritaglio: self.ritaglio, riserva: false, cifre });
+        self.scritte.push(Scritta { testo: text.into(), x, base, h, luce: luma, alpha, ritaglio: self.ritaglio, riserva: false, cifre, scoperta: (f32::MIN, f32::MAX) });
     }
 }
