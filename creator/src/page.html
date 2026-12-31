@@ -21,7 +21,7 @@
   <div id="preview">
     <div class="bar">
       <div class="seg" id="pages" role="tablist" aria-label="Pagina"></div>
-      <select id="day" aria-label="Giornata di prova"></select>
+      <span class="scelta" id="giorno"><select id="day" aria-label="Giornata di prova" tabindex="-1"></select></span>
       <button id="room" class="icon" aria-pressed="false" aria-label="Provala in una stanza chiara"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
     </div>
     <div id="stage"><div id="screen"><canvas id="glass"></canvas><canvas id="over" tabindex="0" role="application" aria-label="La lente. Tab passa da un pezzo all’altro, le frecce spostano quello scelto."></canvas></div></div>
@@ -40,6 +40,7 @@
   </main>
 </div>
 <div id="loupe" hidden><canvas></canvas><span></span></div>
+<div id="menu" popover role="menu"></div>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <dialog id="dlg"><h2></h2><p></p><div class="body"></div><div class="ends"></div></dialog>
 <dialog id="shelf" aria-label="Le mie schermate">

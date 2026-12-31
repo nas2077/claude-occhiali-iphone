@@ -103,7 +103,7 @@ function overlay() {
     // A widget with nothing to draw is outlined, unless another has its place just now.
     if (r?.bb || (w.id !== sel && list().some((o) => o !== w && lit.get(o.id)?.bb && o.box[0] < x + wide && x < o.box[0] + o.box[2] && o.box[1] < y + high && y < o.box[1] + o.box[3]))) continue; og.strokeStyle = "rgba(200,208,212,.45)"; og.setLineDash([3 * px, 3 * px]); og.strokeRect(x, y, wide, high); og.setLineDash([]);
     if (w.id === sel) continue;
-    og.fillStyle = "rgba(215,222,225,.8)"; og.save(); og.beginPath(); og.rect(x, y, wide, Math.max(high, 15 * px)); og.clip(); og.fillText(nameOf(w) + (r ? ": adesso niente" : ": adesso nascosto"), x + 4 * px, y + 12 * px); og.restore();
+    og.fillStyle = "rgba(215,222,225,.8)"; og.save(); og.beginPath(); og.rect(x, y, wide, Math.max(high, 15 * px)); og.clip(); og.fillText(nameOf(w) + (r ? ": niente" : ": nascosto"), x + 4 * px, y + 12 * px); og.restore();
   }
   const w = chosen(), k = COARSE.matches ? 6 : 4.5;
   if (w) {
@@ -222,7 +222,25 @@ function runChecks() {
 function el(tag, at = {}, ...kids) { const e = document.createElement(tag); for (const k in at) { if (k.startsWith("on")) e.addEventListener(k.slice(2), at[k]); else if (k in e && k !== "class" && k !== "role") e[k] = at[k]; else e.setAttribute(k, at[k]); } e.append(...kids); return e; }
 let soon = 0; function panelsSoon() { if (!soon) soon = requestAnimationFrame(() => { soon = 0; panels(); }); }
 const seg = (label, opts, val, set) => el("div", { class: "seg", role: "group", "aria-label": label }, ...opts.map(([v, n, off]) => el("button", { "aria-pressed": String(v === val), disabled: !!off, title: off || "", onclick: () => set(v) }, n)));
-const pick = (o, val, set, label) => { const s = el("select", { "aria-label": label, onchange: (e) => set(e.target.value) }); for (const [k, n] of Object.entries(o)) s.append(el("option", { value: k, selected: k === val }, n)); return s; };
+const pick = (o, val, set, label) => { const s = el("select", { "aria-label": label, tabindex: "-1", onchange: (e) => set(e.target.value) }); for (const [k, n] of Object.entries(o)) s.append(el("option", { value: k, selected: k === val }, n)); const w = el("span", { class: "scelta" }, s); dress(w); return w; };
+// ---------------------------------------------------------------- the choices: a sheet of our own, never the system's menu
+let menuOf = null, shutBy = null;
+function dress(w) { const s = w.querySelector("select"); w.tabIndex = 0; w.setAttribute("role", "button"); w.setAttribute("aria-haspopup", "menu"); w.setAttribute("aria-label", s.getAttribute("aria-label")); }
+function openMenu(w) {
+  const m = $("menu"), s = w.querySelector("select"); if (!s || s.disabled) return; menuOf = w;
+  m.replaceChildren(...[...s.options].map((o, i) => el("button", { role: "menuitemradio", "aria-checked": String(i === s.selectedIndex), onclick() { const other = i !== s.selectedIndex; s.selectedIndex = i; m.hidePopover(); if (w.isConnected) w.focus({ preventScroll: true }); if (other) s.dispatchEvent(new Event("change", { bubbles: true })); } }, el("span", {}, o.text), svg("m5 12.5 4.5 4.5L19 7.5"))));
+  m.setAttribute("aria-label", s.getAttribute("aria-label")); m.showPopover();
+  const r = w.getBoundingClientRect(), wide = m.offsetWidth, high = m.offsetHeight, down = r.bottom + 6 + high < innerHeight - 12;
+  m.style.left = Math.max(12, Math.min(innerWidth - 12 - wide, r.right - wide)) + "px"; m.style.top = Math.max(12, down ? r.bottom + 6 : Math.min(r.top - high - 6, innerHeight - high - 12)) + "px"; m.style.transformOrigin = down ? "100% 0" : "100% 100%";
+  const now = m.children[s.selectedIndex]; now?.scrollIntoView({ block: "nearest" }); now?.focus({ preventScroll: true, focusVisible: false });
+}
+addEventListener("pointerdown", () => { shutBy = $("menu").matches(":popover-open") ? menuOf : null; }, true);
+addEventListener("click", (e) => { const w = e.target.closest?.(".scelta"); if (!w) return; if (shutBy === w) { shutBy = null; return; } openMenu(w); });
+addEventListener("keydown", (e) => {
+  if (e.target.matches?.(".scelta") && ["Enter", " ", "ArrowDown"].includes(e.key)) { e.preventDefault(); return openMenu(e.target); }
+  const b = e.target.closest?.("#menu button"), to = b && { ArrowDown: b.nextElementSibling ?? b.parentNode.firstElementChild, ArrowUp: b.previousElementSibling ?? b.parentNode.lastElementChild }[e.key]; if (to) { e.preventDefault(); to.focus(); }
+});
+dress($("giorno"));
 const row = (n, ...k) => el("div", { class: "row" }, el("span", {}, n), k.length > 1 ? el("div", { class: "nums" }, ...k) : k[0]);
 const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", d); s.append(p); return s; };
 const TABS = { add: "Metti", page: "Ci sono", edit: "Cambia", checks: "Controlli" };

@@ -271,9 +271,7 @@ struct MaintenanceView: View {
             Section {
                 ForEach(ExtraMemory.Step.allCases, id: \.self) { step in
                     if step == .retain {
-                        Picker("Clock fermo per", selection: $memoryOff) {
-                            ForEach(ExtraMemory.OffTime.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
+                        RigaScelta(titolo: "Clock fermo per", scelta: $memoryOff, voci: ExtraMemory.OffTime.allCases.map { ($0, $0.title, nil) })
                         .disabled(memoryBusy)
                     }
                     Button(step.title) { memoryStep(step) }

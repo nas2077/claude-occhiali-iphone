@@ -42,7 +42,7 @@ header,.bar{display:flex;align-items:center;gap:7px;padding:0 12px}
 #library svg{flex:none}
 #title{overflow:hidden;text-overflow:ellipsis}
 .bar{margin-top:7px}
-#day{flex:1;padding:4px 26px 4px 10px;background-position:right 15px center,right 9px center}
+#giorno{flex:1;min-width:0}#day{width:100%;padding:4px 28px 4px 14px;background-position:right 17px center,right 11px center}
 #stage{margin:12px 12px 4px;background:#000;overflow:hidden;border-radius:26px;padding:12px 0}
 #screen{position:relative}
 #screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -113,7 +113,7 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
 @media(min-width:900px){
  #app{max-width:1120px;margin:0 auto;height:auto;min-height:100dvh;padding-top:12px}
  #tabs{display:none}
- #day{flex:0 1 240px;margin-left:auto}
+ #giorno{flex:0 1 240px;margin-left:auto}
  header #library{flex:0 1 300px;margin-right:auto}
  button,select,input[type=text],input[type=number]{min-height:36px}
  .icon{width:38px}
@@ -124,6 +124,14 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
 
 #inspector{display:block}.row{margin-bottom:12px;grid-template-columns:96px 1fr}
 #under .icon,#under #press,#under #snap{min-height:40px}#under .icon{width:40px}#under{margin-top:8px}
+.scelta{display:block;min-width:0;border-radius:22px;cursor:pointer;transition:scale .2s}.scelta select{width:100%;pointer-events:none;display:block}.scelta:active{scale:.98}.nums .scelta{flex:1}
+#menu{position:fixed;inset:auto;margin:0;border:0;padding:7px;min-width:212px;max-width:calc(100vw - 24px);max-height:min(384px,70vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:none;color:var(--text);background:var(--card);border-radius:26px;box-shadow:0 0 0 1px var(--line),0 24px 60px -8px #0000004d;opacity:0;scale:.86;transition:opacity .16s,scale .26s cubic-bezier(.2,1.2,.35,1),display .2s allow-discrete,overlay .2s allow-discrete}
+#menu:popover-open{opacity:1;scale:1}@starting-style{#menu:popover-open{opacity:0;scale:.86}}
+#menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;min-height:46px;padding:6px 14px 6px 17px;border-radius:19px;background:none;box-shadow:none;font-size:16px;font-weight:400;text-align:left;white-space:normal}
+#menu button:focus-visible,#menu button:active{outline:0;background:var(--solco)}@media(hover:hover){#menu button:hover{background:var(--solco)}}
+#menu [aria-checked=true]{font-weight:600}#menu svg{width:19px;height:19px;flex:none;visibility:hidden}#menu [aria-checked=true] svg{visibility:visible}
+@media(prefers-reduced-motion:reduce){#menu{transition:none}}
+.row>.scelta{color:var(--text)}
 </style>
 </head>
 <body>
@@ -138,7 +146,7 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
   <div id="preview">
     <div class="bar">
       <div class="seg" id="pages" role="tablist" aria-label="Pagina"></div>
-      <select id="day" aria-label="Giornata di prova"></select>
+      <span class="scelta" id="giorno"><select id="day" aria-label="Giornata di prova" tabindex="-1"></select></span>
       <button id="room" class="icon" aria-pressed="false" aria-label="Provala in una stanza chiara"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
     </div>
     <div id="stage"><div id="screen"><canvas id="glass"></canvas><canvas id="over" tabindex="0" role="application" aria-label="La lente. Tab passa da un pezzo all’altro, le frecce spostano quello scelto."></canvas></div></div>
@@ -157,6 +165,7 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
   </main>
 </div>
 <div id="loupe" hidden><canvas></canvas><span></span></div>
+<div id="menu" popover role="menu"></div>
 <div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <dialog id="dlg"><h2></h2><p></p><div class="body"></div><div class="ends"></div></dialog>
 <dialog id="shelf" aria-label="Le mie schermate">
@@ -1077,7 +1086,7 @@ function overlay() {
     // A widget with nothing to draw is outlined, unless another has its place just now.
     if (r?.bb || (w.id !== sel && list().some((o) => o !== w && lit.get(o.id)?.bb && o.box[0] < x + wide && x < o.box[0] + o.box[2] && o.box[1] < y + high && y < o.box[1] + o.box[3]))) continue; og.strokeStyle = "rgba(200,208,212,.45)"; og.setLineDash([3 * px, 3 * px]); og.strokeRect(x, y, wide, high); og.setLineDash([]);
     if (w.id === sel) continue;
-    og.fillStyle = "rgba(215,222,225,.8)"; og.save(); og.beginPath(); og.rect(x, y, wide, Math.max(high, 15 * px)); og.clip(); og.fillText(nameOf(w) + (r ? ": adesso niente" : ": adesso nascosto"), x + 4 * px, y + 12 * px); og.restore();
+    og.fillStyle = "rgba(215,222,225,.8)"; og.save(); og.beginPath(); og.rect(x, y, wide, Math.max(high, 15 * px)); og.clip(); og.fillText(nameOf(w) + (r ? ": niente" : ": nascosto"), x + 4 * px, y + 12 * px); og.restore();
   }
   const w = chosen(), k = COARSE.matches ? 6 : 4.5;
   if (w) {
@@ -1196,7 +1205,25 @@ function runChecks() {
 function el(tag, at = {}, ...kids) { const e = document.createElement(tag); for (const k in at) { if (k.startsWith("on")) e.addEventListener(k.slice(2), at[k]); else if (k in e && k !== "class" && k !== "role") e[k] = at[k]; else e.setAttribute(k, at[k]); } e.append(...kids); return e; }
 let soon = 0; function panelsSoon() { if (!soon) soon = requestAnimationFrame(() => { soon = 0; panels(); }); }
 const seg = (label, opts, val, set) => el("div", { class: "seg", role: "group", "aria-label": label }, ...opts.map(([v, n, off]) => el("button", { "aria-pressed": String(v === val), disabled: !!off, title: off || "", onclick: () => set(v) }, n)));
-const pick = (o, val, set, label) => { const s = el("select", { "aria-label": label, onchange: (e) => set(e.target.value) }); for (const [k, n] of Object.entries(o)) s.append(el("option", { value: k, selected: k === val }, n)); return s; };
+const pick = (o, val, set, label) => { const s = el("select", { "aria-label": label, tabindex: "-1", onchange: (e) => set(e.target.value) }); for (const [k, n] of Object.entries(o)) s.append(el("option", { value: k, selected: k === val }, n)); const w = el("span", { class: "scelta" }, s); dress(w); return w; };
+// ---------------------------------------------------------------- the choices: a sheet of our own, never the system's menu
+let menuOf = null, shutBy = null;
+function dress(w) { const s = w.querySelector("select"); w.tabIndex = 0; w.setAttribute("role", "button"); w.setAttribute("aria-haspopup", "menu"); w.setAttribute("aria-label", s.getAttribute("aria-label")); }
+function openMenu(w) {
+  const m = $("menu"), s = w.querySelector("select"); if (!s || s.disabled) return; menuOf = w;
+  m.replaceChildren(...[...s.options].map((o, i) => el("button", { role: "menuitemradio", "aria-checked": String(i === s.selectedIndex), onclick() { const other = i !== s.selectedIndex; s.selectedIndex = i; m.hidePopover(); if (w.isConnected) w.focus({ preventScroll: true }); if (other) s.dispatchEvent(new Event("change", { bubbles: true })); } }, el("span", {}, o.text), svg("m5 12.5 4.5 4.5L19 7.5"))));
+  m.setAttribute("aria-label", s.getAttribute("aria-label")); m.showPopover();
+  const r = w.getBoundingClientRect(), wide = m.offsetWidth, high = m.offsetHeight, down = r.bottom + 6 + high < innerHeight - 12;
+  m.style.left = Math.max(12, Math.min(innerWidth - 12 - wide, r.right - wide)) + "px"; m.style.top = Math.max(12, down ? r.bottom + 6 : Math.min(r.top - high - 6, innerHeight - high - 12)) + "px"; m.style.transformOrigin = down ? "100% 0" : "100% 100%";
+  const now = m.children[s.selectedIndex]; now?.scrollIntoView({ block: "nearest" }); now?.focus({ preventScroll: true, focusVisible: false });
+}
+addEventListener("pointerdown", () => { shutBy = $("menu").matches(":popover-open") ? menuOf : null; }, true);
+addEventListener("click", (e) => { const w = e.target.closest?.(".scelta"); if (!w) return; if (shutBy === w) { shutBy = null; return; } openMenu(w); });
+addEventListener("keydown", (e) => {
+  if (e.target.matches?.(".scelta") && ["Enter", " ", "ArrowDown"].includes(e.key)) { e.preventDefault(); return openMenu(e.target); }
+  const b = e.target.closest?.("#menu button"), to = b && { ArrowDown: b.nextElementSibling ?? b.parentNode.firstElementChild, ArrowUp: b.previousElementSibling ?? b.parentNode.lastElementChild }[e.key]; if (to) { e.preventDefault(); to.focus(); }
+});
+dress($("giorno"));
 const row = (n, ...k) => el("div", { class: "row" }, el("span", {}, n), k.length > 1 ? el("div", { class: "nums" }, ...k) : k[0]);
 const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", d); s.append(p); return s; };
 const TABS = { add: "Metti", page: "Ci sono", edit: "Cambia", checks: "Controlli" };

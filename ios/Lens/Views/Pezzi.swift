@@ -157,28 +157,23 @@ struct Interruttore: ToggleStyle {
     }
 }
 
-/// Una riga con il nome a sinistra e la scelta a destra, col menu di iOS.
+/// Una riga con il nome a sinistra e la scelta a destra. Le voci si aprono in un foglio nostro.
 struct RigaScelta<Valore: Hashable>: View {
     let titolo: String
     var sotto = ""
     @Binding var scelta: Valore
     let voci: [(valore: Valore, nome: String, segno: String?)]
+    @State private var aperta = false
 
     var body: some View {
-        Menu {
-            Picker(titolo, selection: $scelta) {
-                ForEach(voci, id: \.valore) { voce in
-                    if let segno = voce.segno { Label(voce.nome, systemImage: segno).tag(voce.valore) } else { Text(voce.nome).tag(voce.valore) }
-                }
-            }
-        } label: {
+        Button { aperta = true } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titolo).fontWeight(.medium).foregroundStyle(Theme.testo)
                     if !sotto.isEmpty { Text(sotto).font(.footnote).foregroundStyle(Theme.dim) }
                 }
                 Spacer(minLength: 8)
-                Text(voci.first { $0.valore == scelta }?.nome ?? "").foregroundStyle(Theme.dim).multilineTextAlignment(.trailing)
+                Text(voci.first { $0.valore == scelta }?.nome ?? "Scegli").foregroundStyle(Theme.dim).multilineTextAlignment(.trailing)
                 Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim).accessibilityHidden(true)
             }
             .frame(minHeight: 32).contentShape(Rectangle())
@@ -186,6 +181,60 @@ struct RigaScelta<Valore: Hashable>: View {
         .buttonStyle(.plain)
         .accessibilityLabel(titolo)
         .accessibilityValue(voci.first { $0.valore == scelta }?.nome ?? "")
+        .sheet(isPresented: $aperta) { foglio }
+    }
+
+    private var foglio: some View {
+        FoglioScelta(titolo: titolo, scelta: $scelta, voci: voci)
+            .presentationDetents(altezze)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(36)
+            .presentationBackground(Theme.ink)
+            .conAspetto()
+    }
+
+    private var altezze: Set<PresentationDetent> {
+        if voci.count > 7 { return [.medium, .large] }
+        let alto = CGFloat(104 + voci.count * 58)
+        return [.height(alto)]
+    }
+}
+
+/// Il foglio con le voci: una riga ciascuna, la spunta su quella presa.
+private struct FoglioScelta<Valore: Hashable>: View {
+    let titolo: String
+    @Binding var scelta: Valore
+    let voci: [(valore: Valore, nome: String, segno: String?)]
+    @Environment(\.dismiss) private var chiudi
+
+    var body: some View {
+        ScrollViewReader { scorri in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(titolo).font(Theme.heading).foregroundStyle(Theme.testo).padding(.horizontal, 6).padding(.bottom, 14)
+                    VStack(spacing: 0) {
+                        ForEach(voci, id: \.valore) { voce in
+                            let presa = voce.valore == scelta
+                            Button { scelta = voce.valore; chiudi() } label: {
+                                HStack(spacing: 14) {
+                                    if let segno = voce.segno { Image(systemName: segno).frame(width: 26) }
+                                    Text(voce.nome).fontWeight(presa ? .semibold : .regular)
+                                    Spacer(minLength: 8)
+                                    if presa { Image(systemName: "checkmark").fontWeight(.semibold) }
+                                }
+                                .foregroundStyle(Theme.testo).padding(.horizontal, 20).frame(minHeight: 58).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).id(voce.valore).accessibilityAddTraits(presa ? .isSelected : [])
+                        }
+                    }
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                }
+                .padding(.horizontal, 18).padding(.top, 28).padding(.bottom, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onAppear { if voci.count > 7 { scorri.scrollTo(scelta, anchor: .center) } }
+        }
+        .sensoryFeedback(.selection, trigger: scelta)
     }
 }
 

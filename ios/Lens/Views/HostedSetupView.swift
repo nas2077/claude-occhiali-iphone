@@ -60,10 +60,7 @@ struct HostedSetupView: View {
         case .toggle:
             Toggle(field.label, isOn: Binding(get: { typed[field.key] == "true" }, set: { typed[field.key] = $0 ? "true" : "false" }))
         case .choice(let options):
-            Picker(field.label, selection: text(field)) {
-                if !options.contains(where: { $0.value == typed[field.key] }) { Text("Scegli").tag(typed[field.key] ?? "") }
-                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
-            }
+            RigaScelta(titolo: field.label, scelta: text(field), voci: options.map { ($0.value, $0.label, nil) })
         case .number(let min, let max, let step):
             Stepper {
                 TextField(field.label, text: text(field)).keyboardType(.numbersAndPunctuation)

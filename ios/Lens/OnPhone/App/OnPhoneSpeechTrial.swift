@@ -6,7 +6,7 @@ import UIKit
 struct OnPhoneSpeechTrial: View {
     @Environment(GlassesLink.self) private var link
     @State private var minutes = 30
-    @State private var language = "en-US"
+    @State private var language = "it-IT"
     @State private var languages: [OnPhoneSpeech.Language]?
     @State private var problem: String?
     @State private var working = false
@@ -34,12 +34,8 @@ struct OnPhoneSpeechTrial: View {
                         if let missing { Text(missing).font(.footnote).foregroundStyle(Theme.alarm) }
                         Button("Finisci ora", role: .destructive) { trial.stop(); looked += 1 }
                     } else {
-                        Picker("Durata", selection: $minutes) {
-                            ForEach([5, 30, 180], id: \.self) { Text($0 < 60 ? "\($0) minuti" : "\($0 / 60) ore").tag($0) }
-                        }
-                        Picker("Lingua", selection: $language) {
-                            ForEach(languages, id: \.id) { Text(name($0.id) + ($0.state == .ready ? "" : " (non ancora sul telefono)")).tag($0.id) }
-                        }
+                        RigaScelta(titolo: "Durata", scelta: $minutes, voci: [(5, "5 minuti", nil), (30, "30 minuti", nil), (180, "3 ore", nil)])
+                        RigaScelta(titolo: "Lingua", scelta: $language, voci: languages.map { ($0.id, name($0.id) + ($0.state == .ready ? "" : " (da scaricare)"), nil) })
                         if state == .needsDownload {
                             Button("Scarica questa lingua da Apple") { run { try await OnPhoneSpeech.download(language) } }.disabled(working)
                         } else {

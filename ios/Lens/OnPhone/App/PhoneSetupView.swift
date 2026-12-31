@@ -89,9 +89,8 @@ struct PhoneSetupView: View {
             default: Text("Il riconoscimento vocale è spento per l'app. Consentilo nelle Impostazioni del telefono > Privacy e sicurezza > Riconoscimento vocale.").foregroundStyle(Theme.alarm)
             }
             if let languages {
-                Picker("Tu parli", selection: $kept.language) {
-                    ForEach(languages.filter { $0.id.hasPrefix("en-") || $0.id == kept.language }, id: \.id) { Text(Locale.current.localizedString(forIdentifier: $0.id) ?? $0.id).tag($0.id) }
-                }
+                RigaScelta(titolo: "Tu parli", scelta: $kept.language, voci: languages.filter { $0.id.hasPrefix("it-") || $0.id.hasPrefix("en-") || $0.id == kept.language }
+                    .map { ($0.id, Locale.current.localizedString(forIdentifier: $0.id) ?? $0.id, nil) })
                 .onChange(of: kept.language) { save() }
                 if languages.first(where: { $0.id == kept.language })?.state == .needsDownload { get(kept.language) }
             }

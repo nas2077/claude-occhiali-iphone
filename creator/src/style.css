@@ -34,7 +34,7 @@ header,.bar{display:flex;align-items:center;gap:7px;padding:0 12px}
 #library svg{flex:none}
 #title{overflow:hidden;text-overflow:ellipsis}
 .bar{margin-top:7px}
-#day{flex:1;padding:4px 26px 4px 10px;background-position:right 15px center,right 9px center}
+#giorno{flex:1;min-width:0}#day{width:100%;padding:4px 28px 4px 14px;background-position:right 17px center,right 11px center}
 #stage{margin:12px 12px 4px;background:#000;overflow:hidden;border-radius:26px;padding:12px 0}
 #screen{position:relative}
 #screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -105,7 +105,7 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
 @media(min-width:900px){
  #app{max-width:1120px;margin:0 auto;height:auto;min-height:100dvh;padding-top:12px}
  #tabs{display:none}
- #day{flex:0 1 240px;margin-left:auto}
+ #giorno{flex:0 1 240px;margin-left:auto}
  header #library{flex:0 1 300px;margin-right:auto}
  button,select,input[type=text],input[type=number]{min-height:36px}
  .icon{width:38px}
@@ -116,3 +116,11 @@ canvas.thumb{width:108px;height:44px;border-radius:12px;background:#000;flex:non
 
 #inspector{display:block}.row{margin-bottom:12px;grid-template-columns:96px 1fr}
 #under .icon,#under #press,#under #snap{min-height:40px}#under .icon{width:40px}#under{margin-top:8px}
+.scelta{display:block;min-width:0;border-radius:22px;cursor:pointer;transition:scale .2s}.scelta select{width:100%;pointer-events:none;display:block}.scelta:active{scale:.98}.nums .scelta{flex:1}
+#menu{position:fixed;inset:auto;margin:0;border:0;padding:7px;min-width:212px;max-width:calc(100vw - 24px);max-height:min(384px,70vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:none;color:var(--text);background:var(--card);border-radius:26px;box-shadow:0 0 0 1px var(--line),0 24px 60px -8px #0000004d;opacity:0;scale:.86;transition:opacity .16s,scale .26s cubic-bezier(.2,1.2,.35,1),display .2s allow-discrete,overlay .2s allow-discrete}
+#menu:popover-open{opacity:1;scale:1}@starting-style{#menu:popover-open{opacity:0;scale:.86}}
+#menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;min-height:46px;padding:6px 14px 6px 17px;border-radius:19px;background:none;box-shadow:none;font-size:16px;font-weight:400;text-align:left;white-space:normal}
+#menu button:focus-visible,#menu button:active{outline:0;background:var(--solco)}@media(hover:hover){#menu button:hover{background:var(--solco)}}
+#menu [aria-checked=true]{font-weight:600}#menu svg{width:19px;height:19px;flex:none;visibility:hidden}#menu [aria-checked=true] svg{visibility:visible}
+@media(prefers-reduced-motion:reduce){#menu{transition:none}}
+.row>.scelta{color:var(--text)}
