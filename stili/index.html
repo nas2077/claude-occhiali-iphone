@@ -58,10 +58,10 @@ nav button[aria-pressed=true]{background:#0c0c0c;color:#fff}
   const vista = [];
   const LENTE = 'M96 26 Q320 4 544 26 Q622 34 624 128 Q624 286 560 344 Q500 392 320 392 Q140 392 80 344 Q16 286 16 128 Q18 34 96 26Z';
   const lente = (s, i) => `<svg viewBox="0 0 640 408" role="img" aria-label="${s.nome} visto negli occhiali: ${['ora', 'strada', 'risposta di Claude'][i]}">
-    <defs><clipPath id="c-${s.id}"><path d="${LENTE}"/></clipPath></defs>
+    <defs><clipPath id="c-${s.id}"><path d="${LENTE}"/></clipPath><clipPath id="d-${s.id}"><rect width="540" height="220"/></clipPath></defs>
     <path d="${LENTE}" fill="#000" stroke="#68686e" stroke-width="29"/><path d="${LENTE}" fill="none" stroke="#1a1a1c" stroke-width="26"/>
     <g clip-path="url(#c-${s.id})"><image href="scena.jpg" x="-10" y="0" width="660" height="412" preserveAspectRatio="xMidYMid slice"/>
-    <g class="luce" transform="translate(50 92)"><g class="entra">${s.k.lens[i]()}</g></g></g>
+    <g class="luce" transform="translate(50 92)" clip-path="url(#d-${s.id})"><g class="entra">${s.k.lens[i]()}</g></g></g>
     <path d="${LENTE}" fill="none" stroke="#55555a" stroke-width="1.6"/></svg>`;
   const mostra = (n, i) => { vista[n] = i; const b = document.getElementById('l-' + STILI[n].id); b.innerHTML = lente(STILI[n], i); b.querySelectorAll('.flap').forEach((e, k) => e.style.setProperty('--i', k)); };
   const disegna = () => {
