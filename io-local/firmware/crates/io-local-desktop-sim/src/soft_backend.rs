@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use io_local_font::{GlyphAtlas, TtfFont, char_advance, fallback_line_height, measure_line};
 use io_local_icons::{Icon, IconSink, TransformSink};
+use io_local_ui::grande::{self, Cifre};
 use io_local_ui::{RectF, RenderBackend, TextAlign, Tilt25D};
 
 /// Physical waveguide viewport width in pixels (`540`).
@@ -439,6 +440,34 @@ fn sample_glyph(
     }
 }
 
+/// Il contorno di una lettera, spezzato in righe dritte.
+#[derive(Default)]
+struct Bordi {
+    righe: Vec<((f32, f32), (f32, f32))>,
+    inizio: (f32, f32),
+    qui: (f32, f32),
+}
+impl grande::Penna for Bordi {
+    fn vai(&mut self, x: f32, y: f32) {
+        (self.inizio, self.qui) = ((x, y), (x, y));
+    }
+    fn linea(&mut self, x: f32, y: f32) {
+        self.righe.push((self.qui, (x, y)));
+        self.qui = (x, y);
+    }
+    fn curva(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        let da = self.qui;
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            let (a, b, c) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t);
+            self.linea(a * da.0 + b * cx + c * x, a * da.1 + b * cy + c * y);
+        }
+    }
+    fn chiudi(&mut self) {
+        self.linea(self.inizio.0, self.inizio.1);
+    }
+}
+
 impl RenderBackend for SoftBackend {
     fn clear(&mut self, luma: u8) {
         self.pixels.fill(luma);
@@ -790,6 +819,43 @@ impl RenderBackend for SoftBackend {
                 }
             }
         }
+    }
+
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) {
+        let dx_s = self.stereo_dx();
+        grande::componi(text, cifre, h, |lettera| {
+            let mut bordi = Bordi::default();
+            grande::traccia(lettera, x + dx_s + lettera.x, base, h, &mut bordi);
+            let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for (a, b) in &bordi.righe {
+                for p in [a, b] {
+                    (min_x, min_y, max_x, max_y) = (min_x.min(p.0), min_y.min(p.1), max_x.max(p.0), max_y.max(p.1));
+                }
+            }
+            if bordi.righe.is_empty() {
+                return;
+            }
+            let (x0, y0, x1, y1) = self.clipped_bbox(min_x, min_y, max_x, max_y);
+            if x0 >= x1 || y0 >= y1 {
+                return;
+            }
+            let (w, high) = ((x1 - x0) as usize, (y1 - y0) as usize);
+            let mut rast = EdgeRasterizer::new(x0, y0, w, high);
+            for (a, b) in &bordi.righe {
+                rast.add_edge(a.0, a.1, b.0, b.1);
+            }
+            for row in 0..high {
+                let mut winding = 0.0f32;
+                for col in 0..w {
+                    winding += rast.acc[row * (w + 1) + col];
+                    let cov = winding.abs().min(1.0);
+                    let (px, py) = (x0 + col as i32, y0 + row as i32);
+                    if cov > 1e-4 && self.point_in_clip(px as f32 + 0.5, py as f32 + 0.5) {
+                        self.blend_pixel(px, py, luma as f32, alpha as f32 / 255.0, cov);
+                    }
+                }
+            }
+        });
     }
 
     fn fill_poly(&mut self, pts: &[(f32, f32)], luma: u8, alpha: u8) {

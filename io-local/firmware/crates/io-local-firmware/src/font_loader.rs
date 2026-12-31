@@ -1,7 +1,7 @@
 //! Static DTCM GPU glyph/mask buffers and boot-time offline CJK TrueType font loader.
 //!
 //! # Static DTCM Buffers (64-byte DMA aligned, `.bss` zero-initialized)
-//! - [`GLYPH_ATLAS`]: `GlyphAtlas<512, 512, 512>` (~285 KiB `A8` LRU glyph atlas: `315` small + `30` large cells)
+//! - [`GLYPH_ATLAS`]: `GlyphAtlas<512, 448, 512>` (~250 KiB `A8` LRU glyph atlas: `252` small + `30` large cells)
 //! - [`MASK_TEXTURES`][]: [`GpuMaskTextures`] (~4.2 KiB pre-baked `L8` radial dimming & edge-fade ramps)
 //! - [`NAND_STREAM_CACHE`]: 64-slot × 2 KiB LRU page cache (`128 KiB` `.bss`, zero stack usage)
 //!
@@ -31,7 +31,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_futures::yield_now;
 use io_local_font::{FontData, GlyphAtlas, TtfFont};
 use io_local_gpu::{PathBuf, SourceDesc, to_gpu_bus_addr};
-use io_local_gpu_backend::{GpuMaskTextures, ICON_PATH_WORDS};
+use io_local_gpu_backend::{FoglioLettere, GpuMaskTextures, ICON_PATH_WORDS};
 use io_local_hal::log_println;
 use io_local_pac::mem;
 use io_local_storage::{
@@ -93,9 +93,14 @@ const FALLBACK_LATIN_CANDIDATE: &str = "RobotoCondensed-Light.ttf";
 // ============================================================================
 
 #[repr(C, align(64))]
-struct StaticGlyphAtlas(UnsafeCell<GlyphAtlas<512, 512, 512>>);
+struct StaticGlyphAtlas(UnsafeCell<GlyphAtlas<512, 448, 512>>);
 // SAFETY: Exclusive `&'static mut` ownership is handed out at most once via `GRAPHICS_TAKEN`.
 unsafe impl Sync for StaticGlyphAtlas {}
+
+#[repr(C, align(64))]
+struct StaticLettere(UnsafeCell<FoglioLettere>);
+// SAFETY: Exclusive `&'static mut` ownership is handed out at most once via `GRAPHICS_TAKEN`.
+unsafe impl Sync for StaticLettere {}
 
 #[repr(C, align(64))]
 struct StaticMaskTextures(UnsafeCell<GpuMaskTextures>);
@@ -107,6 +112,7 @@ struct StaticIconPath(UnsafeCell<PathBuf<ICON_PATH_WORDS>>);
 unsafe impl Sync for StaticIconPath {}
 
 static GLYPH_ATLAS: StaticGlyphAtlas = StaticGlyphAtlas(UnsafeCell::new(GlyphAtlas::new()));
+static LETTERE: StaticLettere = StaticLettere(UnsafeCell::new(FoglioLettere::new()));
 static MASK_TEXTURES: StaticMaskTextures = StaticMaskTextures(UnsafeCell::new(GpuMaskTextures::new()));
 static ICON_PATH_SCRATCH: StaticIconPath = StaticIconPath(UnsafeCell::new(PathBuf::new()));
 static GRAPHICS_TAKEN: AtomicBool = AtomicBool::new(false);
@@ -114,8 +120,10 @@ static GRAPHICS_TAKEN: AtomicBool = AtomicBool::new(false);
 /// Owned handle to the static DTCM `A8` glyph atlas, pre-baked `L8` overlay textures, and
 /// reusable `.bss` icon path scratch buffer (eliminating 2.5 KiB per-call stack frames).
 pub struct GraphicsBuffers {
-    pub atlas: &'static mut GlyphAtlas<512, 512, 512>,
+    pub atlas: &'static mut GlyphAtlas<512, 448, 512>,
     pub atlas_bus_addr: u32,
+    pub lettere: &'static mut FoglioLettere,
+    pub lettere_bus_addr: u32,
     pub radial_mask_src: SourceDesc,
     pub edge_fade_src: SourceDesc,
     pub icon_scratch: &'static mut PathBuf<ICON_PATH_WORDS>,
@@ -134,6 +142,7 @@ pub fn init_graphics_buffers() -> Option<GraphicsBuffers> {
 
     // SAFETY: Atomic CAS guarantees unique one-time initialization and exclusive `&'static mut`.
     let atlas = unsafe { &mut *GLYPH_ATLAS.0.get() };
+    let lettere = unsafe { &mut *LETTERE.0.get() };
     let masks = unsafe { &mut *MASK_TEXTURES.0.get() };
     let icon_scratch = unsafe { &mut *ICON_PATH_SCRATCH.0.get() };
     masks.populate();
@@ -148,9 +157,12 @@ pub fn init_graphics_buffers() -> Option<GraphicsBuffers> {
         .edge_fade
         .source_desc(to_gpu_bus_addr(masks.edge_fade.as_ptr() as u32));
 
+    let lettere_bus_addr = to_gpu_bus_addr(lettere.punti().as_ptr() as u32);
     Some(GraphicsBuffers {
         atlas,
         atlas_bus_addr,
+        lettere,
+        lettere_bus_addr,
         radial_mask_src,
         edge_fade_src,
         icon_scratch,

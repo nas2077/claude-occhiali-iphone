@@ -36,6 +36,7 @@ use io_local_app_sdk::{
 };
 use io_local_protocol::AppPayload;
 use io_local_protocol::nav::{Maneuver, NavDisplayMode, NavMessage, NavSummary, NavVectorFrame};
+use io_local_ui::standby;
 use io_local_ui::{HitTable, RenderBackend, StateHasher, StereoPainter};
 
 use crate::demo::{build_demo_summary, build_demo_vector_frame};
@@ -461,6 +462,10 @@ impl NavApp {
     }
 }
 
+/// Sugli occhiali la strada è la pagina «Strada» della Home, che il telefono riempie: questa vista tridimensionale non la
+/// manda nessuno, e tenerla nell'immagine costava trenta kilobyte. Qui resta solo la domanda che la fa partire.
+const SOLO_DOMANDA: bool = cfg!(any(target_os = "none", target_arch = "wasm32"));
+
 #[inline]
 const fn mode_to_morph(mode: NavDisplayMode) -> f32 {
     match mode {
@@ -541,6 +546,9 @@ impl IoLocalApp for NavApp {
         anim: &mut DefaultAnimBank,
         _cmds: &mut ShellCmdQueue,
     ) {
+        if SOLO_DOMANDA {
+            return;
+        }
         if self.source == NavSource::Idle && !self.allow_demo_fallback {
             return;
         }
@@ -633,6 +641,9 @@ impl IoLocalApp for NavApp {
         _sys: &SystemSnapshot,
         cmds: &mut ShellCmdQueue,
     ) {
+        if SOLO_DOMANDA {
+            return;
+        }
         let AppPayload::Nav(msg) = payload else {
             return;
         };
@@ -740,6 +751,9 @@ impl IoLocalApp for NavApp {
         anim: &mut DefaultAnimBank,
         _cmds: &mut ShellCmdQueue,
     ) {
+        if SOLO_DOMANDA {
+            return;
+        }
         let dt = clamp(dt_s, 0.0, 0.1);
 
         // 1. Sync & detect settling of mode morph springs.
@@ -849,6 +863,9 @@ impl IoLocalApp for NavApp {
     }
 
     fn state_hash(&self, hasher: &mut StateHasher) {
+        if SOLO_DOMANDA {
+            return;
+        }
         hasher.write_u8(self.source as u8);
         hasher.write_u8(self.mode.to_u8());
         hasher.write_f32_quantized(self.mode_morph, 0.004);
@@ -886,6 +903,10 @@ impl IoLocalApp for NavApp {
         anim: &mut DefaultAnimBank,
         hits: &mut HitTable<32>,
     ) {
+        if SOLO_DOMANDA {
+            let segno = standby::Segno::Menu(io_local_ui::icons_menu::MenuIcon::Navigation);
+            return standby::voce(painter, 0.0, segno, "Dove andiamo", "Dillo all'IA");
+        }
         self.render_for_eye(painter, sys, anim, hits, 0.0);
     }
 }

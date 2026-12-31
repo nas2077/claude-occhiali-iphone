@@ -23,11 +23,13 @@
 
 pub mod backend;
 pub mod dirty;
+pub mod grande;
 pub mod icons_menu;
 pub mod layout;
 pub mod motion;
 pub mod pointer;
 pub mod spatial;
+pub mod standby;
 pub mod stroke;
 pub mod timing;
 pub mod warm;

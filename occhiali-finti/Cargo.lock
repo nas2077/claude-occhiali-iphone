@@ -403,6 +403,7 @@ dependencies = [
 name = "io-local-ui"
 version = "0.1.0"
 dependencies = [
+ "heapless",
  "io-local-anim",
  "io-local-icons",
  "libm",

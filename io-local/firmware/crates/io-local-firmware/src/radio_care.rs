@@ -19,6 +19,15 @@ const OWED_MS: u32 = 2_000;
 
 /// When the Bluetooth task is to look again, in ms since the start; 0: not of itself.
 static LOOK_AT_MS: AtomicU32 = AtomicU32::new(0);
+/// When the radio was last known to be good, in ms since the start; 0: not yet.
+static GOOD_AT_MS: AtomicU32 = AtomicU32::new(0);
+
+/// How long ago the radio was last good: a link there, or advertising that the controller itself
+/// confirmed and a controller that answers what it is asked, once a minute when all is quiet.
+pub fn good_ms_ago() -> Option<u32> {
+    let at = GOOD_AT_MS.load(Relaxed);
+    (at != 0).then(|| (time::now_ms() as u32).saturating_sub(at))
+}
 
 /// The watchdog task's beat, twice a second.
 pub fn beat() {
@@ -134,6 +143,9 @@ impl Care {
             resting,
             display_on: crate::SCREEN_ACTIVE_ATOMIC.load(Relaxed),
         };
+        if seen.silence == 0 && (seen.connected || seen.advertising) {
+            GOOD_AT_MS.store(if seen.connected { now } else { self.heard_ms }.max(1), Relaxed);
+        }
         let mut afresh = false;
         match self.watch.step(&seen) {
             Do::Nothing => {}
@@ -165,7 +177,7 @@ impl Care {
     }
 
     /// The last resort: the glasses restart, as after an update. Not when that would start the
-    /// maker's firmware (the first minute, or the boot switcher not told), and twice at most
+    /// maker's firmware (a new build not yet kept), and twice at most
     /// until a phone has stayed for a minute.
     fn restart(&mut self, seen: &Seen) {
         let restarts = black_box::radio_restarts();

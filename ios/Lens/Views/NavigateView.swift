@@ -169,10 +169,10 @@ struct NavigateView: View {
                 Text(navigator.state == .arrived ? "Sei arrivato" : "Verso \(navigator.destination)").lineLimit(1)
                 Spacer()
             }
-            .font(.subheadline.weight(.medium)).opacity(0.65)
-            Text(navigator.toTurn).font(.system(size: 64, weight: .medium)).kerning(-2).minimumScaleFactor(0.5).lineLimit(1).padding(.top, 8)
-            Text(navigator.instruction).font(.title2.weight(.semibold))
-            Text(navigator.totals).font(.subheadline.monospacedDigit()).opacity(0.65).padding(.top, 14)
+            .font(.lente(15)).opacity(0.73)
+            Text(navigator.toTurn).font(.lente(68)).minimumScaleFactor(0.5).lineLimit(1).padding(.top, 8)
+            Text(navigator.instruction).font(.lente(24))
+            Text(navigator.totals).font(.lente(15)).opacity(0.73).padding(.top, 14)
         }
         if !navigator.streets {
             Text("Le vie intorno non arrivano: gli occhiali mostrano solo il percorso.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)

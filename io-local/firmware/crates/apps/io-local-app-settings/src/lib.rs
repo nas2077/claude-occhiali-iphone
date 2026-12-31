@@ -2,9 +2,8 @@
 #![forbid(unsafe_code)]
 //! Settings (`AppId::Settings`): a list of large rows in the manner of the app menu.
 //!
-//! - A rail at the left with a stop for each row in view and a caret that follows the head;
-//!   the chosen row stands in corner brackets at peak brightness, one size up, with its
-//!   value at the right.
+//! - A roller: the chosen row stands in the middle, large, with its value under it; its neighbours
+//!   wait above and below. An open value takes the lens and the row's name steps up over it.
 //! - Rows are chosen by the pitch of the head (4 degrees a row, a dead zone of 1 degree, the
 //!   same hysteresis as the menu and, as there, two rows at most from where the head last
 //!   rested: [`io_local_app_sdk::tilt`]) and by steps of the crown.
@@ -24,14 +23,11 @@ use io_local_app_sdk::{
 use io_local_protocol::system::WakeMode;
 use io_local_ui::motion::{Glide, MotionPolicy, Ms};
 use io_local_ui::{
-    HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_W,
-    draw_menu_icon, draw_rail_stop, draw_round_brackets, luma,
+    HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, draw_menu_icon, standby,
 };
 
 /// How many rows the list has.
 pub const SETTINGS_COUNT: usize = 16;
-/// How many of them are in view at once.
-pub const ROWS_IN_VIEW: usize = 4;
 
 /// Degrees of pitch from one row to the next, the slack round each row's middle, and how many
 /// rows the head reaches from where it last rested (eleven rows are 40 degrees: too far).
@@ -42,19 +38,6 @@ pub const BRIGHTNESS_CROWN_STEP: i16 = 15;
 /// Parallax for each step of the crown while its value is open (`0..=160 %`).
 pub const PARALLAX_CROWN_STEP: i16 = 10;
 
-// The four brightness tiers of the design: 15, 11, 7 and 4 of the display's 15.
-const PEAK: u8 = luma::BRIGHT;
-const TEXT: u8 = luma::TEXT;
-const QUIET: u8 = luma::DIM;
-const TRACE: u8 = luma::SUBTLE;
-
-const ROW_Y: f32 = 30.0;
-const ROW_PITCH: f32 = 46.0;
-const RAIL_X: f32 = 48.0;
-const ICON_X: f32 = 90.0;
-const LABEL_X: f32 = 118.0;
-const RIGHT: f32 = 484.0;
-const FOOT_Y: f32 = 209.0;
 const EASE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
 
 /// Every row of the list, in the order shown.
@@ -282,8 +265,6 @@ pub struct SettingsApp {
     editing: bool,
     /// Where the caret is drawn, in rows: the head's position, eased when it jumps.
     caret: f32,
-    /// The first row in view, eased when the list moves.
-    scroll: f32,
     /// Roll Back's two choices are open: Cancel, which is chosen as they open, and Roll back.
     rollback_armed: bool,
     /// "Roll back" is the one chosen.
@@ -295,8 +276,8 @@ pub struct SettingsApp {
     /// Before the last press: the value open, Roll Back's choices open, its choice, and what
     /// About showed. See `undo_press`.
     before: (bool, bool, bool, bool),
-    /// Where the brackets are, in rows: they glide to the row chosen.
-    mark: Glide,
+    /// How open the chosen row's value (or Roll Back's choices) is, 0 to 1.
+    apre: Glide,
     /// The time, in milliseconds since the app was made, for the glide.
     now: Ms,
     part_ms: f32,
@@ -320,14 +301,13 @@ impl SettingsApp {
             tilt: TiltSelect::new(LIST),
             editing: false,
             caret: 0.0,
-            scroll: 0.0,
             rollback_armed: false,
             rollback_chosen: false,
             rollback_idle_s: 0.0,
             about_show_ble: false,
             shown: None,
             before: (false, false, false, false),
-            mark: Glide::at(0.0),
+            apre: Glide::at(0.0),
             now: 0,
             part_ms: 0.0,
             policy: MotionPolicy::Full,
@@ -384,17 +364,10 @@ impl SettingsApp {
         self.chose(moved);
     }
 
-    /// The first row in view when the list has come to rest: the chosen row is second from
-    /// the top wherever the ends of the list allow it.
-    pub fn first_in_view(&self) -> usize {
-        self.selected_index().saturating_sub(1).min(SETTINGS_COUNT - ROWS_IN_VIEW)
-    }
-
     pub fn format_about_summary(sys: &SystemSnapshot, out: &mut String<80>) {
         out.clear();
-        let font_label = if sys.font_ready { "caratteri ok" } else { "caratteri base" };
-        let ble_label = if sys.ble_connected { "collegati" } else { "in attesa" };
-        let _ = write!(out, "{font_label} - {ble_label} - bussola ");
+        // Una riga sola, che sulla lente ci sta intera.
+        let _ = out.push_str("Bussola ");
         // The heading only while the compass is being read; "true" once the phone has said
         // how far magnetic north is from true north here.
         match (sys.compass_set_up, sys.compass_deg) {
@@ -429,8 +402,7 @@ impl SettingsApp {
 
     fn easing(&self) -> bool {
         libm::fabsf(self.tilt.position() - self.caret) > 0.002
-            || libm::fabsf(self.first_in_view() as f32 - self.scroll) > 0.002
-            || self.mark.wants_frame(self.now)
+            || self.apre.wants_frame(self.now)
     }
 
     /// Steps of the crown on a row whose value is open.
@@ -553,7 +525,7 @@ impl SettingsApp {
                 return;
             }
             SettingRow::AboutSystem if !self.about_show_ble => {
-                let _ = write!(out, "L{} R{}", sys.battery_left_pct.min(100), sys.battery_right_pct.min(100));
+                let _ = write!(out, "Batterie {}% e {}%", sys.battery_left_pct.min(100), sys.battery_right_pct.min(100));
                 return;
             }
             SettingRow::Dashboard if sys.dashboard == 0 => "Di serie",
@@ -562,9 +534,9 @@ impl SettingsApp {
                 if sys.ble_connected { "Collegati" } else { "Scollegati" }
             }
             SettingRow::DistancePreset => match sys.distance_preset {
-                0 => "1.5 m",
+                0 => "1,5 m",
                 2 => "5 m",
-                _ => "2.5 m",
+                _ => "2,5 m",
             },
             SettingRow::TapSensitivity => match sys.tap_sensitivity {
                 0 => "Bassa",
@@ -593,11 +565,7 @@ impl SettingsApp {
             SettingRow::LightHome => {
                 if sys.light_home { "Sì" } else { "No" }
             }
-            SettingRow::StockRollback => match (self.rollback_armed, self.rollback_chosen) {
-                (false, _) => "Originale",
-                (true, false) => "[Annulla]  Torna",
-                (true, true) => "Annulla  [Torna]",
-            },
+            SettingRow::StockRollback => "Il sistema originale",
         };
         let _ = out.push_str(word);
     }
@@ -639,8 +607,7 @@ impl IoLocalApp for SettingsApp {
         let at = self.tilt.selected();
         self.tilt.open(SETTINGS_COUNT as u8, at);
         self.caret = at as f32;
-        self.scroll = self.first_in_view() as f32;
-        self.mark.snap(at as f32);
+        self.apre.snap(0.0);
         self.editing = false;
         self.cancel_rollback();
     }
@@ -712,18 +679,15 @@ impl IoLocalApp for SettingsApp {
         self.now += whole as Ms;
         let moved = self.tilt.tick(dt_s);
         self.chose(moved);
-        // The brackets go to the row chosen, if they are not on their way there already.
-        let chosen = self.tilt.selected() as f32;
-        if self.mark.target() != chosen {
-            self.mark.set(self.now, chosen, self.policy);
+        let aperta = if self.editing || self.rollback_armed { 1.0 } else { 0.0 };
+        if self.apre.target() != aperta {
+            self.apre.set(self.now, aperta, self.policy);
         }
         let k = if self.policy == MotionPolicy::Reduced { 1.0 } else { part(dt_s, EASE_TAU_S) };
-        let (caret, scroll) = (self.tilt.position(), self.first_in_view() as f32);
+        let caret = self.tilt.position();
         self.caret += (caret - self.caret) * k;
-        self.scroll += (scroll - self.scroll) * k;
         if !self.easing() {
             self.caret = caret;
-            self.scroll = scroll;
         }
     }
 
@@ -731,8 +695,7 @@ impl IoLocalApp for SettingsApp {
         hasher.write_u8(AppId::Settings.as_u8());
         hasher.write_u8(self.tilt.selected());
         hasher.write_f32_quantized(self.caret, 0.01);
-        hasher.write_f32_quantized(self.scroll, 0.01);
-        hasher.write_f32_quantized(self.mark.value(self.now), 0.01);
+        hasher.write_f32_quantized(self.apre.value(self.now), 0.01);
         hasher.write_bool(self.editing);
         hasher.write_bool(self.rollback_armed);
         hasher.write_bool(self.rollback_chosen);
@@ -776,101 +739,53 @@ impl IoLocalApp for SettingsApp {
         _hits: &mut HitTable<32>,
     ) {
         self.sync_snapshot(sys);
-        let sel = self.selected_index();
-        let first = self.first_in_view();
-        let last_y = ROW_Y + (ROWS_IN_VIEW as f32 - 1.0) * ROW_PITCH;
-
-        // The rail: a stop for each row in view, longer at an end that has more rows past it.
-        let top = if first > 0 { 8.0 } else { ROW_Y - 6.0 };
-        let bottom = if first + ROWS_IN_VIEW < SETTINGS_COUNT { last_y + 22.0 } else { last_y + 12.0 };
-        painter.stroke_line(RAIL_X, top, RAIL_X, bottom, 2.0, true, TRACE, 255);
-        for slot in 0..ROWS_IN_VIEW {
-            draw_rail_stop(painter, RAIL_X, ROW_Y + slot as f32 * ROW_PITCH, first + slot == sel, PEAK, QUIET);
+        let chosen = self.selected_row();
+        let apre = self.apre.value(self.now);
+        let mut value = String::<24>::new();
+        self.value(chosen, sys, &mut value);
+        if apre > 0.002 && chosen == SettingRow::StockRollback {
+            return self.draw_ritorno(painter, apre);
         }
-        let head = (ROW_Y + (self.caret - self.scroll) * ROW_PITCH).clamp(ROW_Y - 6.0, last_y + 12.0);
-        painter.fill_poly(&[(26.0, head - 7.0), (26.0, head + 7.0), (36.0, head)], PEAK, 255);
+        for row in SettingRow::ALL {
+            let d = row.index() as f32 - self.caret;
+            let on = row == chosen;
+            if libm::fabsf(d) > 1.7 || (on && apre > 0.002) {
+                continue;
+            }
+            let mut about = String::<80>::new();
+            let under = match row {
+                _ if !on => "",
+                _ if self.tilt.walking() => "Cammini: usa la rotella",
+                SettingRow::AboutSystem if self.about_show_ble => {
+                    Self::format_about_summary(sys, &mut about);
+                    about.as_str()
+                }
+                _ => value.as_str(),
+            };
+            painter.with_opacity(1.0 - apre, |p| standby::voce(p, d, standby::Segno::Menu(row.icon()), row.label(), under));
+        }
+        if apre > 0.002 {
+            standby::aperta(painter, apre, chosen.icon(), chosen.label(), &value, chosen.meter(sys));
+        }
+    }
+}
 
-        // The rows, which slide under a window when the list moves.
-        painter.with_clip(RectF::new(0.0, 4.0, VIEWPORT_W, last_y + 22.0), |p| {
-            for row in SettingRow::ALL {
-                let y = ROW_Y + (row.index() as f32 - self.scroll) * ROW_PITCH;
-                if !(-ROW_PITCH..=last_y + ROW_PITCH).contains(&y) {
-                    continue;
+impl SettingsApp {
+    /// Tornare al sistema di RayNeo: la domanda, e le due risposte in fila. Quella scelta è piena e sottolineata.
+    fn draw_ritorno<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, apre: f32) {
+        painter.with_opacity(apre, |p| {
+            draw_menu_icon(p, MenuIcon::RollBack, 66.0, standby::MID_Y, 80.0, 6.0, standby::PIENA, 255);
+            standby::riga(p, "Torni al sistema di RayNeo?", 134.0, 58.0, 30.0, 388.0, standby::MEDIA, TextAlign::Left);
+            let mut x = 134.0;
+            for (parola, scelta) in [("Annulla", !self.rollback_chosen), ("Torna", self.rollback_chosen)] {
+                let luce = if scelta { standby::PIENA } else { standby::LIEVE };
+                let largo = standby::riga(p, parola, x, 148.0, 58.0, 240.0, luce, TextAlign::Left);
+                if scelta {
+                    p.fill_rect(RectF::new(x, 164.0, largo, 5.0), 2.5, standby::PIENA, 255);
                 }
-                let on = row.index() == sel;
-                let open = on && self.editing;
-                let tone = if on { PEAK } else { QUIET };
-                let px = if on { 22 } else { 19 };
-                draw_menu_icon(p, row.icon(), ICON_X, y, if on { 30.0 } else { 24.0 }, if on { 2.6 } else { 2.0 }, tone, 255);
-                p.draw_text(row.label(), LABEL_X, y + 2.0, px, if open { TEXT } else { tone }, 255, TextAlign::Left);
-
-                let mut value = String::<24>::new();
-                self.value(row, sys, &mut value);
-                let chevrons = on && row.kind() == RowKind::Value;
-                let value_right = if chevrons {
-                    RIGHT - 22.0
-                } else if on {
-                    RIGHT - 6.0
-                } else {
-                    RIGHT
-                };
-                p.draw_text(value.as_str(), value_right, y + 2.0, px, tone, 255, TextAlign::Right);
-                let (value_w, _) = p.measure_text(value.as_str(), px);
-                let value_left = value_right - value_w;
-                if chevrons {
-                    draw_menu_icon(p, MenuIcon::ChevronRight, RIGHT - 4.0, y, 16.0, 2.0, PEAK, 255);
-                    draw_menu_icon(p, MenuIcon::ChevronLeft, value_left - 12.0, y, 16.0, 2.0, PEAK, 255);
-                }
-                if let Some(full) = row.meter(sys) {
-                    // The meter ends clear of the value (and of its chevron when chosen).
-                    let x1 = if on { value_left - 32.0 } else { (value_left - 10.0).min(440.0) };
-                    let x0 = x1 - 80.0;
-                    p.stroke_line(x0, y, x1, y, 2.0, true, TRACE, 255);
-                    let full = full.clamp(0.0, 1.0);
-                    if full > 0.02 {
-                        p.stroke_line(x0, y, x0 + 80.0 * full, y, 3.0, true, if on { TEXT } else { QUIET }, 255);
-                    }
-                }
-                if open {
-                    // Open: the brackets close in on the value the crown now turns.
-                    draw_round_brackets(p, value_left - 28.0, y - 17.0, RIGHT + 12.0, y + 17.0, 10.0, 5.0, 2.0, PEAK, 255);
-                } else if on {
-                    // The brackets, where they have glided to down the list.
-                    let y = ROW_Y + (self.mark.value(self.now) - self.scroll) * ROW_PITCH;
-                    draw_round_brackets(p, 66.0, y - 21.0, RIGHT + 12.0, y + 21.0, 12.0, 5.0, 2.0, PEAK, 255);
-                }
+                x += largo + 36.0;
             }
         });
-
-        // One line of words, and where in the list this is.
-        let mut about = String::<80>::new();
-        let row = self.selected_row();
-        let hint = if self.editing {
-            "Gira: regola  \u{b7}  premi: fatto"
-        } else if self.is_rollback_chosen() {
-            "Premi: torna al sistema RayNeo"
-        } else if self.rollback_armed {
-            "Gira: scegli  \u{b7}  premi: annulla"
-        } else if self.tilt.walking() {
-            "Cammini  \u{b7}  usa la rotella"
-        } else if row == SettingRow::AboutSystem {
-            Self::format_about_summary(sys, &mut about);
-            about.as_str()
-        } else if row == SettingRow::FactoryDepth {
-            "Sì: distanze misurate per questo paio"
-        } else if row == SettingRow::ExtraMemory {
-            "64 MB per le app, circa 2 mA"
-        } else if row == SettingRow::CrownFeel {
-            "Quanto girare per ogni passo"
-        } else if row.kind() == RowKind::Value {
-            "Premi: regola  \u{b7}  tieni premuto: home"
-        } else {
-            "Premi: cambia  \u{b7}  tieni premuto: home"
-        };
-        painter.draw_text(hint, LABEL_X, FOOT_Y, 16, TEXT, 255, TextAlign::Left);
-        let mut place = String::<12>::new();
-        let _ = write!(place, "{} di {}", sel + 1, SETTINGS_COUNT);
-        painter.draw_text(place.as_str(), RIGHT, FOOT_Y, 16, TEXT, 255, TextAlign::Right);
     }
 }
 

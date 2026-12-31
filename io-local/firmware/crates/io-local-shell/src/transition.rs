@@ -17,8 +17,9 @@ use io_local_ui::{VIEWPORT_CX, VIEWPORT_CY, VisualProps, depth};
 
 /// Something arrives, the same for the whole system ([`io_local_ui::motion::ms::IN`]).
 const IN_S: f32 = io_local_ui::motion::ms::IN as f32 / 1000.0;
-/// Duration of the Hub -> App spatial zoom transition: Apple's spring of 0.35 s, whole.
-pub const OPEN_APP_DURATION_S: f32 = 0.525;
+/// Duration of the Hub -> App spatial zoom transition: the spring iOS opens its own
+/// pages with (0.344 s, measured), whole.
+pub const OPEN_APP_DURATION_S: f32 = 0.516;
 
 /// Duration of the App -> Hub inverse shrink-back transition.
 pub const CLOSE_APP_DURATION_S: f32 = IN_S;
@@ -34,6 +35,15 @@ pub const SLEEP_COLLAPSE_DURATION_S: f32 = 0.24;
 
 /// Duration of the brisk `ShakeSleep` damped collapse transition (`0.22 s`).
 pub const SHAKE_SLEEP_DURATION_S: f32 = 0.22;
+
+/// Quanto si vede ancora di quello che se ne va, e quanto già di quello che arriva. Su una lente due scritte grandi una
+/// sopra l'altra non si leggono: la prima se ne va presto, e la seconda si accende quando il posto è quasi libero.
+fn esce(p: f32) -> f32 {
+    clamp01(1.0 - p * 2.0)
+}
+fn entra(p: f32) -> f32 {
+    clamp01((p - 0.12) * 2.0)
+}
 
 /// Semantic role of the currently active shell transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -263,7 +273,7 @@ impl TransitionDirector {
                 // Outgoing Hub gently scales slightly back & recedes in depth while fading out.
                 let p = EaseKind::Smooth.sample(raw);
                 let scale = lerp(1.0, 0.90, p);
-                let opacity = clamp01(1.0 - p);
+                let opacity = esce(p);
                 VisualProps::scaled_around(VIEWPORT_CX, VIEWPORT_CY, scale)
                     .with_opacity(opacity)
                     .with_depth(-1.2 * p)
@@ -272,7 +282,7 @@ impl TransitionDirector {
                 // Outgoing App shrinks smoothly back toward its launch anchor & fades out.
                 let p = EaseKind::Smooth.sample(raw);
                 let scale = lerp(1.0, 0.72, p);
-                let opacity = clamp01(1.0 - p);
+                let opacity = esce(p);
                 VisualProps::scaled_around(ax, ay, scale)
                     .with_opacity(opacity)
                     .with_depth(lerp(0.0, -1.5, p))
@@ -296,7 +306,7 @@ impl TransitionDirector {
             ShellTransitionMode::OpenApp | ShellTransitionMode::SwitchApp => {
                 // Incoming App expands smoothly from the anchor (`0.72 -> 1.0`) and fades in.
                 let p = EaseKind::Smooth.sample(raw);
-                let alpha = p;
+                let alpha = entra(p);
                 let scale = lerp(0.72, 1.0, p);
                 VisualProps::scaled_around(ax, ay, scale)
                     .with_opacity(alpha)
@@ -307,7 +317,7 @@ impl TransitionDirector {
                 let p = EaseKind::Smooth.sample(raw);
                 let scale = lerp(0.90, 1.0, p);
                 VisualProps::scaled_around(VIEWPORT_CX, VIEWPORT_CY, scale)
-                    .with_opacity(p)
+                    .with_opacity(entra(p))
                     .with_depth(lerp(-1.0, 0.0, p))
             }
             ShellTransitionMode::WakeActive => {

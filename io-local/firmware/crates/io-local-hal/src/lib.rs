@@ -20,6 +20,7 @@ pub mod psram_keep;
 pub mod psram_trial;
 pub mod silicon;
 pub mod time;
+pub mod trial;
 pub mod uart;
 pub mod uart2;
 

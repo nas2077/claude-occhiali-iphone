@@ -46,8 +46,8 @@ use io_local_icons::Icon;
 use io_local_protocol::AppPayload;
 use io_local_protocol::reader::{BookMeta, BookTextChunk, ReaderMessage, ReaderProgress};
 use io_local_ui::{
-    HitTable, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX, depth,
-    draw_progress_line, luma,
+    HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX, depth,
+    draw_progress_line, grande, luma, standby,
 };
 
 pub mod head_control;
@@ -88,9 +88,8 @@ pub const SAMPLE_CUE_TEXT: &str = "Prova: i tuoi testi arrivano dal telefono";
 /// App title displayed in clean standby mode before any Legado book is synced.
 pub const STANDBY_TITLE: &str = "Testi";
 /// Primary centered prompt displayed in clean standby mode.
-pub const STANDBY_PROMPT: &str = "Aspetto un testo dal telefono";
+pub const STANDBY_PROMPT: &str = "Mandane uno dal telefono";
 /// Concise secondary guidance displayed beneath the standby prompt.
-pub const STANDBY_SUBTITLE: &str = "Nell'app apri Testi e mandane uno";
 
 /// Top header vertical center (`14.0 px`).
 const HEADER_Y: f32 = 14.0;
@@ -197,6 +196,11 @@ const CROWN_SPEED_STEP_PX_S: f32 = 2.0;
 pub const PROGRESS_REPORT_STEP_PERMILLE: u16 = 20;
 /// Minimum cooldown between consecutive `SendReaderProgress` emissions (`0.25 s`).
 const PROGRESS_REPORT_COOLDOWN_S: f32 = 0.25;
+/// While the text moves, the position is told at least this often.
+pub const PROGRESS_REPORT_EVERY_S: f32 = 10.0;
+/// How much of the text before what is held is asked for at once: less than a phone sends in one
+/// piece, so that it reaches what is held.
+pub const BEFORE_BYTES: u32 = 300;
 /// Remaining scrollable pixels below viewport that triggers `RequestReaderChunk` prefetch (`4 lines`).
 const PREFETCH_THRESHOLD_PX: f32 = 4.0 * LINE_HEIGHT;
 /// Retry cooldown if an in-flight chunk request has not yet arrived (`1.5 s`).
@@ -338,9 +342,19 @@ pub struct ReaderApp {
     hud_idle_s: f32,
     hud_dimmed: bool,
     last_reported_permille: u16,
+    last_reported_offset: u32,
+    progress_since_s: f32,
+    /// Reading has just stopped: say where.
+    posizione_da_dire: bool,
     progress_cooldown_s: f32,
     requested_offset: Option<u32>,
     chunk_req_cooldown_s: f32,
+    /// How many times more to ask for the text before what is held; 0: it is not wanted.
+    prove_prima: u8,
+    /// The furthest text ever held: a piece from before that is a late answer, not a jump.
+    held_to: u32,
+    /// Le lettere alte e strette sanno scrivere tutto il testo tenuto qui: si legge con quelle, a tutta lente.
+    scrivibile: bool,
     /// C'è mentre si legge un testo mandato dall'app.
     leggio: Option<leggio::Leggio>,
 }
@@ -421,9 +435,15 @@ impl ReaderApp {
             hud_idle_s: 0.0,
             hud_dimmed: false,
             last_reported_permille: 0,
+            last_reported_offset: 0,
+            progress_since_s: 0.0,
+            posizione_da_dire: false,
             progress_cooldown_s: 0.0,
             requested_offset: None,
             chunk_req_cooldown_s: 0.0,
+            prove_prima: 0,
+            held_to: 0,
+            scrivibile: false,
             leggio: None,
         }
     }
@@ -655,7 +675,10 @@ impl ReaderApp {
 
     /// Active line height in pixels corresponding to [`Self::font_size_px`].
     #[inline]
-    pub const fn line_height(&self) -> f32 {
+    pub fn line_height(&self) -> f32 {
+        if let Some(h) = self.alte() {
+            return libm::roundf(h * standby::RIGA);
+        }
         match self.font_size_px {
             FONT_SIZE_SMALL_PX => 20.0,
             FONT_SIZE_LARGE_PX => 25.0,
@@ -846,11 +869,21 @@ impl ReaderApp {
         self.text_len = end;
     }
 
+    /// Quanto sono alte le maiuscole quando si legge a tutta lente; `None` per gli alfabeti che le lettere grandi non hanno.
+    pub(crate) fn alte(&self) -> Option<f32> {
+        self.leggio.filter(|_| self.scrivibile).map(|_| leggio::alte(self.font_size_px))
+    }
+
+    fn largo(&self) -> f32 {
+        if self.alte().is_some() { standby::RIGHT - standby::LEFT } else { CONTENT_W }
+    }
+
     fn rewrap_estimated(&mut self) {
+        self.scrivibile = grande::sa(self.text());
         let mut lines = Vec::new();
         {
             let text = self.text();
-            wrap::wrap_lines_estimated(text, CONTENT_W, self.font_size_px, &mut lines);
+            wrap::wrap_lines_estimated(text, self.largo(), self.font_size_px, &mut lines);
         }
         self.lines = lines;
         self.scroll_y = clamp(self.scroll_y, 0.0, self.max_scroll_y());
@@ -862,6 +895,7 @@ impl ReaderApp {
             self.scroll_y = 0.0;
             return;
         }
+        self.scrivibile = grande::sa(self.text());
         let lh = self.line_height();
         // Capture current top-line byte anchor before re-wrapping so reading position never jumps.
         let anchor: Option<(u16, f32)> = if self.scroll_y > 0.0 && !self.lines.is_empty() {
@@ -875,10 +909,12 @@ impl ReaderApp {
 
         let mut metrics =
             FastWrapMetrics::from_cjk(self.font_size_px, cjk_adv, self.cached_ascii_probes);
+        metrics.alte = self.alte();
+        let largo = self.largo();
         let mut lines = Vec::new();
         {
             let text = self.text();
-            wrap_lines_fast(backend, &mut metrics, text, CONTENT_W, &mut lines);
+            wrap_lines_fast(backend, &mut metrics, text, largo, &mut lines);
         }
         self.cached_ascii_probes = metrics.ascii_probes;
         self.cached_ascii_size_px = self.font_size_px;
@@ -991,7 +1027,42 @@ impl ReaderApp {
             }
         }
 
+        self.held_to = self.held_to.max(self.buf_end_offset());
         self.rewrap_estimated();
+        self.layout_dirty = true;
+        self.text_revision = self.text_revision.wrapping_add(1);
+    }
+
+    /// Put `extra`, which ends where the held text begins, before it. What is being read stays
+    /// where it is on the display; what no longer fits goes from the end, to be asked for again.
+    fn prepend_utf8(&mut self, extra: &str) {
+        let add = extra.len();
+        if add == 0 || add > TEXT_BUF_CAP / 2 {
+            return;
+        }
+        let anchor = match self.leggio {
+            Some(l) => l.parola,
+            None => {
+                let top = libm::floorf((self.scroll_y / self.line_height()).max(0.0)) as usize;
+                self.lines.get(top).map_or(0, |line| line.start as usize)
+            }
+        };
+        let row = self.riga_di(anchor);
+        let mut keep = self.text_len.min(TEXT_BUF_CAP - add);
+        if let Some(line) = self.lines.get(MAX_LINES - 48) {
+            keep = keep.min(line.start as usize);
+        }
+        if keep < self.text_len {
+            keep = self.lines.iter().rev().map(|line| line.start as usize).find(|&start| start <= keep).unwrap_or(0);
+        }
+        self.text_buf.copy_within(0..keep, add);
+        self.text_buf[..add].copy_from_slice(extra.as_bytes());
+        self.text_len = keep + add;
+        self.buf_start_offset -= add as u32;
+        self.leggio_allunga(add);
+        self.rewrap_estimated();
+        let moved = self.riga_di(anchor + add) as f32 - row as f32;
+        self.scroll_y = clamp(self.scroll_y + moved * self.line_height(), 0.0, self.max_scroll_y());
         self.layout_dirty = true;
         self.text_revision = self.text_revision.wrapping_add(1);
     }
@@ -1041,9 +1112,14 @@ impl ReaderApp {
         self.header_dirty = true;
         self.text_revision = self.text_revision.wrapping_add(1);
         self.last_reported_permille = self.progress_permille();
+        self.last_reported_offset = meta.cur_offset;
+        self.progress_since_s = 0.0;
+        self.posizione_da_dire = false;
         self.progress_cooldown_s = 0.0;
         self.requested_offset = None;
         self.chunk_req_cooldown_s = 0.0;
+        self.prove_prima = 0;
+        self.held_to = meta.cur_offset;
 
         if (meta.total_bytes == 0 || meta.cur_offset < meta.total_bytes)
             && cmds
@@ -1055,6 +1131,7 @@ impl ReaderApp {
         {
             self.requested_offset = Some(meta.cur_offset);
             self.chunk_req_cooldown_s = CHUNK_REQ_COOLDOWN_S;
+            self.leggio_chiesto();
         }
     }
 
@@ -1074,18 +1151,22 @@ impl ReaderApp {
             self.needs_pitch_calibration = true;
             self.total_bytes = chunk.offset.saturating_add(chunk.text.len() as u32);
             self.last_reported_permille = 0;
+            self.held_to = chunk.offset;
             self.header_dirty = true;
         } else if chunk.book_id != self.book_id {
             // Ignore stale chunk from a different book.
             return;
         }
 
-        if self.requested_offset == Some(chunk.offset) {
+        // A piece asked for from inside a letter begins up to three bytes later.
+        if self.requested_offset.is_some_and(|asked| chunk.offset.wrapping_sub(asked) < 4) {
             self.requested_offset = None;
             self.chunk_req_cooldown_s = 0.0;
         }
+        self.leggio_arrivato();
 
         let buf_end = self.buf_end_offset();
+        let chunk_end = chunk.offset.saturating_add(chunk.text.len() as u32);
         if self.text_len == 0 {
             self.buf_start_offset = chunk.offset;
             self.append_utf8(chunk.text.as_str());
@@ -1104,9 +1185,22 @@ impl ReaderApp {
                     self.append_utf8(&chunk.text.as_str()[start..]);
                 }
             }
+        } else if chunk.offset < self.buf_start_offset && chunk_end >= self.buf_start_offset {
+            // The text before what is held.
+            let before = (self.buf_start_offset - chunk.offset) as usize;
+            if let Some(before) = chunk.text.as_str().get(..before) {
+                self.prepend_utf8(before);
+                if self.prove_prima > 0 {
+                    self.prove_prima = 3;
+                }
+                self.leggio_salda();
+            }
+        } else if chunk.offset > buf_end && chunk.offset <= self.held_to {
+            // Late: asked for before the end of the text was given up for its beginning.
         } else {
             // Non-contiguous seek jump: replace buffer at new offset.
             self.buf_start_offset = chunk.offset;
+            self.held_to = chunk.offset;
             self.text_len = 0;
             self.lines.clear();
             self.scroll_y = 0.0;
@@ -1125,6 +1219,7 @@ impl ReaderApp {
         self.mode_flash_s = (self.mode_flash_s - dt).max(0.0);
         self.font_flash_s = (self.font_flash_s - dt).max(0.0);
         self.progress_cooldown_s = (self.progress_cooldown_s - dt).max(0.0);
+        self.progress_since_s = (self.progress_since_s + hud_dt).min(PROGRESS_REPORT_EVERY_S);
 
         if !self.hud_dimmed && hud_dt > 0.0 {
             self.hud_idle_s += hud_dt;
@@ -1135,7 +1230,7 @@ impl ReaderApp {
         }
 
         if self.chunk_req_cooldown_s > 0.0 {
-            self.chunk_req_cooldown_s = (self.chunk_req_cooldown_s - dt).max(0.0);
+            self.chunk_req_cooldown_s = (self.chunk_req_cooldown_s - hud_dt).max(0.0);
             if self.chunk_req_cooldown_s == 0.0 {
                 // Allow retrying if a BLE chunk packet was lost in transit.
                 self.requested_offset = None;
@@ -1143,7 +1238,7 @@ impl ReaderApp {
         }
 
         if self.leggio.is_some() {
-            self.passo_leggio(dt);
+            self.passo_leggio(dt, hud_dt);
             self.maybe_emit_telemetry(cmds);
             return;
         }
@@ -1250,21 +1345,53 @@ impl ReaderApp {
             return;
         }
 
-        // 1. Throttled progress report back to Companion Bookshelf (every >= 2% = 20‰).
+        // 1. Throttled progress report back to Companion Bookshelf: every >= 2% = 20‰, every ten
+        //    seconds while the text moves, and when reading stops.
         let permille = self.progress_permille();
+        let offset = self.current_byte_offset();
+        let time_to = self.progress_since_s >= PROGRESS_REPORT_EVERY_S && offset != self.last_reported_offset;
         let delta = permille.abs_diff(self.last_reported_permille);
         let reached_end = permille == 1000 && self.last_reported_permille < 1000;
-        if (delta >= PROGRESS_REPORT_STEP_PERMILLE || reached_end)
-            && self.progress_cooldown_s <= 0.0
+        if self.posizione_da_dire
+            || (delta >= PROGRESS_REPORT_STEP_PERMILLE || reached_end || time_to) && self.progress_cooldown_s <= 0.0
         {
             let progress = ReaderProgress {
                 book_id: self.book_id,
-                offset: self.current_byte_offset(),
+                offset,
                 progress_permille: permille,
             };
             if cmds.push(ShellCmd::SendReaderProgress(progress)).is_ok() {
                 self.last_reported_permille = permille;
+                self.last_reported_offset = offset;
+                self.progress_since_s = 0.0;
+                self.posizione_da_dire = false;
                 self.progress_cooldown_s = PROGRESS_REPORT_COOLDOWN_S;
+            }
+        }
+
+        // Going back towards the beginning of what is held: the text before it.
+        if self.leggio.is_none()
+            && self.buf_start_offset > 0
+            && (self.scroll_velocity < 0.0 || self.crown_scroll_spring.target() < self.crown_scroll_spring.value())
+            && self.scroll_y < leggio::RIGHE_PRIMA as f32 * self.line_height()
+        {
+            self.prove_prima = self.prove_prima.max(1);
+        }
+        if self.prove_prima > 0 {
+            let row = match self.leggio {
+                Some(l) => self.riga_di(l.parola),
+                None => (self.scroll_y / self.line_height()) as usize,
+            };
+            if self.buf_start_offset == 0 || row >= leggio::RIGHE_PRIMA {
+                self.prove_prima = 0;
+            } else if self.chunk_req_cooldown_s <= 0.0 && self.requested_offset.is_none() {
+                let offset = self.buf_start_offset.saturating_sub(BEFORE_BYTES);
+                if cmds.push(ShellCmd::RequestReaderChunk { book_id: self.book_id, offset }).is_ok() {
+                    self.prove_prima -= 1;
+                    self.requested_offset = Some(offset);
+                    self.chunk_req_cooldown_s = CHUNK_REQ_COOLDOWN_S;
+                }
+                return;
             }
         }
 
@@ -1287,46 +1414,17 @@ impl ReaderApp {
             {
                 self.requested_offset = Some(buf_end);
                 self.chunk_req_cooldown_s = CHUNK_REQ_COOLDOWN_S;
+                self.leggio_chiesto();
             }
         }
     }
 
     // --- Rendering helpers ---
 
-    /// Render a crisp, de-cardified Chinese standby screen when no Legado book is synced yet.
+    /// Senza un testo: come si comincia.
     fn render_standby<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>) {
-        painter.with_abs_depth(depth::CHROME, |p| {
-            p.draw_text(
-                STANDBY_TITLE,
-                CONTENT_X,
-                HEADER_Y,
-                HEADER_FONT_PX,
-                luma::DIM,
-                170,
-                TextAlign::Left,
-            );
-        });
-
         painter.with_abs_depth(depth::SURFACE, |p| {
-            p.draw_icon(Icon::AppReader, VIEWPORT_CX, 88.0, 24.0, 0.0, luma::DIM, 195);
-            p.draw_text(
-                STANDBY_PROMPT,
-                VIEWPORT_CX,
-                122.0,
-                BODY_FONT_PX,
-                luma::TEXT,
-                215,
-                TextAlign::Center,
-            );
-            p.draw_text(
-                STANDBY_SUBTITLE,
-                VIEWPORT_CX,
-                146.0,
-                HEADER_FONT_PX,
-                luma::DIM,
-                170,
-                TextAlign::Center,
-            );
+            standby::voce(p, 0.0, standby::Segno::Menu(MenuIcon::Reader), STANDBY_TITLE, STANDBY_PROMPT);
         });
     }
 
@@ -1351,6 +1449,9 @@ impl ReaderApp {
 
         painter.with_abs_depth(depth::SURFACE, |p| {
             p.with_clip(clip_rect, |p| {
+                if self.lines.is_empty() && self.senza_telefono() {
+                    return;
+                }
                 if self.lines.is_empty() {
                     p.draw_text(
                         "Arriva il testo...",
@@ -1397,6 +1498,10 @@ impl ReaderApp {
                     }
                 }
             });
+            if self.senza_telefono() && !self.paused {
+                // Sotto l'ultima parola che c'è non c'è altro testo.
+                p.draw_text(leggio::AVVISO, VIEWPORT_CX, 172.0, BODY_FONT_PX, luma::TEXT, 255, TextAlign::Center);
+            }
         });
 
         // Soft top/bottom waveguide gradient fade so scrolling lines dissolve cleanly into air.
@@ -1475,7 +1580,7 @@ impl ReaderApp {
                 };
                 (Icon::AppReader, sz_label)
             } else if let Some(l) = self.leggio {
-                match (self.paused, l.finito) {
+                match (self.paused || l.senza_telefono, l.finito) {
                     (_, true) => (Icon::Pause, "Finito"),
                     (true, _) => (Icon::Pause, "Fermo"),
                     _ => (Icon::Play, "Si legge"),
@@ -1966,17 +2071,28 @@ impl IoLocalApp for ReaderApp {
                     scroll_velocity: self.scroll_velocity,
                     roll_multiplier: self.roll_multiplier,
                 });
-                if self.leggio.is_some() {
+                if self.senza_telefono() && !self.paused {
+                    self.leggio_richiama();
+                    self.wake_hud();
+                } else if self.leggio.is_some() {
                     self.paused = !self.paused;
+                    self.posizione_da_dire = self.paused;
                     self.wake_hud();
                 } else {
                     self.set_mode(self.mode.toggle());
                 }
+                self.maybe_emit_telemetry(cmds);
+            }
+            AppInput::TempleTap if self.senza_telefono() && !self.paused => {
+                self.leggio_richiama();
+                self.wake_hud();
+                self.maybe_emit_telemetry(cmds);
             }
             AppInput::TempleTap => match self.mode {
                 ReaderMode::AutoRollSpeed => {
                     self.paused = !self.paused;
                     self.wake_hud();
+                    self.posizione_da_dire = self.paused;
                     if self.paused {
                         self.scroll_velocity = 0.0;
                     } else {
@@ -1987,6 +2103,7 @@ impl IoLocalApp for ReaderApp {
                         // Ramp smoothly from 0.0 instead of snapping velocity instantaneously.
                         self.scroll_velocity = 0.0;
                     }
+                    self.maybe_emit_telemetry(cmds);
                 }
                 ReaderMode::PitchFollow => {
                     self.recalibrate_pitch();
@@ -2099,6 +2216,7 @@ impl IoLocalApp for ReaderApp {
         hasher.write_bool(self.standby);
         hasher.write_u8(self.mode as u8);
         hasher.write_bool(self.paused);
+        hasher.write_bool(self.senza_telefono());
         hasher.write_bool(self.is_sample);
         hasher.write_u32(self.book_id);
         hasher.write_u32(self.total_bytes);
@@ -2192,6 +2310,10 @@ impl IoLocalApp for ReaderApp {
                 245.0,
             );
             self.header_dirty = false;
+        }
+
+        if self.alte().is_some() {
+            return self.disegna_leggio(painter);
         }
 
         // Sample smooth top/bottom reading HUD auto-fade opacity (`190 -> 60`).
@@ -2304,6 +2426,8 @@ struct FastWrapMetrics {
     size_px: u8,
     cjk_adv: f32,
     ascii_probes: [f32; ASCII_PROBE_COUNT],
+    /// Con le lettere alte ogni larghezza è quella vera.
+    alte: Option<f32>,
 }
 
 impl FastWrapMetrics {
@@ -2319,6 +2443,7 @@ impl FastWrapMetrics {
             size_px: size_px.max(1),
             cjk_adv,
             ascii_probes,
+            alte: None,
         }
     }
 
@@ -2357,6 +2482,10 @@ impl FastWrapMetrics {
         }
         if cp < 0x20 {
             return 0.0;
+        }
+        if let Some(h) = self.alte {
+            let mut b = [0; 4];
+            return grande::larga(ch.encode_utf8(&mut b), grande::Cifre::Alte, h);
         }
         if cp <= 0x7E {
             let bucket = match ch {

@@ -12,16 +12,15 @@ legacy-hud = [
     "io-local-gpu/legacy-bitmap-font",
     "dep:embedded-graphics",
     "dep:embedded-graphics-core",
-    "dep:heapless",
 ]
 
 [dependencies]
 io-local-anim = { workspace = true }
 io-local-icons = { workspace = true }
+heapless.workspace = true
 libm.workspace = true
 
 io-local-display = { workspace = true, optional = true }
 io-local-gpu = { workspace = true, optional = true }
 embedded-graphics = { workspace = true, optional = true }
 embedded-graphics-core = { workspace = true, optional = true }
-heapless = { workspace = true, optional = true }

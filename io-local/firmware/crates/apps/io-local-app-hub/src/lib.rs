@@ -1,18 +1,10 @@
 #![cfg_attr(not(test), no_std)]
-//! The app menu (`AppId::Hub`): a row of large icons, one per app, chosen by turning the head
-//! or the crown and opened with a press or a tap.
+//! Il menu (`AppId::Hub`): un rullo di voci, scelte con la corona o alzando e abbassando la testa, aperte con un clic.
 //!
-//! - The item chosen stands in corner brackets at peak brightness, one size up; its
-//!   neighbours are dimmer. The row moves under the head, smoothed so the sensor's small
-//!   steps are not seen in it, and a rail below has one stop an item and a caret that says
-//!   where the head is. The brackets glide from one item to the next; they do not jump.
-//! - [`menu`] holds everything that is decided (7 degrees an item, the dead zone, the
-//!   hysteresis, the hold while the head swings or the wearer walks, the ring of "Hold to
-//!   open", going home after 8 s); this file only draws it and passes inputs on.
-//! - Nothing is filled but dots and the caret, no line is thinner than 2 px, and text is 16,
-//!   19 or 22 px: the measures are those of the approved mock-ups (`screens.py`, `menu()`).
+//! La voce scelta sta al centro ed è grande quanto la lente; quella prima e quella dopo si intravedono sopra e sotto.
+//! [`menu`] contiene tutte le decisioni (sette gradi a voce, la tolleranza, la pausa mentre si cammina, l'anello di
+//! «tieni lo sguardo», il ritorno a casa dopo otto secondi); qui si disegna e si passano i comandi.
 
-use heapless::String;
 use io_local_anim::DefaultAnimBank;
 use io_local_app_sdk::tilt::part;
 use io_local_app_sdk::{
@@ -20,11 +12,9 @@ use io_local_app_sdk::{
     SystemSnapshot,
 };
 use io_local_protocol::system::{OrdineMenu, VOCI_MENU};
-use io_local_ui::motion::{Glide, MotionPolicy, Ms};
-use io_local_ui::{
-    HitTable, MenuIcon, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX,
-    VIEWPORT_W, draw_menu_icon, draw_rail_stop, draw_round_brackets, luma,
-};
+use io_local_ui::motion::MotionPolicy;
+use io_local_ui::standby::{self, Segno};
+use io_local_ui::{HitTable, MenuIcon, RenderBackend, StateHasher, StereoPainter, luma};
 
 pub mod menu;
 
@@ -64,9 +54,9 @@ pub const MENU_ITEMS: [MenuItem; 9] = [
     view(DashboardView::Live, MenuIcon::Live, "Dal vivo"),
     view(DashboardView::Agents, MenuIcon::Agents, "Agenti"),
     view(DashboardView::Day, MenuIcon::Day, "Giornata"),
-    app(AppId::Nav, MenuIcon::Navigation, "Navigatore"),
+    app(AppId::Nav, MenuIcon::Navigation, "Strada"),
     app(AppId::Reader, MenuIcon::Reader, "Testi"),
-    app(AppId::Hosted, MenuIcon::Apps, "App"),
+    app(AppId::Hosted, MenuIcon::Apps, "Le mie app"),
     app(AppId::Settings, MenuIcon::Settings, "Impostazioni"),
 ];
 
@@ -89,23 +79,8 @@ fn fila(scelta: &OrdineMenu) -> heapless::Vec<MenuItem, VOCI_MENU> {
 /// press too many goes home, not somewhere new.
 pub const MENU_START: u8 = 0;
 
-// The four brightness tiers of the design: 15, 11, 7 and 4 of the display's 15.
-const PEAK: u8 = luma::BRIGHT;
-const TEXT: u8 = luma::TEXT;
-const QUIET: u8 = luma::DIM;
-const TRACE: u8 = luma::SUBTLE;
-
-/// Pixels from one item to the next, and the key-content column outside which things fade.
-const PITCH: f32 = 150.0;
-const COLUMN_L: f32 = 56.0;
-const COLUMN_R: f32 = 484.0;
-const ICON_Y: f32 = 70.0;
-const LABEL_Y: f32 = 132.0;
-const RAIL_Y: f32 = 186.0;
-/// Nine stops from edge to edge of the column (it was 60 with eight). With more they come closer.
-const RAIL_GAP: f32 = 53.0;
-// The mock-up has 213, which cuts the descenders at the foot of the 220 px display.
-const HINT_Y: f32 = 210.0;
+/// Dove sta il segno della voce scelta: da lì nasce l'app che si apre.
+const ICON_X: f32 = 66.0;
 /// The row and the caret follow the head through a low-pass filter: two stages of this long
 /// each, so about a tenth of a second behind the head in all. Short enough to feel joined
 /// to the head, long enough that the sensor's steps (a tenth of a degree or two at a time,
@@ -123,11 +98,6 @@ pub struct HubApp {
     /// The filter's first stage.
     mid: f32,
     dwell: bool,
-    /// Where the brackets are, in items: they glide to the item chosen.
-    mark: Glide,
-    /// The time, in milliseconds since the menu was made, for the glide.
-    now: Ms,
-    part_ms: f32,
     policy: MotionPolicy,
 }
 
@@ -141,7 +111,7 @@ impl HubApp {
     pub fn new() -> Self {
         let mut menu = Menu::new();
         menu.open(MENU_ITEMS.len() as u8, MENU_START);
-        Self { menu, items: fila(&OrdineMenu::default()), shown: MENU_START as f32, mid: MENU_START as f32, dwell: false, mark: Glide::at(MENU_START as f32), now: 0, part_ms: 0.0, policy: MotionPolicy::Full }
+        Self { menu, items: fila(&OrdineMenu::default()), shown: MENU_START as f32, mid: MENU_START as f32, dwell: false, policy: MotionPolicy::Full }
     }
 
     /// The model behind the picture.
@@ -175,31 +145,22 @@ impl HubApp {
         self.menu.open(self.items.len() as u8, MENU_START);
         self.shown = MENU_START as f32;
         self.mid = self.shown;
-        self.mark.snap(MENU_START as f32);
     }
 
-    /// The brackets go to the item chosen, if they are not on their way there already.
-    fn follow(&mut self) {
-        let to = self.menu.selected() as f32;
-        if self.mark.target() != to {
-            self.mark.set(self.now, to, self.policy);
-        }
-    }
-
-    /// Where item `index` is drawn across the display.
-    pub fn item_x(&self, index: usize) -> f32 {
-        VIEWPORT_CX + (index as f32 - self.shown) * PITCH
+    /// Dove sta la voce `index`, dall'alto.
+    pub fn item_y(&self, index: usize) -> f32 {
+        standby::MID_Y + (index as f32 - self.shown) * standby::PASSO
     }
 
     fn easing(&self) -> bool {
-        libm::fabsf(self.menu.position() - self.shown) > 0.002 || self.mark.wants_frame(self.now)
+        libm::fabsf(self.menu.position() - self.shown) > 0.002
     }
 
     fn act(&mut self, event: MenuEvent, cmds: &mut ShellCmdQueue) {
         match event {
             MenuEvent::Open(index) => {
                 let index = (index as usize).min(self.items.len() - 1);
-                let anchor = (self.item_x(index), ICON_Y);
+                let anchor = (ICON_X, self.item_y(index));
                 let _ = cmds.push(match self.items[index].target {
                     MenuTarget::App(app) => ShellCmd::OpenApp { app, anchor },
                     MenuTarget::View(view) => ShellCmd::OpenDashboard(view),
@@ -254,16 +215,14 @@ impl IoLocalApp for HubApp {
         let event = match input {
             AppInput::CrownRotate(steps) if steps != 0 => self.menu.step(i32::from(steps)),
             AppInput::CrownPress | AppInput::TempleTap => self.menu.press(),
-            AppInput::ImuMotion { yaw_deg, yaw_rate_dps, pitch_rate_dps, .. } => {
-                // The sensor's yaw grows to the left; the row's items run to the right.
-                // The row is not moved here: it follows in `tick`, smoothed, so the sensor's
-                // uneven steps do not show.
-                self.menu.motion(-yaw_deg, -yaw_rate_dps, pitch_rate_dps, sys.hold_still)
+            AppInput::ImuMotion { pitch_deg, pitch_rate_dps, .. } => {
+                // Il rullo sale e scende, quindi lo muove la testa che si alza e si abbassa. Per il sensore il su è
+                // positivo, le voci invece scendono. Si muove in `tick`, addolcito: i gradini del sensore non si vedono.
+                self.menu.motion(-pitch_deg, -pitch_rate_dps, pitch_rate_dps, sys.hold_still)
             }
             _ => MenuEvent::None,
         };
         self.policy = sys.motion;
-        self.follow();
         self.act(event, cmds);
     }
 
@@ -279,12 +238,7 @@ impl IoLocalApp for HubApp {
         }
         self.dwell = sys.dwell_open;
         self.policy = sys.motion;
-        self.part_ms += dt_s.min(3600.0) * 1000.0;
-        let whole = self.part_ms as u32;
-        self.part_ms -= whole as f32;
-        self.now += whole as Ms;
         let event = self.menu.tick(dt_s, self.dwell && !sys.hold_still);
-        self.follow();
         self.act(event, cmds);
         let to = self.menu.position();
         if self.policy == MotionPolicy::Reduced {
@@ -307,7 +261,6 @@ impl IoLocalApp for HubApp {
         hasher.write_u8(AppId::Hub.as_u8());
         hasher.write_u8(self.menu.selected());
         hasher.write_f32_quantized(self.shown, 0.004);
-        hasher.write_f32_quantized(self.mark.value(self.now), 0.004);
         hasher.write_f32_quantized(self.menu.ring().unwrap_or(-1.0), 0.008);
         hasher.write_bool(self.menu.walking());
     }
@@ -320,81 +273,15 @@ impl IoLocalApp for HubApp {
         _hits: &mut HitTable<32>,
     ) {
         let sel = self.selected_index();
-        let ring = self.menu.ring();
-
         for (index, item) in self.items.iter().enumerate() {
-            let x = self.item_x(index);
-            if !(-40.0..=VIEWPORT_W + 40.0).contains(&x) {
-                continue;
-            }
-            let away = libm::fabsf(index as f32 - self.shown);
-            let on = index == sel;
-            let (mut tone, size) = if on {
-                (PEAK, 64.0 - 14.0 * (away * 1.6).min(1.0))
-            } else if away < 1.0 {
-                (if away < 0.75 { TEXT } else { QUIET }, 44.0 + 10.0 * (1.0 - away))
-            } else {
-                (QUIET, 40.0)
-            };
-            if !on && (ring.is_some() || !(COLUMN_L..=COLUMN_R).contains(&x)) {
-                tone = TRACE;
-            }
-            draw_menu_icon(painter, item.icon, x, ICON_Y, size, if on { 3.0 } else { 2.4 }, tone, 255);
-            painter.draw_text(item.label, x, LABEL_Y, if on { 22 } else { 19 }, tone, 255, TextAlign::Center);
-            if !on {
-                continue;
-            }
-            match ring {
-                // The only ring, and the only arc that moves: this item is about to open.
-                Some(full) => {
-                    painter.stroke_circle(x, ICON_Y, 48.0, 2.0, TRACE, 255);
-                    painter.stroke_arc(
-                        x,
-                        ICON_Y,
-                        48.0,
-                        -core::f32::consts::FRAC_PI_2,
-                        core::f32::consts::TAU * full,
-                        4.0,
-                        PEAK,
-                        255,
-                    );
-                }
-                None => {
-                    // The brackets, where they have glided to along the row.
-                    let x = VIEWPORT_CX + (self.mark.value(self.now) - self.shown) * PITCH;
-                    draw_round_brackets(painter, x - 74.0, 18.0, x + 74.0, 158.0, 12.0, 5.0, 2.0, PEAK, 255);
-                }
-            }
+            standby::voce(painter, index as f32 - self.shown, Segno::Menu(item.icon), item.label, "");
         }
-
-        // The rail: where the head is among the items.
-        let gap = RAIL_GAP.min(424.0 / (self.items.len() as f32 - 1.0).max(1.0));
-        let first = VIEWPORT_CX - (self.items.len() as f32 - 1.0) * 0.5 * gap;
-        let last = first + (self.items.len() as f32 - 1.0) * gap;
-        painter.stroke_line(first, RAIL_Y, last, RAIL_Y, 2.0, true, TRACE, 255);
-        for index in 0..self.items.len() {
-            draw_rail_stop(painter, first + index as f32 * gap, RAIL_Y, index == sel, PEAK, QUIET);
+        // «Tieni lo sguardo per aprire»: l'anello si chiude attorno al segno, e quando è chiuso si apre.
+        if let Some(full) = self.menu.ring() {
+            let y = self.item_y(sel);
+            painter.stroke_circle(ICON_X, y, 54.0, 3.0, luma::SUBTLE, 255);
+            painter.stroke_arc(ICON_X, y, 54.0, -core::f32::consts::FRAC_PI_2, core::f32::consts::TAU * full, 5.0, luma::BRIGHT, 255);
         }
-        let head = first + self.shown * gap;
-        painter.fill_poly(
-            &[(head - 7.0, RAIL_Y - 20.0), (head + 7.0, RAIL_Y - 20.0), (head, RAIL_Y - 10.0)],
-            PEAK,
-            255,
-        );
-
-        // One line of words. Captions are never dimmer than the text tier.
-        let mut opening = String::<48>::new();
-        let hint = if ring.is_some() {
-            let _ = opening.push_str("Apro ");
-            let _ = opening.push_str(self.items[sel].label);
-            let _ = opening.push_str("  \u{b7}  guarda altrove per annullare");
-            opening.as_str()
-        } else if self.menu.walking() {
-            "Cammini  \u{b7}  scegli con la rotella"
-        } else {
-            "Premi: apri  \u{b7}  due volte: IA"
-        };
-        painter.draw_text(hint, VIEWPORT_CX, HINT_Y, 16, TEXT, 255, TextAlign::Center);
     }
 }
 

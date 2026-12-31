@@ -85,7 +85,7 @@ struct IAView: View {
         }
         if let scheda = schede.latest {
             GroupName("L’ultima cosa detta sulla lente")
-            Lente { Text(scheda.text).font(.title3.weight(.medium)) }
+            Lente { Text(scheda.text).font(.lente(21)).lineSpacing(5) }
         }
     }
 
@@ -294,7 +294,7 @@ private struct ContiPannello: View {
     private func sotto(_ ia: IA) -> String {
         if conti.entra == ia { return "Finisci sulla pagina di \(ia.nome)" }
         switch conti.stato(ia) {
-        case .fuori: return ia == .claude ? "Col tuo abbonamento Claude" : "Col tuo abbonamento Plus o Pro"
+        case .fuori: return ia == .claude ? "Abbonamento Claude" : "Abbonamento Plus o Pro"
         case .controllo: return "Collegato"
         case .dentro(let chi): return conti.quale == ia ? "Risponde adesso" : chi.isEmpty ? "Collegato" : "Collegato, tocca per usarlo"
         }

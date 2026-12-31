@@ -15,6 +15,8 @@ use io_local_protocol::reader::{ReaderMessage, ReaderProgress};
 use io_local_protocol::system::{
     Azione, ClockSync, Gesti, HandoffCmd, OwnSettings, PhoneState, SettingsSync, SystemMessage, WakeMode,
 };
+use io_local_ui::grande::{self, Cifre};
+use io_local_ui::standby;
 use io_local_ui::{
     DirtyTracker, HitTable, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, Tilt25D,
     VIEWPORT_CX, VIEWPORT_CY, depth, luma,
@@ -41,6 +43,8 @@ struct RecordedStrokeLine {
 struct RecordingBackend {
     clears: usize,
     text_draws: std::vec::Vec<(std::string::String, f32, f32, f32, u8)>,
+    /// Big condensed writings: text, left, baseline, capital height, light.
+    big_draws: std::vec::Vec<(std::string::String, f32, f32, f32, u8)>,
     icon_draws: std::vec::Vec<(Icon, f32, f32, f32, u8)>,
     radial_dims: std::vec::Vec<(f32, f32, f32, f32, f32)>,
     fill_rects: std::vec::Vec<(RectF, f32, u8, u8, f32)>,
@@ -169,6 +173,9 @@ impl RenderBackend for RecordingBackend {
     ) {
         self.text_draws
             .push((std::string::String::from(text), x, y, self.cur_depth, alpha));
+    }
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, _cifre: Cifre, luma: u8, _alpha: u8) {
+        self.big_draws.push((std::string::String::from(text), x, base, h, luma));
     }
     fn draw_text_sweep(
         &mut self,
@@ -953,7 +960,7 @@ fn an_app_arrives_and_leaves_in_apples_time_and_a_dark_display_comes_on_whole() 
     let mut shell = IoLocalShell::new_active(&mut reg);
     assert!(!shell.transitions().is_active(), "whole from the first picture");
     shell.open_settings(&mut reg);
-    assert!((524..=526).contains(&took(&mut shell, &mut reg)));
+    assert!((516..=518).contains(&took(&mut shell, &mut reg)));
     shell.open_menu(&mut reg);
     assert!((374..=376).contains(&took(&mut shell, &mut reg)));
 
@@ -1643,7 +1650,7 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
         NotifyAppKind::WeChat,
         4500,
     )));
-    step_and_render(&mut shell, &mut reg, &mut backend, 35, 0.016);
+    step_and_render(&mut shell, &mut reg, &mut backend, 60, 0.016);
 
     backend.fill_rects.clear();
     backend.text_draws.clear();
@@ -1651,16 +1658,12 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
         let mut painter = StereoPainter::new(&mut backend);
         shell.render(&mut painter, &mut reg);
     }
-    // The banner is a black band right across the lens that nothing shows through, and the
-    // page under it is dimmed by black laid over the rest.
+    // The message takes the whole lens: black right across it, and the page under it is not drawn.
     let has_padded_toast_matte = backend.fill_rects.iter().any(|&(r, _, lu, alpha, _)| {
-        lu == luma::BG && alpha == 255 && r.x <= 0.0 && r.right() >= 540.0 && r.y <= 0.0 && r.bottom() >= TOAST_H - 0.5
+        lu == luma::BG && alpha == 255 && r.x <= 0.0 && r.right() >= 540.0 && r.y <= 0.0 && r.bottom() >= 219.5
     });
-    assert!(has_padded_toast_matte, "a banner must have an opaque black band right across the lens");
-    let page_dimmed = backend.fill_rects.iter().any(|&(r, _, lu, alpha, _)| {
-        lu == luma::BG && (100..255).contains(&alpha) && r.x <= 0.0 && r.right() >= 540.0 && r.bottom() >= 220.0
-    });
-    assert!(page_dimmed, "the page under a banner must be dimmed");
+    assert!(has_padded_toast_matte, "a message must have an opaque black screen right across the lens");
+    assert!(shell.system().covered_px >= 219, "the page under a message is left out, covered {}", shell.system().covered_px);
 
     // Clear toast so we isolate Long-Press Charge Ring over Quick Panel
     shell.on_notify_message(NotifyMessage::Dismiss(NotificationDismiss { id: 202 }));
@@ -1675,6 +1678,7 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
     backend.fill_rects.clear();
     backend.fill_circles.clear();
     backend.text_draws.clear();
+    backend.big_draws.clear();
     {
         let mut painter = StereoPainter::new(&mut backend);
         shell.render(&mut painter, &mut reg);
@@ -1692,27 +1696,17 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
         "Quick Panel 'Focus' text must dim strongly during hold, got alpha={focus_label_alpha}"
     );
 
-    // Charge ring MUST emit a dark matte circular disk (`r >= 35 px`) and dark matte caption pill
-    let has_ring_matte_disk = backend.fill_circles.iter().any(|&(_, _, r, lu, alpha, d)| {
-        lu == luma::BG && alpha >= 180 && (d - depth::HOVER).abs() < 1e-3 && r >= 34.0
+    // Holding on takes the whole lens: opaque black over everything, then the ring round its
+    // sign and what letting it close will do, in big letters, inside the lens.
+    let covers = backend.fill_rects.iter().any(|&(r, _, lu, alpha, d)| {
+        lu == luma::BG && alpha == 255 && (d - depth::HOVER).abs() < 1e-3 && r.x <= 0.0 && r.y <= 0.0 && r.right() >= 540.0 && r.bottom() >= 220.0
     });
-    assert!(
-        has_ring_matte_disk,
-        "Charge ring must draw a dark circular matte disk on depth::HOVER"
-    );
-
-    let has_caption_matte_pill = backend.fill_rects.iter().any(|&(r, rad, lu, alpha, d)| {
-        lu == luma::BG
-            && alpha >= 190
-            && (d - depth::HOVER).abs() < 1e-3
-            && rad >= 8.0
-            && r.w >= 60.0
-            && r.h >= 16.0
-    });
-    assert!(
-        has_caption_matte_pill,
-        "Charge ring must draw a dark matte capsule pill behind its caption on depth::HOVER"
-    );
+    assert!(covers, "Charge ring must lie on an opaque black screen on depth::HOVER");
+    let label = shell.current_long_press_target().label();
+    let (_, x, base, h, lu) = backend.big_draws.iter().find(|draw| draw.0 == label).expect("the ring says what it will do").clone();
+    assert_eq!(lu, luma::BRIGHT);
+    assert!(h > 40.0 && x > 66.0 + 44.0 && x + grande::larga(label, Cifre::Alte, h) <= standby::RIGHT + 0.01, "{x} {h}");
+    assert!(base - h >= 0.0 && base <= 220.0 && ((base - h * 0.5) - standby::MID_Y).abs() < 3.0, "{base} {h}");
 }
 
 #[test]
@@ -2121,7 +2115,7 @@ fn stray_discrete_inputs_are_consumed_during_active_long_press_hold() {
 }
 
 #[test]
-fn toast_countdown_progress_bar_animates_smoothly_at_60hz_then_returns_to_idle() {
+fn a_message_is_still_while_it_is_read_and_goes_when_its_time_is_up() {
     let mut reg = MockRegistry::default();
     let mut shell = IoLocalShell::new_active(&mut reg);
     let mut backend = RecordingBackend::default();
@@ -2151,69 +2145,25 @@ fn toast_countdown_progress_bar_animates_smoothly_at_60hz_then_returns_to_idle()
     );
     assert!(shell.toast().remaining_s() > 0.6);
 
-    // Even AFTER the slide-in spring has settled, the bottom countdown hairline MUST keep
-    // animation active, mutate the fine-grained state hash every 60 Hz frame, stay at <=16 ms
-    // sleep cadence, and shrink smoothly on every frame!
-    let mut prev_hash = shell.compute_state_hash(&reg);
-    let mut prev_bar_w = f32::INFINITY;
+    // Nothing runs out on the lens: once it is down it is one still picture, nothing is drawn
+    // again, and the next wake is when its time is up.
+    let still = shell.compute_state_hash(&reg);
     for frame in 0..20 {
         shell.tick(1.0 / 60.0, &mut reg);
-        assert!(
-            shell.toast().is_animating(),
-            "toast must report is_animating() == true while visibly counting down (frame {frame})"
-        );
-        assert!(
-            shell.has_active_animations(),
-            "shell must report has_active_animations() == true during countdown (frame {frame})"
-        );
-        let cur_hash = shell.compute_state_hash(&reg);
-        assert_ne!(
-            cur_hash, prev_hash,
-            "state hash must invalidate on every 60 Hz frame as bar_w_q4 shrinks (frame {frame})"
-        );
-        prev_hash = cur_hash;
-        assert!(
-            shell.needs_render(&reg),
-            "needs_render() must be true on every 60 Hz countdown frame (frame {frame})"
-        );
-        assert!(
-            shell.recommended_sleep_ms() <= DirtyTracker::DEFAULT_ACTIVE_FRAME_MS,
-            "recommended_sleep_ms() must stay at 60 Hz (<=16 ms) during countdown, got {}",
-            shell.recommended_sleep_ms()
-        );
-
-        backend.stroke_lines.clear();
-        {
-            let mut painter = StereoPainter::new(&mut backend);
-            shell.render(&mut painter, &mut reg);
-        }
-        // After rendering, recommended_sleep_ms() must stay at 16 ms (~60 Hz) for smooth pacing.
-        assert_eq!(
-            shell.recommended_sleep_ms(),
-            DirtyTracker::DEFAULT_ACTIVE_FRAME_MS
-        );
-        // The line that runs out is drawn under the message, at y = TOAST_H - 6, at the Text tier
-        let bar_line = backend
-            .stroke_lines
-            .iter()
-            .find(|l| {
-                (l.y0 - (TOAST_H - 6.0)).abs() < 0.2
-                    && l.luma == luma::TEXT
-                    && (l.depth - depth::ELEVATED).abs() < 1e-3
-            })
-            .expect("bottom TTL countdown hairline must be rendered");
-        let bar_w = bar_line.x1 - bar_line.x0;
-        assert!(
-            bar_w < prev_bar_w - 0.5,
-            "countdown hairline must shrink smoothly each frame (prev={prev_bar_w}, cur={bar_w})"
-        );
-        prev_bar_w = bar_w;
+        assert!(!shell.toast().is_animating(), "frame {frame}");
+        assert!(!shell.has_active_animations(), "frame {frame}");
+        assert_eq!(shell.compute_state_hash(&reg), still, "frame {frame}");
+        assert!(!shell.needs_render(&reg), "frame {frame}");
+        let left_ms = (shell.toast().remaining_s() * 1000.0).ceil() as u32;
+        assert_eq!(shell.recommended_sleep_ms(), left_ms, "frame {frame}");
     }
 
-    // Advance through remaining TTL + slide-out until hidden, then confirm clean return to idle!
+    // Sleeping exactly that long is enough: the message goes, then clean return to idle.
+    let sleep_s = shell.recommended_sleep_ms() as f32 / 1000.0;
+    shell.tick(sleep_s, &mut reg);
+    assert!(!shell.toast().is_presenting());
     step_and_render(&mut shell, &mut reg, &mut backend, 140, 1.0 / 60.0);
     assert!(!shell.toast().is_visible());
-    assert!(!shell.toast().is_presenting());
     assert!(!shell.toast().is_animating());
     assert!(!shell.has_active_animations());
     assert!(!shell.needs_render(&reg));
@@ -2279,9 +2229,8 @@ fn toast_renders_merged_16x16_bitmap_icon_and_falls_back_when_none_or_empty() {
         .collect();
 
     let pitch = TOAST_ICON_PIXEL_PITCH;
-    let rect_x = VIEWPORT_CX - TOAST_W * 0.5;
-    let icon_cx = rect_x + 11.0;
-    let icon_cy = 26.0;
+    let icon_cx = standby::LEFT + 17.0;
+    let icon_cy = 36.0;
     let ox = icon_cx - 8.0 * pitch;
     let oy = icon_cy - 8.0 * pitch;
 
@@ -2520,13 +2469,8 @@ fn a_banner_of_the_glasses_own_wakes_the_display_and_a_press_puts_it_away() {
 }
 
 // ============================================================================
-// Banners for cards: over whatever is showing, replaced by a newer one, and as tall as the words
+// Banners for cards: over whatever is showing, replaced by a newer one, and holding all the words
 // ============================================================================
-
-/// Ten pixels a character.
-fn ten_px(text: &str) -> f32 {
-    text.chars().count() as f32 * 10.0
-}
 
 #[test]
 fn a_card_gets_a_banner_while_the_display_is_on_and_a_newer_one_takes_its_place() {
@@ -2575,30 +2519,42 @@ fn a_card_wakes_the_display_when_it_is_asleep() {
     assert!(!shell.toast().is_visible() && !shell.should_power_display());
 }
 
+/// A card's message on the lens once it is down: the big writings under the line that says who.
+fn message_lines(words: &str) -> std::vec::Vec<(std::string::String, f32, f32, f32, u8)> {
+    let mut reg = MockRegistry::default();
+    let mut shell = IoLocalShell::new_active(&mut reg);
+    let mut backend = RecordingBackend::default();
+    shell.on_notify_message(NotifyMessage::Toast(own_card_toast("Card", words, 16_000)));
+    step_and_render(&mut shell, &mut reg, &mut backend, 75, 1.0 / 60.0);
+    let mut lens = RecordingBackend::default();
+    shell.render(&mut StereoPainter::new(&mut lens), &mut reg);
+    let lines: std::vec::Vec<_> = lens.big_draws.into_iter().filter(|draw| draw.2 > 60.0).collect();
+    // Whatever it says, every line is on the lens, inside its margins, and clear of the next.
+    for (text, x, base, h, _) in &lines {
+        let right = x + grande::larga(text, Cifre::Alte, *h);
+        assert!(*x >= standby::LEFT && right <= standby::RIGHT + 0.01 && base - h >= 60.0 && *base <= 220.0, "{text}: {x} {right} {base} {h}");
+    }
+    assert!(lines.windows(2).all(|pair| pair[1].2 - pair[1].3 >= pair[0].2), "{lines:?}");
+    lines
+}
+
 #[test]
-fn a_banner_breaks_its_words_between_words_and_grows_to_hold_them() {
-    // One line stays one line, the height it always was.
-    let lines = wrap_toast_text("Dentist at 4", TOAST_TEXT_W, &ten_px);
-    assert_eq!((lines.len(), lines[0].as_str()), (1, "Dentist at 4"));
-    assert_eq!(toast_height(1), TOAST_H);
-    assert_eq!(toast_height(0), TOAST_H);
-    // 160 bytes at 39 characters a line: five lines, every word kept, none wider than the bar.
-    let answer = "Claude: The Columbia River is about 1,243 miles long. It starts in British Columbia, runs through Washington, and reaches the Pacific at Astoria in Oregon.";
-    let lines = wrap_toast_text(answer, TOAST_TEXT_W, &ten_px);
-    assert_eq!(lines.len(), 5, "{lines:?}");
-    assert!(lines.iter().all(|line| ten_px(line) <= TOAST_TEXT_W && !line.starts_with(' ') && !line.ends_with(' ')), "{lines:?}");
-    assert_eq!(lines.iter().map(|line| line.as_str()).collect::<std::vec::Vec<_>>().join(" "), answer);
-    assert_eq!(toast_height(lines.len()), TOAST_H + 4.0 * TOAST_LINE_STEP);
-    // More than five lines: five are shown and the last ends in dots, still inside the bar.
-    let long = "word ".repeat(60);
-    let lines = wrap_toast_text(&long, TOAST_TEXT_W, &ten_px);
-    assert_eq!(lines.len(), TOAST_MAX_LINES);
-    assert!(lines[TOAST_MAX_LINES - 1].ends_with("...") && ten_px(&lines[TOAST_MAX_LINES - 1]) <= TOAST_TEXT_W, "{lines:?}");
-    assert_eq!(toast_height(99), TOAST_H + (TOAST_MAX_LINES - 1) as f32 * TOAST_LINE_STEP);
-    // A single word wider than the bar is cut to fit; nothing at all gives no line.
-    let lines = wrap_toast_text(&"x".repeat(200), TOAST_TEXT_W, &ten_px);
-    assert!(!lines.is_empty() && lines.iter().all(|line| ten_px(line) <= TOAST_TEXT_W), "{lines:?}");
-    assert!(wrap_toast_text("   ", TOAST_TEXT_W, &ten_px).is_empty());
+fn a_banner_breaks_its_words_between_words_and_shrinks_them_to_hold_them_all() {
+    // Few words: one line, as large as it goes.
+    let short = message_lines("Dentist at 4");
+    assert_eq!(short.iter().map(|line| line.0.as_str()).collect::<std::vec::Vec<_>>(), ["Dentist at 4"]);
+    // Many: more lines and smaller letters, every word kept.
+    let answer = "The Columbia River is about 1,243 miles long. It starts in British Columbia, runs through Washington, and reaches the Pacific at Astoria in Oregon.";
+    let lines = message_lines(answer);
+    assert!(lines.len() > 1 && lines[0].3 < short[0].3, "{lines:?}");
+    assert!(lines.iter().all(|line| !line.0.starts_with(' ') && !line.0.ends_with(' ')), "{lines:?}");
+    assert_eq!(lines.iter().map(|line| line.0.as_str()).collect::<std::vec::Vec<_>>().join(" "), answer);
+    // More than the lens holds: the last line ends in dots, still inside.
+    let lines = message_lines(&"WWWWW ".repeat(60));
+    assert!(lines.last().unwrap().0.ends_with('\u{2026}'), "{lines:?}");
+    // A single word wider than the lens is broken to fit; nothing at all gives no line.
+    assert!(!message_lines(&"x".repeat(200)).is_empty());
+    assert!(message_lines("   ").is_empty());
     // The words of a card are kept whole in the banner, and anything that is not text is left out.
     let toast = own_card_toast("Card", &format!("{}\u{1f}x", "é".repeat(130)), 9_000);
     assert_eq!((toast.id, toast.ttl_ms, toast.sender.as_str()), (io_local_app_sdk::OWN_TOAST_ID, 9_000, "Card"));
@@ -2743,6 +2699,7 @@ fn the_glasses_own_settings_are_changed_one_at_a_time_from_the_phone_and_answere
         hold_to_open: Some(false),
         extra_memory: Some(true),
         extra_memory_note: 2,
+        cifre: Some(0),
     };
     // Asked, nothing is changed.
     shell.on_system_message(SystemMessage::OwnSettings(OwnSettings::default()), &mut reg);
@@ -2762,7 +2719,7 @@ fn the_glasses_own_settings_are_changed_one_at_a_time_from_the_phone_and_answere
         ..OwnSettings::default()
     };
     shell.on_system_message(SystemMessage::OwnSettings(firm), &mut reg);
-    let now = OwnSettings { look_around: Some(false), extra_memory_note: 2, ..firm };
+    let now = OwnSettings { look_around: Some(false), extra_memory_note: 2, cifre: Some(0), ..firm };
     assert_eq!(
         shell.drain_outbound().as_slice(),
         &[ShellOutbound::ApplyHardwareSetting(HardwareSetting::CrownLevel(2)), ShellOutbound::TellOwnSettings(now)]
@@ -2857,4 +2814,65 @@ fn il_ritorno_all_originale_chiesto_dall_app_parte() {
     let (mut shell, mut reg) = coi_gesti(Gesti::default());
     shell.on_system_message(SystemMessage::TornaOriginale, &mut reg);
     assert_eq!(shell.drain_outbound().as_slice(), &[ShellOutbound::RequestStockRollback]);
+}
+
+#[test]
+fn an_update_holds_one_still_page_over_everything_and_gives_back_what_was_there() {
+    let mut reg = MockRegistry::default();
+    let mut shell = IoLocalShell::new_active(&mut reg);
+    let mut backend = RecordingBackend::default();
+    shell.on_notify_message(NotifyMessage::Toast(sample_toast(1, NotifyAppKind::Generic, 5_000)));
+    step_and_render(&mut shell, &mut reg, &mut backend, 60, 0.016);
+
+    shell.show_update(true);
+    assert!(shell.needs_render(&reg));
+    let mut page = RecordingBackend::default();
+    shell.render(&mut StereoPainter::new(&mut page), &mut reg);
+    let said: std::vec::Vec<&str> = page.big_draws.iter().map(|draw| draw.0.as_str()).collect();
+    assert_eq!(said, [crate::UPDATE_LINE, crate::UPDATE_TITLE]);
+    assert!(page.text_draws.is_empty() && page.icon_draws.is_empty());
+    // One under the other in one column, as much room above the two as below.
+    let (line, title) = (&page.big_draws[0], &page.big_draws[1]);
+    assert!((line.1 - title.1).abs() < 4.0 && line.2 - line.3 > title.2, "{:?}", page.big_draws);
+    let (above, below) = (title.2 - title.3, 220.0 - line.2);
+    assert!(above > 0.0 && below > 0.0 && (above - below).abs() <= 5.0, "{above} {below}");
+
+    // Given up: what was there is drawn again, and stays for whoever was watching.
+    shell.advance_clock(60.0);
+    shell.show_update(false);
+    assert!(shell.needs_render(&reg));
+    let mut back = RecordingBackend::default();
+    shell.tick(0.016, &mut reg);
+    assert_eq!(shell.power_state(), PowerState::Active);
+    shell.render(&mut StereoPainter::new(&mut back), &mut reg);
+    assert!(!back.big_draws.iter().any(|draw| draw.0 == crate::UPDATE_TITLE));
+
+    // A dark display stays dark.
+    shell.handle_input(ShellInput::TempleFolded(true), &mut reg);
+    shell.show_update(true);
+    assert!(!shell.should_power_display());
+    let mut dark = RecordingBackend::default();
+    shell.render(&mut StereoPainter::new(&mut dark), &mut reg);
+    assert!(dark.text_draws.is_empty() && dark.big_draws.is_empty());
+}
+
+#[test]
+fn a_press_let_go_with_the_ring_already_there_still_opens_what_it_would() {
+    let mut reg = MockRegistry::default();
+    let mut shell = IoLocalShell::new_active(&mut reg);
+    // From 0.4 s to 0.58 s the ring fills, then the crown is let go: a click, says the button.
+    for _ in 0..9 {
+        shell.handle_input(ShellInput::CrownHoldProgress { holding: true, dt_s: 0.02 }, &mut reg);
+        shell.tick(0.02, &mut reg);
+    }
+    assert!(shell.charge_ring().is_visible());
+    shell.handle_input(ShellInput::CrownHoldProgress { holding: false, dt_s: 0.0 }, &mut reg);
+    reg.pending_cmd = Some(ShellCmd::OpenApp { app: AppId::Reader, anchor: (180.0, 120.0) });
+    shell.handle_input(ShellInput::CrownFirstPress, &mut reg);
+    shell.handle_input(ShellInput::CrownPressSettled, &mut reg);
+    assert_eq!(shell.active_app(), AppId::Reader);
+    for _ in 0..80 {
+        shell.tick(0.016, &mut reg);
+    }
+    assert!(!shell.charge_ring().is_visible());
 }

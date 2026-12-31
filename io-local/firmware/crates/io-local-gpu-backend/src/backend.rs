@@ -11,6 +11,7 @@ use io_local_gpu::{
     GpuError, ImageMode, Matrix3, PathBuf, PatternPad, Quality, Rect, SourceDesc, SourceFormat,
 };
 use io_local_icons::{Icon, TransformSink};
+use io_local_ui::grande::{self, Cifre};
 use io_local_ui::{RectF, RenderBackend, TextAlign, Tilt25D, VIEWPORT_H, VIEWPORT_W};
 
 use crate::icon_sink::{GpuIconSink, ICON_PATH_WORDS};
@@ -19,6 +20,30 @@ use crate::textures::RADIAL_MASK_INNER_FACTOR;
 /// Maximum polygon vertices accepted in a single [`PathBuf`] by [`RenderBackend::fill_poly`]
 /// (`84 × 3 + 2 = 254 <= 256` words, safely exceeding `StereoPainter::MAX_POLY_VERTS = 64`).
 const FILL_POLY_PATH_WORDS: usize = 256;
+/// Il foglio delle lettere piccole: due scaffali della misura più alta, tre o quattro di quella delle righe d'accompagnamento.
+pub const LETTERE_W: usize = 512;
+pub const LETTERE_H: usize = 112;
+pub type FoglioLettere = crate::lettere::Lettere<LETTERE_W, LETTERE_H>;
+
+/// La lettera più lunga da disegnare sta in queste parole (provato in `tests.rs`).
+pub(crate) const LETTERA_WORDS: usize = 400;
+
+/// Il contorno di una lettera, nel formato del chip grafico.
+struct InPath<'p>(&'p mut PathBuf<ICON_PATH_WORDS>);
+impl grande::Penna for InPath<'_> {
+    fn vai(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+    fn linea(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+    fn curva(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.quad_to(cx, cy, x, y);
+    }
+    fn chiudi(&mut self) {
+        self.0.close();
+    }
+}
 
 /// Vivante `GC265` hardware [`RenderBackend`] adapter over [`Gpu25DRecorder`] and [`GlyphAtlas`].
 ///
@@ -44,6 +69,7 @@ pub struct Gc265Backend<
     font_data: Option<&'a D>,
     font_id: u8,
     icon_scratch: Option<&'a mut PathBuf<ICON_PATH_WORDS>>,
+    lettere: Option<(&'a mut FoglioLettere, u32)>,
     radial_mask_src: SourceDesc,
     edge_fade_src: SourceDesc,
     eye_sign: f32,
@@ -91,6 +117,7 @@ impl<
             font_data: None,
             font_id: 0,
             icon_scratch: None,
+            lettere: None,
             radial_mask_src,
             edge_fade_src,
             eye_sign: 0.0,
@@ -148,6 +175,72 @@ impl<
     pub fn with_icon_scratch(mut self, path: &'a mut PathBuf<ICON_PATH_WORDS>) -> Self {
         self.icon_scratch = Some(path);
         self
+    }
+
+    /// Il foglio delle lettere piccole già pronte, e dove lo legge il chip. Senza, sono tutte contorni.
+    #[inline]
+    pub fn with_lettere(mut self, foglio: &'a mut FoglioLettere, bus_addr: u32) -> Self {
+        self.lettere = Some((foglio, bus_addr));
+        self
+    }
+
+    /// Copia dal foglio le lettere piccole. Dà `false`, senza aver disegnato niente, se non ci sono tutte.
+    fn copia_lettere(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) -> bool {
+        let Some((foglio, bus_addr)) = self.lettere.as_mut().filter(|_| FoglioLettere::serve(h)) else {
+            return false;
+        };
+        let src = SourceDesc {
+            bus_addr: *bus_addr,
+            width: LETTERE_W as u16,
+            height: LETTERE_H as u16,
+            stride: LETTERE_W as u32,
+            format: SourceFormat::A8,
+            premultiplied: false,
+        };
+        let scratch = self.atlas.scratch_mut();
+        let mut tutte = true;
+        grande::componi(text, cifre, h, |lettera| tutte = tutte && foglio.prendi(lettera, h, scratch).is_some());
+        if !tutte {
+            return false;
+        }
+        // Sui punti interi dello schermo, come il testo di sempre: così i bordi restano netti.
+        let off_x = self.base_dx + roundf(self.eye_sign * self.depth_px * self.parallax_scale * 2.0) * 0.5;
+        let (x, base) = (roundf(x + off_x) - off_x, roundf(base + self.base_dy) - self.base_dy);
+        let mut fila = [A8GlyphQuad { src_x: 0, src_y: 0, src_w: 0, src_h: 0, dst_x: 0.0, dst_y: 0.0 }; 32];
+        let mut quante = 0;
+        let rec = &mut *self.rec;
+        let mut res = Ok(());
+        let mut manda = |fila: &[A8GlyphQuad]| {
+            if !fila.is_empty() {
+                let una = rec.draw_a8_glyph_run(&src, fila, luma, alpha).map(|_| ());
+                res = core::mem::replace(&mut res, Ok(())).and(una);
+            }
+        };
+        grande::componi(text, cifre, h, |lettera| {
+            let Some(pronta) = foglio.prendi(lettera, h, scratch).filter(|pronta| pronta.w > 0) else {
+                return;
+            };
+            let left = x + roundf(lettera.x) + pronta.sx as f32;
+            if left > VIEWPORT_W || left + pronta.w as f32 + 2.0 < 0.0 {
+                return;
+            }
+            fila[quante] = A8GlyphQuad {
+                src_x: pronta.x - 1,
+                src_y: pronta.y - 1,
+                src_w: pronta.w as u16 + 2,
+                src_h: pronta.h as u16 + 2,
+                dst_x: left - 1.0,
+                dst_y: base + pronta.su as f32 - 1.0,
+            };
+            quante += 1;
+            if quante == fila.len() {
+                manda(&fila);
+                quante = 0;
+            }
+        });
+        manda(&fila[..quante]);
+        self.absorb(res);
+        true
     }
 
     /// Override the logical viewport dimensions used for edge fades and sweep scissor clamping
@@ -1090,6 +1183,44 @@ impl<
                 alpha,
             );
         }
+    }
+
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) {
+        if self.copia_lettere(text, x, base, h, cifre, luma, alpha) {
+            return;
+        }
+        // Più lettere in un contorno solo, finché c'è posto: ogni disegno a parte costa una quarantina di parole.
+        let mut own;
+        let path = match self.icon_scratch.as_deref_mut() {
+            Some(path) => path,
+            None => {
+                own = PathBuf::<ICON_PATH_WORDS>::new();
+                &mut own
+            }
+        };
+        path.clear();
+        let mut res = Ok(());
+        let rec = &mut *self.rec;
+        let mut pour = |path: &mut PathBuf<ICON_PATH_WORDS>| {
+            if !path.is_empty() {
+                path.finish();
+                let one = rec.fill_path(path, &Matrix3::identity(), luma, alpha, FillRule::NonZero, Quality::High16x, BlendMode::SrcOver);
+                res = core::mem::replace(&mut res, Ok(())).and(one);
+                path.clear();
+            }
+        };
+        grande::componi(text, cifre, h, |lettera| {
+            let left = x + lettera.x;
+            if left > VIEWPORT_W || left + h * 1.4 < 0.0 {
+                return;
+            }
+            if path.len_words() + LETTERA_WORDS > ICON_PATH_WORDS {
+                pour(path);
+            }
+            grande::traccia(lettera, left, base, h, &mut InPath(path));
+        });
+        pour(path);
+        self.absorb(res);
     }
 
     #[inline]

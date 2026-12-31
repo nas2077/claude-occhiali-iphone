@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
 use io_local_hal::gpio;
 use io_local_hal::i2c::{BesI2c, I2cBus};
 use io_local_hal::silicon::{self, BoardVersion, PinPull};
@@ -57,6 +57,8 @@ const PANEL_REG_LEFT_MIRROR: u8 = 0x36; // 0x01 on left eye only
 const PANEL_REG_PIXEL_CURRENT: u8 = 0x3D; // MUST be 0x31 (restrict pixel current)
 const PANEL_REG_BRIGHTNESS: u8 = 0x3E; // pixel current / brightness (0..=255)
 const PANEL_CURRENT_LIMIT_SAFE: u8 = 0x31;
+/// Panel logic internal boot settling time after its reset (display.md §3 step 5).
+const PANEL_SETTLE_MS: u32 = 160;
 // The panel's own temperature, as stock reads it (Strix OS 1.0.8.22 `nuttx_ap.bin`):
 // - the reading is register 0x5A, one panel at a time (file offset 0x6bd558);
 // - it means something only once the panel's sensor has been switched on, which stock does
@@ -302,8 +304,33 @@ impl DisplayController {
         Ok(())
     }
 
-    /// Execute the full BEST1700 / `IV654DSF` + `MAX77713` power-on sequence (`display.md` §1–§5).
+    /// Execute the full BEST1700 / `IV654DSF` + `MAX77713` power-on sequence (`display.md` §1–§5),
+    /// holding the processor throughout.
     pub fn power_on(&mut self) -> Result<(), DisplayError> {
+        self.power_on_supplies();
+        time::delay_ms(PANEL_SETTLE_MS);
+        self.power_on_panels()
+    }
+
+    /// [`Self::power_on`] with everything else running while the panels settle, which is most of
+    /// it. The steps, their order and the least times between them are the same: the settling is
+    /// a wait with nothing sent to the panels, and one that lasts longer does no harm. Meanwhile
+    /// the panels' pins are the display's alone, but for the microphones' supply, which then
+    /// goes by [`io_local_hal::mic::panel_wakes`] as with the display on.
+    pub async fn power_on_async(&mut self) -> Result<(), DisplayError> {
+        self.power_on_supplies();
+        let from_us = time::now_us();
+        Timer::after(Duration::from_millis(PANEL_SETTLE_MS as u64)).await;
+        // Never less than that, whatever clock woke this.
+        let waited_us = time::now_us().wrapping_sub(from_us);
+        if let Some(rest_us) = (PANEL_SETTLE_MS as u64 * 1_000).checked_sub(waited_us) {
+            time::delay_us(rest_us as u32);
+        }
+        self.power_on_panels()
+    }
+
+    /// The first half of the start: board, pads, supplies and the panels' resets.
+    fn power_on_supplies(&mut self) {
         // Step 1: Cut pixel supply (0x2B) LOW immediately before touching pad muxes.
         gpio::set_output(pins::PANEL_PIXEL_EN, false);
         silicon::configure_pad(pins::PANEL_PIXEL_EN, 0, PinPull::None);
@@ -340,9 +367,10 @@ impl DisplayController {
         if self.board.uses_hw_spi_read() {
             silicon::enable_display_spi_controller();
         }
-        // Panel logic internal boot settling time (display.md §3 step 5).
-        time::delay_ms(160);
+    }
 
+    /// The second half, once the panels have settled.
+    fn power_on_panels(&mut self) -> Result<(), DisplayError> {
         // Step 4: Configure display power domain, PLL/clocks, LCDC core, and QSPI pads.
         silicon::enable_display_clocks();
         if !self.lcdc_configured {

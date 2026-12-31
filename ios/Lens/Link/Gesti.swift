@@ -133,7 +133,7 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .strada: "location.north.fill"
         case .testi: "text.alignleft"
         case .app: "square.grid.2x2"
-        case .impostazioni: "gearshape"
+        case .impostazioni: "slider.horizontal.3"
         case .claude: "claude"
         case .traduci: "bubble.left.and.bubble.right"
         }

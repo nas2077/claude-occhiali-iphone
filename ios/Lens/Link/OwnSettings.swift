@@ -17,6 +17,8 @@ struct OwnSettings: Sendable, Equatable {
     var extraMemory: Bool
     /// How that stands, in the glasses' number (`Keep::note` in `psram_keep.rs`).
     var memoryNote: Int
+    /// Il disegno dei numeri: 0 Alti, 1 Pieni, 2 Tondi. Nil: un firmware che non lo sa cambiare.
+    var cifre: Int?
 
     enum Memory: Sendable, Equatable {
         case off, ready
@@ -60,7 +62,7 @@ struct OwnSettings: Sendable, Equatable {
     }
 
     enum Change: Sendable, Equatable {
-        case lookAround(Bool), fullMotion(Bool), crown(Int), holdToOpen(Bool), extraMemory(Bool)
+        case lookAround(Bool), fullMotion(Bool), crown(Int), holdToOpen(Bool), extraMemory(Bool), cifre(Int)
     }
 
     func with(_ change: Change) -> OwnSettings {
@@ -71,6 +73,7 @@ struct OwnSettings: Sendable, Equatable {
         case .crown(let level): changed.crown = min(2, max(0, level))
         case .holdToOpen(let on): changed.holdToOpen = on
         case .extraMemory(let on): changed.extraMemory = on
+        case .cifre(let n): changed.cifre = min(2, max(0, n))
         }
         return changed
     }
@@ -79,23 +82,24 @@ struct OwnSettings: Sendable, Equatable {
 
     static let tag: UInt8 = 0x07
     /// Which settings there are. Later firmware may add more after these.
-    private static let revision: UInt8 = 1
+    private static let revision: UInt8 = 2
     /// In place of a value: leave this one as it is.
     private static let leave: UInt8 = 0xFF
 
     /// One change, or with none only the question. The glasses answer both with every setting.
     static func message(_ change: Change?, tag: UInt8 = tag) -> Data {
-        var values = [leave, leave, leave, leave, leave]
+        var values = [leave, leave, leave, leave, leave], cifre = leave
         switch change {
         case .lookAround(let on): values[0] = on ? 1 : 0
         case .fullMotion(let on): values[1] = on ? 1 : 0
         case .crown(let level): values[2] = UInt8(min(2, max(0, level)))
         case .holdToOpen(let on): values[3] = on ? 1 : 0
         case .extraMemory(let on): values[4] = on ? 1 : 0
+        case .cifre(let n): cifre = UInt8(min(2, max(0, n)))
         case nil: break
         }
-        // The last byte is the glasses' to fill in.
-        return Data([1, tag, revision] + values + [0])
+        // The byte after the five is the glasses' to fill in; the numerals came later, after it.
+        return Data([1, tag, revision] + values + [0, cifre])
     }
 
     /// Read an answer. `nil` if it is not one.
@@ -109,6 +113,7 @@ struct OwnSettings: Sendable, Equatable {
         holdToOpen = bytes[6] == 1
         extraMemory = bytes[7] == 1
         memoryNote = Int(bytes[8])
+        cifre = bytes[2] >= 2 && bytes.count >= 10 && bytes[9] <= 2 ? Int(bytes[9]) : nil
     }
 }
 

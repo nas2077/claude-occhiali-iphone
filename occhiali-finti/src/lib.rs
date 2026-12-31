@@ -8,7 +8,8 @@ use std::sync::Arc;
 use io_local_app_dashboard as cruscotto;
 use io_local_app_sdk::{AppId, DashboardActionKind};
 use io_local_font::TtfFont;
-use io_local_protocol::{ClockSync, NotificationToast, NotifyAppKind, NotifyMessage, SystemMessage};
+use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, ReaderMessage};
+use io_local_protocol::{AppPayload, ClockSync, NotificationToast, NotifyAppKind, NotifyMessage, SystemMessage};
 use io_local_shell::{IoLocalShell, ShellInput, ShellOutbound};
 use io_local_ui::StereoPainter;
 
@@ -32,6 +33,8 @@ struct Occhiali {
     ms: f64,
     avvisi: u32,
     acceso: bool,
+    /// Il testo del leggio, che gli occhiali chiedono a pezzi.
+    libro: String,
 }
 
 struct Uno(UnsafeCell<Option<Occhiali>>);
@@ -54,7 +57,7 @@ impl Occhiali {
         sys.battery_left_pct = 82;
         sys.battery_right_pct = 80;
         sys.font_ready = font.is_some();
-        Self { shell, apps, schermo: SoftBackend::with_loaded_font(font), parole: vec![0; 4096], azioni: Vec::new(), ms: 0.0, avvisi: 0, acceso: true }
+        Self { shell, apps, schermo: SoftBackend::with_loaded_font(font), parole: vec![0; 4096], azioni: Vec::new(), ms: 0.0, avvisi: 0, acceso: true, libro: String::new() }
     }
 
     fn testo(&self, da: usize, a: usize) -> &str {
@@ -116,6 +119,23 @@ pub extern "C" fn notifica(app: usize, chi: usize, testo: usize) {
     o.shell.on_notify_message(NotifyMessage::Toast(toast));
 }
 
+/// Un testo da leggere a `passo` parole al minuto, grande `carattere`: titolo e testo, uno dopo l'altro in `parole`.
+#[unsafe(no_mangle)]
+pub extern "C" fn leggio(titolo: usize, testo: usize, passo: u32, carattere: u32) {
+    let o = occhiali();
+    o.avvisi += 1;
+    o.libro = o.testo(titolo, titolo + testo).to_owned();
+    let meta = BookMeta {
+        book_id: o.avvisi,
+        total_bytes: o.libro.len() as u32,
+        cur_offset: 0,
+        title: corto(o.testo(0, titolo)),
+        chapter: Default::default(),
+        lettura: Some(Lettura { parole_min: passo as u16, carattere: carattere as u8 }),
+    };
+    o.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Meta(meta)), &mut o.apps);
+}
+
 /// 0 gira di `quanto`, 1 clic, 2 doppio clic, 3 pressione lunga giù, 4 su, 5 sveglia.
 #[unsafe(no_mangle)]
 pub extern "C" fn tasto(quale: u32, quanto: i32) {
@@ -144,6 +164,16 @@ pub extern "C" fn passo(dt: f32) -> u32 {
     }
     o.shell.tick(dt, &mut o.apps);
     for detto in o.shell.drain_outbound() {
+        if let ShellOutbound::RequestReaderChunk { book_id, offset } = detto {
+            let da = offset as usize;
+            let mut a = (da + 330).min(o.libro.len());
+            while !o.libro.is_char_boundary(a) {
+                a -= 1;
+            }
+            let text = corto(o.libro.get(da..a).unwrap_or(""));
+            o.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Chunk(BookTextChunk { book_id, offset, text })), &mut o.apps);
+            continue;
+        }
         if let ShellOutbound::SendDashboardAction(a) = detto {
             let quale = match a.kind {
                 DashboardActionKind::Refresh => 1,
@@ -178,6 +208,14 @@ pub extern "C" fn passo(dt: f32) -> u32 {
 }
 
 /// La prossima cosa che gli occhiali chiedono al telefono, o 0.
+/// Il disegno dei numeri, come lo sceglie il telefono: 0 Alti, 1 Pieni, 2 Tondi.
+#[unsafe(no_mangle)]
+pub extern "C" fn cifre(quali: u32) {
+    let o = occhiali();
+    let scelta = io_local_protocol::system::OwnSettings { cifre: Some(quali.min(2) as u8), ..Default::default() };
+    o.shell.on_system_message(SystemMessage::OwnSettings(scelta), &mut o.apps);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn azione() -> u32 {
     let o = occhiali();

@@ -15,8 +15,10 @@ const LETTERS: u16 = (LAST - FIRST + 1) as u16;
 /// How many letters are got ready in all.
 pub const COUNT: u16 = LETTERS * SIZES.len() as u16;
 
-/// Nothing is done before this long after the start: a new version is still on trial then.
-pub const START_MS: u64 = 75_000;
+/// Nothing is done before this long after the start: the first page and the link come first.
+pub const START_MS: u64 = 4_000;
+/// Nor before the display has stood still for this long.
+pub const REST_MS: u64 = 500;
 
 /// The rest between two letters, for everything else there is to do.
 pub const GAP_MS: u64 = 12;
@@ -47,10 +49,24 @@ impl WarmUp {
         self.next < COUNT
     }
 
-    /// Whether to do one letter now: late enough after the start, no update being received,
-    /// and no input waiting.
-    pub const fn due(&self, now_ms: u64, updating: bool, input_waits: bool) -> bool {
-        self.left() && now_ms >= START_MS && !updating && !input_waits
+    /// Whether to do one letter now: late enough after the start, the display (last drawn at
+    /// `drawn_ms`) at rest, no update being received, and no input waiting.
+    pub const fn due(&self, now_ms: u64, drawn_ms: u64, updating: bool, input_waits: bool) -> bool {
+        match self.in_ms(now_ms, drawn_ms) {
+            Some(0) => !updating && !input_waits,
+            _ => false,
+        }
+    }
+
+    /// How long until the next letter may be done, for the display's wait to end by then;
+    /// `None` when all are.
+    pub const fn in_ms(&self, now_ms: u64, drawn_ms: u64) -> Option<u64> {
+        if !self.left() {
+            return None;
+        }
+        let rested = drawn_ms + REST_MS;
+        let from = if rested > START_MS { rested } else { START_MS };
+        Some(from.saturating_sub(now_ms))
     }
 
     /// The next letter and its size. It counts as done.
@@ -74,13 +90,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_is_got_ready_in_the_first_75_seconds_during_an_update_or_with_input_waiting() {
+    fn nothing_is_got_ready_in_the_first_seconds_during_an_update_or_with_input_waiting() {
         let warm = WarmUp::new();
-        assert!(!warm.due(0, false, false));
-        assert!(!warm.due(74_999, false, false));
-        assert!(warm.due(75_000, false, false));
-        assert!(!warm.due(80_000, true, false), "an update");
-        assert!(!warm.due(80_000, false, true), "input");
+        assert!(!warm.due(0, 0, false, false));
+        assert!(!warm.due(3_999, 2_000, false, false));
+        assert!(warm.due(4_000, 2_000, false, false));
+        assert!(!warm.due(80_000, 2_000, true, false), "an update");
+        assert!(!warm.due(80_000, 2_000, false, true), "input");
+    }
+
+    #[test]
+    fn only_a_display_at_rest_has_letters_got_ready_and_the_wait_ends_for_them() {
+        let mut warm = WarmUp::new();
+        assert!(!warm.due(10_499, 10_000, false, false));
+        assert!(warm.due(10_500, 10_000, false, false));
+        assert_eq!((warm.in_ms(1_000, 900), warm.in_ms(10_100, 10_000)), (Some(3_000), Some(400)));
+        assert_eq!(warm.in_ms(60_000, 10_000), Some(0));
+        warm.stop();
+        assert_eq!(warm.in_ms(60_000, 10_000), None);
     }
 
     #[test]
@@ -92,7 +119,7 @@ mod tests {
             assert!(seen.insert(one));
         }
         assert_eq!((seen.len(), COUNT), (282, 282));
-        assert!(!warm.left() && !warm.due(1_000_000, false, false));
+        assert!(!warm.left() && !warm.due(1_000_000, 0, false, false));
         let mut warm = WarmUp::new();
         warm.stop();
         assert_eq!(warm.take(), None);

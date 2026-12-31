@@ -116,6 +116,7 @@ impl AppRegistry for IoLocalAppSet {
     fn look_in_ms(&self, id: AppId) -> Option<u32> {
         match id {
             AppId::Hosted => self.hosted.look_in_ms(),
+            AppId::Reader => self.reader.look_in_ms(),
             AppId::Dashboard => self.dashboard.look_in_ms(),
             AppId::Music => self.music.look_in_ms(),
             _ => None,

@@ -45,7 +45,7 @@ const _: () = assert!(RESERVE_FIRST as u32 > nand::AUDIO_FIRST_BLOCK + 16 && RES
 
 /// Most bytes in a value, and most keys kept at once.
 pub const MAX_VALUE: usize = 64;
-pub const MAX_KEYS: usize = 16;
+pub const MAX_KEYS: usize = 20;
 
 /// Every key there is. A number is never used again for something else: an old record with it
 /// would be read as the new thing. 0 and 0xFFFF are not keys.
@@ -87,6 +87,8 @@ pub mod key {
     pub const GESTI: u16 = 15;
     /// La fila delle app (`io_local_protocol::system::OrdineMenu`): un numero per voce, niente se è di serie.
     pub const MENU: u16 = 16;
+    /// Con quale disegno si scrivono i numeri: un byte, 0 Alti, 1 Pieni, 2 Tondi.
+    pub const CIFRE: u16 = 17;
 }
 
 const BLOCK_MAGIC: u32 = 0x5641_534F; // "OSAV"

@@ -16,6 +16,7 @@
 
 use heapless::Vec;
 use io_local_anim::DefaultAnimBank;
+use io_local_app_sdk::tilt::part;
 use io_local_app_sdk::{
     AppCapabilities, AppId, AppInput, IoLocalApp, ShellCmd, ShellCmdQueue, SystemSnapshot,
 };
@@ -27,8 +28,8 @@ use io_local_protocol::hosted::{
 use io_local_ui::motion::MotionPolicy;
 use io_local_ui::stroke::{draw_numerals, numeral_stroke};
 use io_local_ui::{
-    HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX,
-    VIEWPORT_H, VIEWPORT_W, draw_menu_icon, draw_round_brackets, luma,
+    HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign,
+    VIEWPORT_H, VIEWPORT_W, draw_menu_icon, draw_round_brackets, luma, standby,
 };
 
 /// The least time between two screens: 10 a second, or 2 while motion is reduced.
@@ -81,7 +82,12 @@ pub struct HostedAppHost {
     /// The phone is owed an answer.
     owes: Option<StatusNote>,
     connected: bool,
+    /// Dove sta il rullo dell'elenco, in voci: segue quella scelta.
+    posto: f32,
 }
+
+/// Il rullo va come quello del menu.
+const SCORRE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
 
 impl Default for HostedAppHost {
     fn default() -> Self {
@@ -107,6 +113,7 @@ impl HostedAppHost {
             gap_ms: GAP_FULL_MS,
             owes: None,
             connected: false,
+            posto: 0.0,
         }
     }
 
@@ -209,41 +216,13 @@ impl HostedAppHost {
     }
 
     fn render_list<B: RenderBackend>(&self, p: &mut StereoPainter<'_, B>) {
-        let centre = TextAlign::Center;
         if self.apps.is_empty() {
-            draw_menu_icon(p, MenuIcon::Apps, VIEWPORT_CX, 62.0, 48.0, 2.4, luma::TEXT, 255);
-            let (title, line) = if self.connected {
-                ("Ancora nessuna app", "Aggiungila dall'app sul telefono")
-            } else {
-                ("Telefono non collegato", "Le app girano sul telefono")
-            };
-            p.draw_text(title, VIEWPORT_CX, 122.0, 22, luma::BRIGHT, 255, centre);
-            p.draw_text(line, VIEWPORT_CX, 152.0, 16, luma::TEXT, 255, centre);
-            p.draw_text("Tieni premuto: home", VIEWPORT_CX, 210.0, 16, luma::TEXT, 255, centre);
-            return;
+            let (title, line) = if self.connected { ("Nessuna app", "Aggiungila dal telefono") } else { ("Scollegati", "Le app girano sul telefono") };
+            return standby::voce(p, 0.0, standby::Segno::Menu(MenuIcon::Apps), title, line);
         }
-        // Three rows in view, the chosen one in the middle while there are more either way.
-        let count = self.apps.len();
-        let first = (self.selected as usize).saturating_sub(1).min(count.saturating_sub(3));
-        for (row, app) in self.apps.iter().enumerate().skip(first).take(3) {
-            let y = 38.0 + 58.0 * (row - first) as f32;
-            let on = row == self.selected as usize;
-            let tone = if on { luma::BRIGHT } else { luma::TEXT };
-            draw_menu_icon(p, icon(app.icon), 150.0, y, 32.0, if on { 2.6 } else { 2.2 }, tone, 255);
-            p.draw_text(app.name.as_str(), 184.0, y, if on { 22 } else { 19 }, tone, 255, TextAlign::Left);
-            if on {
-                draw_round_brackets(p, 118.0, y - 25.0, 422.0, y + 25.0, 10.0, 5.0, 2.0, luma::BRIGHT, 255);
-            }
+        for (row, app) in self.apps.iter().enumerate() {
+            standby::voce(p, row as f32 - self.posto, standby::Segno::Menu(icon(app.icon)), &app.name, "");
         }
-        // Which of how many, when not all are in view.
-        if count > 3 {
-            for row in 0..count {
-                let y = 96.0 + (row as f32 - (count - 1) as f32 * 0.5) * 12.0;
-                let on = row == self.selected as usize;
-                p.fill_circle(450.0, y, if on { 3.5 } else { 2.2 }, if on { luma::BRIGHT } else { luma::DIM }, 255);
-            }
-        }
-        p.draw_text("Press: open  \u{b7}  hold: dashboard", VIEWPORT_CX, 210.0, 16, luma::TEXT, 255, centre);
     }
 }
 
@@ -370,7 +349,7 @@ impl IoLocalApp for HostedAppHost {
     }
 
     fn capabilities(&self) -> AppCapabilities {
-        AppCapabilities::default()
+        AppCapabilities { continuous_render: self.phase == Phase::List && self.posto != self.selected as f32, ..AppCapabilities::default() }
     }
 
     /// An app is given single presses and no other: the first of two would be one it was never
@@ -425,6 +404,7 @@ impl IoLocalApp for HostedAppHost {
                 self.apps.clone_from(apps);
                 let at = self.apps.iter().position(|app| Some(app.id) == was);
                 self.selected = at.unwrap_or(0) as u8;
+                self.posto = self.selected as f32;
             }
             HostedMessage::FramePart { session, rev, index, count, total, data } if mine(session) => {
                 self.part(*rev, *index, *count, *total, data);
@@ -449,6 +429,8 @@ impl IoLocalApp for HostedAppHost {
         self.connected = sys.ble_connected;
         self.gap_ms = if sys.motion == MotionPolicy::Reduced { GAP_REDUCED_MS } else { GAP_FULL_MS };
         if self.phase == Phase::List {
+            let manca = self.selected as f32 - self.posto;
+            self.posto = if sys.motion == MotionPolicy::Reduced || manca * manca < 1.6e-5 { self.selected as f32 } else { self.posto + manca * part(dt_s, SCORRE_TAU_S) };
             return;
         }
         self.since_shown_s += dt_s;
@@ -480,6 +462,7 @@ impl IoLocalApp for HostedAppHost {
         match self.phase {
             Phase::List => {
                 hasher.write_u8(self.selected);
+                hasher.write_f32_quantized(self.posto, 0.005);
                 hasher.write_bool(self.connected);
                 for app in &self.apps {
                     hasher.write_u8(app.icon);
@@ -504,11 +487,8 @@ impl IoLocalApp for HostedAppHost {
         match self.phase {
             Phase::List => self.render_list(painter),
             Phase::Opening => {
-                if let Some(app) = self.apps.get(self.selected as usize) {
-                    draw_menu_icon(painter, icon(app.icon), VIEWPORT_CX, 70.0, 48.0, 2.4, luma::TEXT, 255);
-                    painter.draw_text(app.name.as_str(), VIEWPORT_CX, 124.0, 22, luma::BRIGHT, 255, TextAlign::Center);
-                }
-                painter.draw_text("Aspetto il telefono", VIEWPORT_CX, 154.0, 16, luma::TEXT, 255, TextAlign::Center);
+                let (segno, nome) = self.apps.get(self.selected as usize).map_or((MenuIcon::Apps, ""), |app| (icon(app.icon), app.name.as_str()));
+                standby::voce(painter, 0.0, standby::Segno::Menu(segno), nome, "Aspetto il telefono");
             }
             Phase::Running => {
                 painter.with_clip(RectF::new(0.0, 0.0, VIEWPORT_W, VIEWPORT_H), |p| {

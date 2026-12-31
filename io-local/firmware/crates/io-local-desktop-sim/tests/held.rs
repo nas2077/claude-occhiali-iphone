@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use io_local_sensors::care::{self, Gauge};
 use io_local_sensors::held::*;
 use io_local_storage::audio_log::{AudioChip, ChipFault, PAGE, PAGES};
-use io_local_storage::saved_log::{Put, RESERVE_FIRST, RESERVE_LAST, Reserve, SavedLog, key};
+use io_local_storage::saved_log::{MAX_KEYS, Put, RESERVE_FIRST, RESERVE_LAST, Reserve, SavedLog, key};
 
 const ALL: Reserve = Reserve { usable: [true; 4], held: [false; 4] };
 
@@ -222,14 +222,15 @@ fn a_store_that_is_full_or_does_not_read_gives_no_record_and_harms_nothing() {
     let mut store = SavedLog::new();
     store.mount(&mut nand, ALL);
     // Every other key there can be: three do not fit any more.
-    for other in 100..114u16 {
+    let full = 100 + (MAX_KEYS - PARTS + 1) as u16;
+    for other in 100..full {
         assert!(put(&mut store, &mut nand, other, &[7]));
     }
     let mut record = Chips::new().record();
     assert!(save(&mut store, &mut nand, &mut record) < PARTS);
     assert_eq!(load(&mut nand), Err(Unusable::Damaged));
     let mut one = [0u8; 1];
-    for other in 100..114u16 {
+    for other in 100..full {
         assert_eq!(store.get(&mut nand, other, &mut one), Some(1));
     }
     // The block runs full with ordinary changes: the record goes along into the next.

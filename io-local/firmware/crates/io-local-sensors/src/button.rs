@@ -23,6 +23,9 @@ pub const HALL_DEBOUNCE_MS: u64 = 30;
 pub const SHORT_PRESS_MAX_MS: u64 = 600;
 /// Maximum inter-click gap (ms) for recognizing a double click (`<= 350 ms`).
 pub const DOUBLE_CLICK_WINDOW_MS: u64 = 350;
+/// Held for this long (ms), the shell's charge ring appears. Let go before
+/// [`SHORT_PRESS_MAX_MS`] the press is still a click: the ring only goes back.
+pub const HOLD_RING_AFTER_MS: u64 = 400;
 /// Minimum continuous hold duration (ms) to trigger a long press (`>= 800 ms`).
 pub const LONG_PRESS_MS: u64 = 800;
 
@@ -412,8 +415,8 @@ impl ButtonInput {
     }
 }
 
-/// Tracks click/double-click suppression after a crown hold engages (e.g., when the
-/// shell charge ring starts at `220 ms`, earlier than [`SHORT_PRESS_MAX_MS`] = `600 ms`).
+/// Tracks click/double-click suppression after a crown hold is no longer a click
+/// ([`SHORT_PRESS_MAX_MS`]), or was used for something else (opening the temples with it held).
 ///
 /// Unlike clearing a flag on `ButtonRelease` (which arrives `DOUBLE_CLICK_WINDOW_MS`
 /// *before* `ButtonClick`), this keeps suppression armed across `ButtonRelease` until the
@@ -433,6 +436,15 @@ impl Default for HoldClickSuppressor {
 }
 
 impl HoldClickSuppressor {
+    /// The crown has been down for `held_ms`: whether the charge ring is to be there. Past a
+    /// short press, what letting go would have done is swallowed.
+    pub fn held(&mut self, held_ms: u64) -> bool {
+        if held_ms >= SHORT_PRESS_MAX_MS {
+            self.mark_hold_engaged();
+        }
+        held_ms >= HOLD_RING_AFTER_MS
+    }
+
     /// Construct a new idle [`HoldClickSuppressor`] using `double_click_window_ms`.
     pub const fn new(double_click_window_ms: u64) -> Self {
         Self {
@@ -703,11 +715,50 @@ mod tests {
         assert!(!btn.is_temple_folded());
     }
 
+    /// The crown pressed for `held_ms` as the sensors task sees it, a look every 20 ms: whether
+    /// the ring appeared, and whether a click came of it.
+    fn pressed_for(held_ms: u64) -> (bool, bool) {
+        let mut btn = ButtonInput::new_for_state(ButtonConfig::default(), false, false);
+        let mut sup = HoldClickSuppressor::default();
+        let (mut ring, mut click) = (false, false);
+        for now in (0..2_500).step_by(5) {
+            let down = (100..100 + held_ms).contains(&now);
+            if down && now == 100 {
+                sup.on_press_down(now);
+            } else if down && now % 20 == 0 {
+                ring |= sup.held(now - 100);
+            } else if now == 100 + held_ms {
+                sup.mark_release(now);
+            }
+            for event in poll_at(&mut btn, down, false, now) {
+                match event {
+                    InputEvent::ButtonFirstClick => click |= !sup.suppresses_first_click(),
+                    InputEvent::ButtonLongPress => sup.mark_hold_engaged(),
+                    _ => {}
+                }
+            }
+        }
+        (ring, click)
+    }
+
+    #[test]
+    fn under_six_tenths_a_press_is_a_click_even_with_the_ring_there() {
+        for held_ms in [60, 215, 225, 300, 395] {
+            assert_eq!(pressed_for(held_ms), (false, true), "{held_ms} ms");
+        }
+        for held_ms in [420, 500, 590] {
+            assert_eq!(pressed_for(held_ms), (true, true), "{held_ms} ms");
+        }
+        for held_ms in [600, 640, 790, 900, 1_300] {
+            assert_eq!(pressed_for(held_ms), (true, false), "{held_ms} ms");
+        }
+    }
+
     #[test]
     fn hold_suppressor_swallows_click_emitted_after_release() {
         let mut sup = HoldClickSuppressor::default();
         sup.on_press_down(0);
-        // Charge ring engages at 220 ms.
+        // Used for something else.
         sup.mark_hold_engaged();
         // Released early at 450 ms (< SHORT_PRESS_MAX_MS=600 ms).
         sup.mark_release(450);

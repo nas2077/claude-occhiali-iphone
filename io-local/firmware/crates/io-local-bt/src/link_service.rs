@@ -10,6 +10,7 @@
 //!   - `kind = 4`: `{"from":F}` persistent RAM log chunk + metadata
 //!   - `kind = 5`: Live board telemetry JSON (batteries, crown, page, IMU, display)
 //!   - `kind = 6`: `{"end":1}` cleanly signals [`BleAppCommand::EndTrialAndRollback`]
+//!   - `kind = 10`, `11`, `12`, `13`: an update: begin, a piece, write it, give it up
 //!   - `kind = 20..=23`: read-only copies of the storage chips (`io_local_storage::backup`)
 //!   - `kind = 30`, `31`, `40`: once the microphone test and the link speed test. Not used
 //!     again; a phone that still asks gets no answer
@@ -53,6 +54,12 @@ pub const MAX_LINK_REPLY_BYTES: usize = 640;
 /// Maximum binary chunk size returned per `0xF3` kind=4 RAM log request.
 const RAM_LOG_CHUNK_MAX: usize = 256;
 
+/// The phone gives up the update it was sending: `{"abort":1}`. The answer is
+/// `{"ok":1,"was":W}`, where W is 1 if one was under way; nothing has been written, and the
+/// display goes back to what it showed. A firmware from before this kind does not answer it. One
+/// that hears nothing for 15 s gives the update up by itself, and then answers the next piece
+/// with `{"ok":0,"err":"not_active"}`, as it answers a piece no update was begun for.
+pub const FAST_OTA_ABORT_KIND: u32 = 13;
 /// The microphone stream: the phone says whether to listen and asks how it stands.
 pub const AUDIO_CONTROL_KIND: u32 = 32;
 /// The microphone stream: the phone reads a piece of a block and says which blocks it has.
@@ -113,6 +120,8 @@ pub enum DiagKind {
     FastOtaData,
     /// `kind = 12`: Fast Rust BLE OTA verify & commit (`{"commit":1}`).
     FastOtaCommit,
+    /// `kind = 13`: an update under way is given up ([`FAST_OTA_ABORT_KIND`]).
+    FastOtaAbort,
 }
 
 /// High-level command emitted by the BLE RNLink service toward firmware control logic.
@@ -241,6 +250,12 @@ pub trait DiagProvider {
     /// Returns `Some((size, crc32))` if verified and ready to flash in ITCM + reboot.
     fn fast_ota_commit(&mut self, out: &mut String<160>) -> Option<(u32, u32)> {
         let _ = out.push_str("{\"ok\":0,\"err\":\"unsupported\"}");
+        None
+    }
+
+    /// Handle `0xF3` `kind = 13`: give up the update under way. Returns whether there was one, or
+    /// `None` when this firmware takes no updates: the phone then gets no answer.
+    fn fast_ota_abort(&mut self) -> Option<bool> {
         None
     }
 
@@ -940,6 +955,19 @@ impl LinkService {
                         Some(BleAppEvent::DiagRequest(DiagKind::FastOtaCommit)),
                     )
                 }
+            }
+            FAST_OTA_ABORT_KIND => {
+                let answer: &[u8] = if extract_json_u32(env.meta_json, "abort") != Some(1) {
+                    b"{\"ok\":0,\"err\":\"missing_abort\"}"
+                } else {
+                    match provider.fast_ota_abort() {
+                        Some(true) => b"{\"ok\":1,\"was\":1}",
+                        Some(false) => b"{\"ok\":1,\"was\":0}",
+                        None => return (0, None, Some(make_app_message(Business::Telemetry, payload))),
+                    }
+                };
+                let len = self.encode_envelope_reply(Business::Telemetry, env.kind, answer, &[], reply_out);
+                (len, None, Some(BleAppEvent::DiagRequest(DiagKind::FastOtaAbort)))
             }
             AUDIO_CONTROL_KIND => {
                 let on = extract_json_u32(env.meta_json, "on").map(|on| on != 0);
@@ -2031,6 +2059,39 @@ mod tests {
             assert_eq!(memory.0.last(), Some(&asked));
         }
         let len = rnlink::encode_envelope(MEMORY_KIND, b"{\"step\":1}", &[], &mut request).unwrap();
+        let frame = Frame::data(6, Business::Telemetry, false, &request[..len]);
+        assert_eq!(service.handle_frame(&frame, 247, &mut StreamProvider, &mut ack, &mut reply).reply_len, 0);
+    }
+
+    #[test]
+    fn an_update_is_given_up_on_request_and_only_where_there_can_be_one() {
+        struct Updating(bool);
+        impl DiagProvider for Updating {
+            fn write_boot_status_json(&mut self, _out: &mut String<384>) {}
+            fn read_ram_log_chunk(&mut self, _from: u32, _buf: &mut [u8]) -> (usize, bool) {
+                (0, false)
+            }
+            fn write_telemetry_json(&mut self, _out: &mut String<384>) {}
+            fn fast_ota_abort(&mut self) -> Option<bool> {
+                Some(core::mem::take(&mut self.0))
+            }
+        }
+        let mut service = LinkService::new("IoLocalTest", [1, 2, 3, 4, 5, 6]);
+        let mut updating = Updating(true);
+        let (mut request, mut ack, mut reply) = ([0u8; 100], [0u8; 16], [0u8; MAX_LINK_REPLY_BYTES]);
+        for (meta, want) in [
+            (&b"{}"[..], &b"{\"ok\":0,\"err\":\"missing_abort\"}"[..]),
+            (b"{\"abort\":1}", b"{\"ok\":1,\"was\":1}"),
+            (b"{\"abort\":1}", b"{\"ok\":1,\"was\":0}"),
+        ] {
+            let len = rnlink::encode_envelope(13, meta, &[], &mut request).unwrap();
+            let frame = Frame::data(4, Business::Telemetry, false, &request[..len]);
+            let outcome = service.handle_frame(&frame, 247, &mut updating, &mut ack, &mut reply);
+            let (decoded, _) = rnlink::decode_frame(&reply[..outcome.reply_len]).unwrap();
+            let envelope = rnlink::decode_envelope(decoded.payload).unwrap();
+            assert_eq!((envelope.kind, envelope.meta_json), (13, want));
+        }
+        let len = rnlink::encode_envelope(13, b"{\"abort\":1}", &[], &mut request).unwrap();
         let frame = Frame::data(6, Business::Telemetry, false, &request[..len]);
         assert_eq!(service.handle_frame(&frame, 247, &mut StreamProvider, &mut ack, &mut reply).reply_len, 0);
     }

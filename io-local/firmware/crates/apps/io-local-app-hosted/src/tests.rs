@@ -299,3 +299,31 @@ fn turning_past_either_end_of_the_list_stays_on_the_list() {
         }
     }
 }
+
+#[test]
+fn the_list_asks_for_frames_only_while_it_moves_to_the_app_chosen() {
+    let mut rig = Rig::new();
+    rig.offer(&[1, 2, 3]);
+    assert!(!rig.host.capabilities().continuous_render);
+    let at_first = rig.hash();
+    rig.input(AppInput::CrownRotate(1));
+    assert!(rig.host.capabilities().continuous_render, "it eases to the next app");
+    rig.wait(100);
+    assert!(rig.host.capabilities().continuous_render);
+    assert_ne!(rig.hash(), at_first, "and is drawn on the way");
+    rig.wait(1_000);
+    assert!(!rig.host.capabilities().continuous_render);
+    let there = rig.hash();
+    rig.wait(1_000);
+    assert_eq!(rig.hash(), there, "at rest nothing changes");
+    // At the end of the list a turn moves nothing.
+    rig.input(AppInput::CrownRotate(5));
+    rig.wait(1_000);
+    rig.input(AppInput::CrownRotate(1));
+    assert!(!rig.host.capabilities().continuous_render);
+    // With motion reduced it is there at the next look.
+    rig.sys.motion = MotionPolicy::Reduced;
+    rig.input(AppInput::CrownRotate(-2));
+    rig.wait(10);
+    assert!(!rig.host.capabilities().continuous_render);
+}

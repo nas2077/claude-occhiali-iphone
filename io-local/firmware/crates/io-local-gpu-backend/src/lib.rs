@@ -15,9 +15,10 @@
 
 pub mod backend;
 pub mod icon_sink;
+pub mod lettere;
 pub mod textures;
 
-pub use backend::Gc265Backend;
+pub use backend::{FoglioLettere, Gc265Backend};
 pub use icon_sink::{GpuIconSink, ICON_PATH_WORDS};
 pub use textures::{
     EDGE_FADE_HEIGHT, EDGE_FADE_WIDTH, EdgeFadeTex, GpuMaskTextures, RADIAL_MASK_BYTES,

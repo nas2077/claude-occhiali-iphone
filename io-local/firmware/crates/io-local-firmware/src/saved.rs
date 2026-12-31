@@ -68,6 +68,7 @@ static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SWITCHES: AtomicU8 = AtomicU8::new(0);
 /// The crown's level as last seen in the shell.
 static CROWN: AtomicU8 = AtomicU8::new(1);
+static CIFRE: AtomicU8 = AtomicU8::new(0);
 static GESTI: AtomicU32 = AtomicU32::new(0);
 static MENU: Mutex<CriticalSectionRawMutex, RefCell<Option<OrdineMenu>>> = Mutex::new(RefCell::new(None));
 static SAID_REFUSED: AtomicBool = AtomicBool::new(false);
@@ -319,6 +320,8 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     sys.motion_full = get_bool(KEY_MOTION, sys.motion_full);
     sys.factory_depth = get_bool(key::FACTORY_DEPTH, sys.factory_depth);
     sys.crown_level = get_u8(key::CROWN_LEVEL, sys.crown_level).min(2);
+    sys.cifre = get_u8(key::CIFRE, sys.cifre).min(2);
+    io_local_ui::standby::usa_cifre(sys.cifre);
     sys.extra_memory = crate::extra_memory::load();
     let mut gesti = [0u8; 5];
     if get_bytes(key::GESTI, &mut gesti) == Some(gesti.len()) {
@@ -333,6 +336,7 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     }
     MENU.lock(|m| *m.borrow_mut() = Some(sys.menu));
     CROWN.store(sys.crown_level, Relaxed);
+    CIFRE.store(sys.cifre, Relaxed);
     SWITCHES.store(switches(sys), Relaxed);
     log_println!(
         "[SAVE] look around {}, hold to open {}, motion full {}, factory depth {}, crown {}, extra memory {}",
@@ -373,6 +377,9 @@ pub fn watch(sys: &SystemSnapshot) {
     }
     if CROWN.swap(sys.crown_level, Relaxed) != sys.crown_level {
         set_u8(key::CROWN_LEVEL, sys.crown_level);
+    }
+    if CIFRE.swap(sys.cifre, Relaxed) != sys.cifre {
+        set_u8(key::CIFRE, sys.cifre);
     }
 }
 

@@ -234,46 +234,6 @@ private struct OnBackdrop: ViewModifier {
     }
 }
 
-/// The glasses' dashboard in small: the time, the weather and what is next, drawn the way the
-/// glasses draw them. Dimmed when the glasses are not connected.
-struct LensDisplay: View {
-    let live: Bool
-    let weather: String
-    let next: String
-    let foot: String
-
-    var body: some View {
-        TimelineView(.everyMinute) { moment in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(moment.date, format: .dateTime.hour().minute())
-                        .font(.system(size: 52, weight: .light, design: .default))
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                    Spacer(minLength: 12)
-                    Text(weather).font(Theme.readout(.footnote)).multilineTextAlignment(.trailing)
-                }
-                Text(moment.date, format: .dateTime.weekday(.wide).month(.wide).day())
-                    .font(Theme.readout(.footnote))
-                Spacer(minLength: 10)
-                Rectangle().fill(Theme.lente.opacity(0.35)).frame(height: 1)
-                Text(next).font(Theme.readout(.footnote)).lineLimit(1).padding(.top, 8)
-                Text(foot).font(Theme.readout(.caption)).opacity(0.7).lineLimit(1)
-            }
-        }
-        .foregroundStyle(Theme.lente)
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .frame(height: 204)
-        .background(.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.lente.opacity(live ? 0.45 : 0.18)))
-        .shadow(color: Theme.lente.opacity(live ? 0.28 : 0), radius: 0)
-        .opacity(live ? 1 : 0.5)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("La schermata degli occhiali. \(weather). \(next). \(foot)")
-    }
-}
-
 /// Something went wrong, said once, the same way everywhere: an icon and words, not colour alone,
 /// and a way to try again where there is one.
 struct ProblemBanner: View {

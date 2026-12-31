@@ -8,7 +8,7 @@
 //! - Subtle hairline highlight **only** on the hovered item, combined with simultaneous
 //!   binocular hover parallax lift (`depth::SURFACE -> depth::HOVER`) and smooth scale-up
 //!   via [`ImuPointer::hover_visual_props`].
-//! - Nonlinear spring open/close (`SpringPreset::Snappy`).
+//! - Nonlinear spring open/close (`SpringPreset::Sheet`).
 
 use core::fmt::Write;
 
@@ -227,7 +227,7 @@ pub const fn next_brightness_preset(current: u8) -> u8 {
 pub struct QuickPanel {
     /// Logical open state (toggled by `CrownDoubleClick`).
     open: bool,
-    /// Nonlinear spring (`0.0` closed -> `1.0` open) with `SpringPreset::Snappy`.
+    /// Nonlinear spring (`0.0` closed -> `1.0` open) with `SpringPreset::Sheet`.
     open_spring: Spring1D,
     /// Last sampled hover factors `[0.0..=1.0]` for the 6 actions (synced from `ImuPointer`).
     hover_factors: [f32; 6],
@@ -250,7 +250,7 @@ impl QuickPanel {
     pub const fn new() -> Self {
         Self {
             open: false,
-            open_spring: Spring1D::new(0.0, SpringPreset::Snappy),
+            open_spring: Spring1D::new(0.0, SpringPreset::Sheet),
             hover_factors: [0.0; 6],
             crown_index: 0,
             last_clicked_idx: None,

@@ -143,11 +143,15 @@ impl ReaderMessage {
                 chapter: r.read_str()?,
                 lettura: if r.is_empty() { None } else { Some(Lettura { parole_min: r.read_u16()?, carattere: r.read_u8()? }) },
             })),
-            TAG_CHUNK => Ok(Self::Chunk(BookTextChunk {
-                book_id: r.read_u32()?,
-                offset: r.read_u32()?,
-                text: r.read_str()?,
-            })),
+            TAG_CHUNK => {
+                let (book_id, offset, bytes) = (r.read_u32()?, r.read_u32()?, r.read_bytes()?);
+                // Text before what the glasses hold is asked for by byte, which may fall inside a
+                // letter: the piece then begins with the next one.
+                let cut = bytes.iter().take(3).take_while(|&&b| b & 0xC0 == 0x80).count();
+                let text = core::str::from_utf8(&bytes[cut..]).map_err(|_| ProtoError::InvalidUtf8)?;
+                let text = String::try_from(text).map_err(|_| ProtoError::BufferTooSmall)?;
+                Ok(Self::Chunk(BookTextChunk { book_id, offset: offset.saturating_add(cut as u32), text }))
+            }
             TAG_PROGRESS => Ok(Self::Progress(ReaderProgress {
                 book_id: r.read_u32()?,
                 offset: r.read_u32()?,

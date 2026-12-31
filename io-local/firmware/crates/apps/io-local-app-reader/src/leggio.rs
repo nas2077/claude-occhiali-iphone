@@ -5,7 +5,9 @@
 //! indietro o avanti.
 
 use io_local_protocol::reader::Lettura;
-use io_local_ui::{RenderBackend, StereoPainter, TextAlign, luma};
+use io_local_ui::grande::Cifre;
+use io_local_ui::stroke::{self, Glyph};
+use io_local_ui::{RenderBackend, StereoPainter, TextAlign, luma, standby};
 
 use crate::{BODY_FONT_PX, CONTENT_X, FONT_SIZE_LARGE_PX, ReaderApp, ReaderMode, clamp};
 
@@ -18,6 +20,15 @@ const PAUSA_BREVE: f32 = 3.0;
 const PAUSA_LUNGA: f32 = 6.0;
 /// Il primo respiro, prima che parta.
 const ATTESA_S: f32 = 1.2;
+/// Senza il seguito chiesto al telefono da tanto, e finito quello che c'è, si mette in pausa.
+pub(crate) const SENZA_TELEFONO_S: f32 = 10.0;
+/// Quanto resta acceso lo schermo per l'avviso.
+pub(crate) const AVVISO_S: f32 = 8.0;
+pub const AVVISO: &str = "Il telefono non risponde. Riprendo da solo.";
+/// Tornando indietro, il testo di prima si chiede quando sopra restano meno righe di così.
+pub(crate) const RIGHE_PRIMA: usize = 8;
+/// Quante righe indietro si ricordano mentre arriva il testo di prima.
+const DEBITO_MASSIMO: i32 = 40;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Leggio {
@@ -26,6 +37,14 @@ pub(crate) struct Leggio {
     pub(crate) parola: usize,
     resta_s: f32,
     pub(crate) finito: bool,
+    /// Un pezzo è stato chiesto e non è ancora arrivato; da quanto non arriva niente.
+    aspetta: bool,
+    muto_s: f32,
+    /// In pausa perché manca il telefono, non perché l'ha chiesto chi legge.
+    pub(crate) senza_telefono: bool,
+    avviso_s: f32,
+    /// Righe da tornare indietro appena c'è il testo di prima.
+    debito: i32,
 }
 
 /// I caratteri che il leggio usa, dal più piccolo.
@@ -38,9 +57,29 @@ pub(crate) const fn carattere(chiesto: u8) -> u8 {
     }
 }
 
+/// Le stesse quattro misure con le lettere alte: da sei righe sulla lente a tre.
+pub(crate) const fn alte(carattere: u8) -> f32 {
+    match carattere {
+        0..=17 => 21.0,
+        18..=19 => 27.0,
+        20..=23 => 33.0,
+        _ => 42.0,
+    }
+}
+
 impl Leggio {
     pub(crate) fn new(passo: Lettura) -> Self {
-        Self { passo: Lettura { parole_min: passo.parole_min.clamp(40, 400), carattere: carattere(passo.carattere) }, parola: 0, resta_s: ATTESA_S, finito: false }
+        Self {
+            passo: Lettura { parole_min: passo.parole_min.clamp(40, 400), carattere: carattere(passo.carattere) },
+            parola: 0,
+            resta_s: ATTESA_S,
+            finito: false,
+            aspetta: false,
+            muto_s: 0.0,
+            senza_telefono: false,
+            avviso_s: 0.0,
+            debito: 0,
+        }
     }
 
     fn lettera_s(&self) -> f32 {
@@ -76,9 +115,56 @@ impl ReaderApp {
         testo.get(l.parola..fine(testo, l.parola)).filter(|p| !p.is_empty())
     }
 
-    /// Mentre si legge lo schermo resta acceso.
+    /// Mentre si legge lo schermo resta acceso; se il telefono è sparito, solo per l'avviso.
     pub fn stays_awake(&self) -> bool {
-        !self.standby && !self.paused && self.leggio.is_some_and(|l| !l.finito)
+        !self.standby && !self.paused && self.leggio.is_some_and(|l| !l.finito && (!l.senza_telefono || l.avviso_s < AVVISO_S))
+    }
+
+    /// In pausa perché il telefono non manda il seguito.
+    pub fn senza_telefono(&self) -> bool {
+        self.leggio.is_some_and(|l| l.senza_telefono)
+    }
+
+    /// Mentre manca il telefono lo si richiama spesso, anche a schermo fermo.
+    pub fn look_in_ms(&self) -> Option<u32> {
+        self.senza_telefono().then_some(300)
+    }
+
+    pub(crate) fn leggio_chiesto(&mut self) {
+        if let Some(l) = &mut self.leggio {
+            l.aspetta = true;
+        }
+    }
+
+    /// È arrivato un pezzo: se si era fermi per quello, si riparte.
+    pub(crate) fn leggio_arrivato(&mut self) {
+        if let Some(l) = &mut self.leggio {
+            (l.aspetta, l.muto_s, l.senza_telefono) = (false, 0.0, false);
+        }
+    }
+
+    /// Un clic mentre manca il telefono: di nuovo l'avviso, e lo si richiama subito.
+    pub(crate) fn leggio_richiama(&mut self) {
+        if let Some(l) = &mut self.leggio {
+            l.avviso_s = 0.0;
+        }
+        self.requested_offset = None;
+        self.chunk_req_cooldown_s = 0.0;
+    }
+
+    /// Prima del testo tenuto qui sono arrivati altri `byte`.
+    pub(crate) fn leggio_allunga(&mut self, byte: usize) {
+        if let Some(l) = &mut self.leggio {
+            l.parola += byte;
+        }
+    }
+
+    /// Le righe indietro rimaste da fare, adesso che c'è il testo di prima.
+    pub(crate) fn leggio_salda(&mut self) {
+        let righe = self.leggio.as_mut().map_or(0, |l| core::mem::take(&mut l.debito));
+        if righe > 0 {
+            self.leggio_righe(-righe);
+        }
     }
 
     pub(crate) fn apri_leggio(&mut self, passo: Option<Lettura>) {
@@ -116,7 +202,17 @@ impl ReaderApp {
             return;
         }
         let ultima = self.lines.len() as i32 - 1;
-        let mut riga = (self.riga_di(l.parola) as i32 + passi).clamp(0, ultima);
+        let voluta = self.riga_di(l.parola) as i32 + passi;
+        let mut riga = voluta.clamp(0, ultima);
+        l.debito = 0;
+        if passi < 0 {
+            // Tornando indietro c'è di nuovo qualcosa da leggere, anche senza telefono.
+            l.senza_telefono = false;
+            if self.buf_start_offset > 0 && voluta < RIGHE_PRIMA as i32 {
+                self.prove_prima = 3;
+                l.debito = (-voluta).clamp(0, DEBITO_MASSIMO);
+            }
+        }
         // Le righe vuote si saltano.
         while self.lines[riga as usize].slice(self.text()).trim().is_empty() && (0..=ultima).contains(&(riga + passi.signum())) {
             riga += passi.signum();
@@ -135,14 +231,16 @@ impl ReaderApp {
         l.dura_s(&testo[l.parola.min(a)..a], testo[a..].starts_with('\n'))
     }
 
-    pub(crate) fn passo_leggio(&mut self, dt: f32) {
+    /// `vero_dt`: il tempo passato davvero, che a schermo fermo è più di un passo.
+    pub(crate) fn passo_leggio(&mut self, dt: f32, vero_dt: f32) {
         let Some(mut l) = self.leggio else { return };
+        let mut manca = self.lines.is_empty() && !l.finito;
         if !self.lines.is_empty() {
             let testo = self.text();
             if testo.get(l.parola..).is_some_and(|r| r.starts_with(char::is_whitespace)) {
                 l.parola = prossima(testo, l.parola).unwrap_or(l.parola);
             }
-            if !self.paused && !l.finito {
+            if !self.paused && !l.finito && !l.senza_telefono {
                 l.resta_s -= dt;
                 while l.resta_s <= 0.0 {
                     let testo = self.text();
@@ -156,11 +254,21 @@ impl ReaderApp {
                         // Il seguito è in viaggio: si aspetta sulla parola, che forse è tagliata a metà.
                         None => {
                             l.finito = !arriva_altro;
+                            manca = arriva_altro;
                             l.resta_s = 0.0;
                             break;
                         }
                     }
                 }
+            }
+        }
+        if l.senza_telefono {
+            l.avviso_s += vero_dt;
+        } else if l.aspetta || manca {
+            l.muto_s += vero_dt;
+            if manca && !self.paused && l.muto_s >= SENZA_TELEFONO_S {
+                (l.senza_telefono, l.avviso_s) = (true, 0.0);
+                self.posizione_da_dire = true;
             }
         }
         self.leggio = Some(l);
@@ -171,7 +279,7 @@ impl ReaderApp {
     }
 
     pub(crate) fn leggio_si_muove(&self) -> bool {
-        self.leggio.is_some_and(|l| (!self.paused && !l.finito) || libm::fabsf(self.riga_di(l.parola) as f32 * self.line_height() - self.scroll_y) > 0.3)
+        self.leggio.is_some_and(|l| (!self.paused && !l.finito && !l.senza_telefono) || libm::fabsf(self.riga_di(l.parola) as f32 * self.line_height() - self.scroll_y) > 0.3)
     }
 
     /// Una riga del leggio: il già detto spento, la parola accesa con la riga sotto, il resto pronto.
@@ -194,5 +302,58 @@ impl ReaderApp {
             }
             x += largo;
         }
+    }
+
+    /// Il leggio a tutta lente: la riga che si legge sta in mezzo, piena dalla parola da dire in poi; quello che è già detto si
+    /// spegne, quello che viene è pronto. Le righe che toccano il bordo svaniscono prima di essere tagliate.
+    pub(crate) fn disegna_leggio<B: RenderBackend>(&self, p: &mut StereoPainter<'_, B>) {
+        let (Some(l), Some(h)) = (self.leggio.as_ref(), self.alte()) else { return };
+        if self.lines.is_empty() {
+            return standby::voce(p, 0.0, standby::Segno::Menu(io_local_ui::MenuIcon::Reader), if l.senza_telefono { "Fermo" } else { "Arriva" }, if l.senza_telefono { AVVISO } else { "" });
+        }
+        let (testo, passo) = (self.text(), self.line_height());
+        let accesa = self.riga_di(l.parola);
+        let fermo = self.paused || l.finito || l.senza_telefono;
+        let prima = libm::floorf(((self.scroll_y - standby::MID_Y) / passo).max(0.0)) as usize;
+        for (n, span) in self.lines.iter().enumerate().skip(prima) {
+            let centro = standby::MID_Y + n as f32 * passo - self.scroll_y;
+            let (cima, fondo) = (centro - h * 0.6, centro + h * 0.82);
+            if cima > 220.0 {
+                break;
+            }
+            let quanta = clamp((cima.min(220.0 - fondo) + 2.0) / 8.0, 0.0, 1.0);
+            let riga = span.slice(testo);
+            if quanta <= 0.0 || riga.is_empty() {
+                continue;
+            }
+            let (detto, resto) = riga.split_at(l.parola.saturating_sub(span.start as usize).min(riga.len()));
+            let base = centro + h * 0.5;
+            p.with_opacity(quanta, |p| {
+                let x = standby::LEFT + p.draw_big(detto, standby::LEFT, base, h, Cifre::Alte, standby::LIEVE, 255, TextAlign::Left);
+                let luce = if n == accesa { standby::PIENA } else { standby::MEDIA };
+                p.draw_big(resto, x, base, h, Cifre::Alte, luce, 255, TextAlign::Left);
+            });
+        }
+        if fermo {
+            self.disegna_fermo(p, l);
+        }
+    }
+
+    /// Da fermi: perché, e a che punto si è.
+    fn disegna_fermo<B: RenderBackend>(&self, p: &mut StereoPainter<'_, B>, l: &Leggio) {
+        use core::fmt::Write;
+        let mut parole = heapless::String::<64>::new();
+        if l.senza_telefono {
+            let _ = parole.push_str(AVVISO);
+        } else if l.finito {
+            let _ = parole.push_str("Fine");
+        } else {
+            let _ = write!(parole, "{}%", (self.progress_permille() + 5) / 10);
+        }
+        let h = standby::PICCOLA;
+        let largo = p.big_width(&parole, h, Cifre::Alte);
+        p.fill_rect(io_local_ui::RectF::new(standby::RIGHT - largo - 44.0, 172.0, largo + 62.0, 48.0), 0.0, luma::BG, 255);
+        p.draw_big(&parole, standby::RIGHT, 206.0, h, Cifre::Alte, standby::PIENA, 255, TextAlign::Right);
+        stroke::draw_glyph_stroked(p, Glyph::Pause, standby::RIGHT - largo - 20.0, 195.5, 22.0, 2.4, standby::PIENA);
     }
 }

@@ -133,95 +133,14 @@ pub(crate) fn screen(page: Page, sys: &SystemSnapshot, measure: &dyn Fn(&str) ->
     screen
 }
 
-/// Where a side page's words run from and to: the same margins as home.
-pub(crate) const SIDE_LEFT: f32 = 56.0;
-pub(crate) const SIDE_RIGHT: f32 = 484.0;
-/// The size of a side page's words, and of its top and bottom lines.
-pub(crate) const SIDE_BODY_SIZE: u8 = 19;
-const SIDE_SMALL_SIZE: u8 = 16;
-
-/// A side page, in the look of home: its icon and name, a rule, the words, a rule, and a
-/// bottom line that points back the way home is. `side` is -1 for the page on the left.
-pub(crate) fn draw_page<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, page: Page, screen: &Screen, side: i8, sys: &SystemSnapshot) {
-    stroke::draw_glyph(painter, page_glyph(page), SIDE_LEFT + 10.0, HEADER_Y, 20.0, tier::PEAK);
-    painter.draw_text(&screen.header, SIDE_LEFT + 28.0, HEADER_Y, SIDE_SMALL_SIZE, tier::TEXT, 255, TextAlign::Left);
-    painter.stroke_line(SIDE_LEFT, RULE_TOP_Y + 2.0, SIDE_RIGHT, RULE_TOP_Y + 2.0, 2.0, false, tier::TRACE, 255);
-    painter.stroke_line(SIDE_LEFT, RULE_BOTTOM_Y, SIDE_RIGHT, RULE_BOTTOM_Y, 2.0, false, tier::TRACE, 255);
-    // The page of the day has the day as a line first, with the meetings marked on it and a
-    // marker where now is; its words start under that.
-    let (first, room) = if page == Page::Today {
-        horizon::draw_day(painter, &horizon::day(board(), sys), SIDE_LEFT, SIDE_RIGHT, BODY_Y + 2.0);
-        (2, 3)
-    } else {
-        (0, BODY_LINES)
-    };
-    for (at, line) in screen.lines.iter().take(room).enumerate() {
-        let at = at + first;
-        let tone = match line.tone {
-            Tone::Normal => tier::TEXT,
-            Tone::Bright => tier::PEAK,
-            Tone::Dim => tier::QUIET,
-        };
-        painter.draw_text(&line.text, SIDE_LEFT, BODY_Y + 4.0 + at as f32 * LINE_HEIGHT, SIDE_BODY_SIZE, tone, 255, TextAlign::Left);
-    }
-    // Home is back the way the head came: to the right of the left page, and the other way round.
-    let y = FOOTER_Y + 4.0;
-    if side < 0 {
-        painter.draw_text(&screen.footer, SIDE_LEFT, y, SIDE_SMALL_SIZE, tier::TEXT, 255, TextAlign::Left);
-        painter.draw_text("Home", SIDE_RIGHT - 20.0, y, SIDE_SMALL_SIZE, tier::TEXT, 255, TextAlign::Right);
-        stroke::draw_glyph(painter, Glyph::ChevRight, SIDE_RIGHT - 8.0, y, 18.0, tier::TEXT);
-    } else {
-        stroke::draw_glyph(painter, Glyph::ChevLeft, SIDE_LEFT + 8.0, y, 18.0, tier::TEXT);
-        painter.draw_text("Home", SIDE_LEFT + 20.0, y, SIDE_SMALL_SIZE, tier::TEXT, 255, TextAlign::Left);
-        painter.draw_text(&screen.footer, SIDE_RIGHT, y, SIDE_SMALL_SIZE, tier::TEXT, 255, TextAlign::Right);
-    }
-}
-
-/// The icon that stands for a side page at the edge of home.
-fn page_glyph(page: Page) -> Glyph {
-    match page {
-        Page::Today => Glyph::Calendar,
-        Page::Todos => Glyph::Todo,
-        Page::Card | Page::Answer => Glyph::Spark,
-        Page::Notices => Glyph::Bell,
-        Page::Made => Glyph::Todo,
-    }
-}
-
-/// How far in from each edge of the lens the marks sit, and how high.
-const EDGE_X: f32 = 20.0;
-const EDGE_Y: f32 = 110.0;
-
-/// The marks at the two edges of home: an arrowhead between two short ticks where a side has
-/// something. Once the head starts towards a side (`named`), home's one line of words gives
-/// way to the names of what is on each side.
+/// I segni ai due bordi della Home: solo quando la testa va da quella parte, o quando a destra è appena arrivata una
+/// scheda (`landed`). A riposo la Home è una cosa sola.
 pub(crate) fn draw_edges<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, pages: [Option<Page>; 2], named: [bool; 2], landed: f32) {
-    let sides = [(0usize, -1.0f32, Glyph::ChevLeft), (1, 1.0, Glyph::ChevRight)];
-    for (at, way, chevron) in sides {
-        if pages[at].is_none() {
-            continue;
+    for (at, x, chevron) in [(0usize, 8.0f32, Glyph::ChevLeft), (1, PAGE_W - 8.0, Glyph::ChevRight)] {
+        let arrivata = if at == 1 { landed.clamp(0.0, 1.0) } else { 0.0 };
+        let luce = if named[at] { 1.0 } else { arrivata };
+        if pages[at].is_some() && luce > 0.0 {
+            stroke::draw_glyph_stroked(painter, chevron, x, 110.0, 26.0, 4.0, (tier::PEAK as f32 * luce) as u8);
         }
-        let x = if way < 0.0 { EDGE_X } else { PAGE_W - EDGE_X };
-        let going = named[at];
-        // The right mark brightens once, and settles, when a card lands there (`landed`).
-        let rest = if going { tier::PEAK } else { tier::TEXT };
-        let tone = if way > 0.0 { rest + ((tier::PEAK - rest) as f32 * landed.clamp(0.0, 1.0)) as u8 } else { rest };
-        stroke::draw_glyph_stroked(painter, chevron, x, EDGE_Y, 26.0, 3.0, tone);
-        let tick = x - 5.0 * way;
-        painter.stroke_line(tick, EDGE_Y - 26.0, tick, EDGE_Y - 18.0, 2.0, true, tier::QUIET, 255);
-        painter.stroke_line(tick, EDGE_Y + 18.0, tick, EDGE_Y + 26.0, 2.0, true, tier::QUIET, 255);
-    }
-    if !named[0] && !named[1] {
-        return;
-    }
-    painter.fill_rect(focus::WORDS_BAND, 0.0, 0, 255);
-    for (at, way, _) in sides {
-        let Some(page) = pages[at] else {
-            continue;
-        };
-        let tone = if named[at] { tier::PEAK } else { tier::TEXT };
-        let (icon_x, text_x, align) = if way < 0.0 { (38.0, 54.0, TextAlign::Left) } else { (PAGE_W - 38.0, PAGE_W - 54.0, TextAlign::Right) };
-        stroke::draw_glyph(painter, page_glyph(page), icon_x, 198.0, 20.0, tone);
-        painter.draw_text(page.label(), text_x, 201.0, 16, tone, 255, align);
     }
 }

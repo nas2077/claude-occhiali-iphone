@@ -255,6 +255,110 @@ fn textures_alignment_footprint_and_profiles() {
     );
 }
 
+/// Quante parole costa un disegno, e se è uscito dal posto che c'è.
+fn costo(disegna: impl FnOnce(&mut Gc265Backend<'_, '_, [u8], 512, 256, 256, { io_local_gpu::GPU_CMD_WORDS }>)) -> (usize, bool) {
+    let mut cmd_buf = Box::new(CommandBuffer::<{ io_local_gpu::GPU_CMD_WORDS }>::new());
+    let mut ramps = [[0u8; 256]; GPU_GRAD_SLOTS];
+    let mut atlas = Box::new(GlyphAtlas::<512, 256, 256>::new());
+    let masks = Box::new(GpuMaskTextures::new_populated());
+    let tess = TessConfig::for_dimensions(GPU_VIEWPORT_W as u16, GPU_VIEWPORT_H as u16);
+    let mut rec = Gpu25DRecorder::new(&mut cmd_buf, &mut ramps, ramp_addrs(), host_target(), tess);
+    rec.begin_frame(0.0, 0.0);
+    let mut backend = Gc265Backend::new(&mut rec, &mut atlas, ATLAS_ADDR, masks.radial.source_desc(RADIAL_ADDR), masks.edge_fade.source_desc(EDGE_FADE_ADDR));
+    let mut foglio = Box::new(crate::FoglioLettere::new());
+    backend = backend.with_lettere(&mut foglio, ATLAS_ADDR);
+    let prima = backend.room_words().unwrap();
+    disegna(&mut backend);
+    (prima - backend.room_words().unwrap(), backend.had_overflow())
+}
+
+#[test]
+fn ogni_lettera_grande_sta_nel_suo_contorno() {
+    use io_local_ui::grande::{Cifre, componi, traccia};
+    for cifre in [Cifre::Alte, Cifre::Piene, Cifre::Tonde] {
+        for ch in (0x20..0x2100u32).filter_map(char::from_u32) {
+            let mut b = [0; 4];
+            let mut path = Box::new(io_local_gpu::PathBuf::<4096>::new());
+            componi(ch.encode_utf8(&mut b), cifre, 100.0, |l| traccia(l, l.x, 0.0, 100.0, &mut Prova(&mut path)));
+            assert!(path.len_words() + 1 <= crate::backend::LETTERA_WORDS, "{ch}: {}", path.len_words());
+        }
+    }
+}
+
+struct Prova<'p>(&'p mut io_local_gpu::PathBuf<4096>);
+impl io_local_ui::grande::Penna for Prova<'_> {
+    fn vai(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+    fn linea(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+    fn curva(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.quad_to(cx, cy, x, y);
+    }
+    fn chiudi(&mut self) {
+        self.0.close();
+    }
+}
+
+#[test]
+fn una_pagina_di_scritte_grandi_sta_nella_lista_dei_disegni() {
+    use io_local_ui::grande::Cifre;
+    // Tre righe piene, la più fitta che si mostra: il leggio mentre scorre.
+    let (parole, fuori) = costo(|b| {
+        for (i, riga) in ["Domani alle nove hai il dentista in via", "Carducci, poi pranzo con Filippo e Sara", "e alle 18:30 ripassi la lezione di guida"].iter().enumerate() {
+            b.draw_big(riga, 18.0, 60.0 + 60.0 * i as f32, 48.0, Cifre::Alte, 255, 255);
+        }
+    });
+    println!("tre righe grandi: {parole} parole su {}", io_local_gpu::GPU_CMD_WORDS);
+    assert!(!fuori && parole < 10_500, "{parole}");
+    // La risposta più lunga che il telefono manda, 240 lettere: piccole, su cinque righe.
+    for h in [17.0f32, 21.0, 30.0, 34.0] {
+        let (parole, fuori) = costo(|b| {
+            for i in 0..5 {
+                b.draw_big("tramonto la luce attraversa molta più aria e vira", 18.0, 60.0 + 30.0 * i as f32, h, Cifre::Alte, 255, 255);
+            }
+        });
+        assert!(!fuori && parole < 6_000, "cinque righe a {h}: {parole} parole");
+    }
+    let (ora, fuori) = costo(|b| b.draw_big("20:48", 14.0, 198.0, 176.0, Cifre::Alte, 255, 255));
+    assert!(!fuori && ora < 1000, "{ora}");
+}
+
+#[test]
+fn le_lettere_piccole_si_preparano_una_volta_e_quando_il_foglio_e_pieno_si_riparte() {
+    use io_local_ui::grande::{Cifre, componi};
+    let mut foglio = Box::new(crate::FoglioLettere::new());
+    let mut scratch = Box::new(io_local_font::RasterScratch::new());
+    let mut prepara = |foglio: &mut crate::FoglioLettere, testo: &str, h: f32| {
+        let mut tutte = true;
+        componi(testo, Cifre::Alte, h, |l| tutte &= foglio.prendi(l, h, &mut scratch).is_some());
+        tutte
+    };
+    // Una pagina fitta: la risposta alla misura più alta e la domanda piccola sopra, coi loro accenti.
+    let testo = "L'aria sparpaglia la luce blu più di quella rossa, quindi il blu ci arriva da tutte le parti. È Così: perché 1234567890?";
+    assert!(prepara(&mut foglio, testo, 34.0), "{:?}", foglio.stato());
+    let (quante, _) = foglio.stato();
+    assert!(prepara(&mut foglio, testo, 34.0));
+    assert_eq!(foglio.stato(), (quante, false), "la seconda volta non se ne disegna nessuna");
+    // La l piena: dentro bianca, e un punto vuoto tutto intorno.
+    let mut l = None;
+    componi("l", Cifre::Alte, 34.0, |lettera| l = foglio.prendi(lettera, 34.0, &mut Box::new(io_local_font::RasterScratch::new())));
+    let l = l.unwrap();
+    let punto = |x: u16, y: u16| foglio.punti()[y as usize * crate::backend::LETTERE_W + x as usize];
+    assert_eq!(punto(l.x + l.w as u16 / 2, l.y + l.h as u16 / 2), 255);
+    assert!((0..l.h as u16 + 2).all(|n| punto(l.x - 1, l.y - 1 + n) == 0 && punto(l.x + l.w as u16, l.y - 1 + n) == 0));
+    // Troppe misure insieme: si dice di no, e dal prossimo fotogramma c'è posto di nuovo.
+    let mut h = 20.0;
+    while prepara(&mut foglio, testo, h) {
+        h += 1.0;
+        assert!(h < 34.0);
+    }
+    foglio.nuovo_fotogramma();
+    assert_eq!(foglio.stato(), (0, false));
+    assert!(prepara(&mut foglio, testo, 21.0));
+}
+
 #[test]
 fn render_all_48_icons_and_rotations_with_zero_overflow() {
     let mut cmd_buf = Box::new(CommandBuffer::<8192>::new());

@@ -611,6 +611,8 @@ fn encoded(glasses: &mut Glasses, font: &[u8]) -> (usize, bool) {
     let mut rec = Gpu25DRecorder::new(&mut cmd_buf, &mut ramps, addrs, target, tess).with_stereo_track(&mut stereo);
     rec.begin_frame(0.0, 0.0);
     let overflow = {
+        // As on the glasses: small letters are copied from the sheet, not drawn from their outlines.
+        let mut lettere = Box::new(io_local_gpu_backend::FoglioLettere::new());
         let mut backend = Gc265Backend::new(
             &mut rec,
             &mut atlas,
@@ -618,7 +620,8 @@ fn encoded(glasses: &mut Glasses, font: &[u8]) -> (usize, bool) {
             masks.radial.source_desc(0x2118_0000),
             masks.edge_fade.source_desc(0x2118_1000),
         )
-        .with_font(&ttf, font);
+        .with_font(&ttf, font)
+        .with_lettere(&mut lettere, 0x2119_0000);
         backend.clear(0);
         {
             let mut painter = StereoPainter::new(&mut backend);
@@ -1688,7 +1691,7 @@ fn the_resting_dashboard_says_the_one_thing_that_matters_now() {
     assert_eq!(said(&focus_at(&mut glasses, 15, 4)).1, "Standup - Wed 9:00 AM");
     update_feed(FIELD_AGENDA, b"");
     let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!(home.title.as_str(), "Oggi nessun impegno");
+    assert_eq!(home.title.as_str(), "Oggi libero");
 
     // The day line, now on the page to the left: 7:00 to 21:00, the meeting gone by dim, the
     // ones to come lit, the one that is near or on at full brightness, and now on it.
@@ -1743,7 +1746,7 @@ fn the_top_line_of_the_resting_dashboard_holds_the_weather_and_what_is_not_as_us
     assert_eq!(chips(&home), [(Glyph::Battery, "14%".into()), (Glyph::LinkLost, "".into()), (Glyph::Pause, "24m".into())]);
     assert_eq!(home.listening, None, "paused: nothing is listening");
     let live: std::vec::Vec<_> = home.live.iter().map(|line| (line.icon, line.words.as_str().to_string())).collect();
-    assert_eq!(live, [(Glyph::Timer, "tea 5m +1".into()), (Glyph::Bell, "1 nuove".into())]);
+    assert_eq!(live, [(Glyph::Timer, "tea 5m +1".into()), (Glyph::Bell, "1 nuova".into())]);
 }
 
 #[test]

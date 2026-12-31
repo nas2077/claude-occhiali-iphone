@@ -22,7 +22,7 @@ use crate::{
     FONT_SIZE_LARGE_PX, FONT_SIZE_SMALL_PX, HUD_ALPHA_AWAKE, HUD_ALPHA_FADED, HUD_FADE_DELAY_S,
     LINE_HEIGHT, MAX_BASE_SPEED_PX_S, MIN_BASE_SPEED_PX_S, PITCH_DOWN_MAX_SPEED_PX_S,
     PITCH_UP_MAX_SPEED_PX_S, ROLL_MAX_SPEED_MULT, ROLL_REWIND_MULT, ReaderApp, ReaderHeadControl,
-    ReaderMode, SAMPLE_CUE_TEXT, STANDBY_PROMPT, STANDBY_SUBTITLE, STANDBY_TITLE, TEXT_BUF_CAP,
+    ReaderMode, SAMPLE_CUE_TEXT, STANDBY_PROMPT, STANDBY_TITLE, TEXT_BUF_CAP,
     pitch_target_velocity, roll_target_multiplier,
 };
 
@@ -105,6 +105,14 @@ enum MockCmd {
         alpha: u8,
         align: TextAlign,
     },
+    Big {
+        text: StdString,
+        x: f32,
+        base: f32,
+        h: f32,
+        luma: u8,
+        alpha: u8,
+    },
     DrawTextSweep,
     RadialDim,
     EdgeFade(f32, f32, f32, f32),
@@ -132,6 +140,14 @@ impl MockBackend {
                 alpha,
                 align,
             } => Some((text.as_str(), *x, *y, *size_px, *luma, *alpha, *align)),
+            _ => None,
+        })
+    }
+
+    /// Le scritte grandi: testo, sinistra, base, altezza delle maiuscole, luce, opacità.
+    fn big_cmds(&self) -> impl Iterator<Item = (&str, f32, f32, f32, u8, u8)> {
+        self.cmds.iter().filter_map(|c| match c {
+            MockCmd::Big { text, x, base, h, luma, alpha } => Some((text.as_str(), *x, *base, *h, *luma, *alpha)),
             _ => None,
         })
     }
@@ -293,6 +309,10 @@ impl RenderBackend for MockBackend {
             alpha,
             align,
         });
+    }
+
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, _cifre: io_local_ui::grande::Cifre, luma_v: u8, alpha: u8) {
+        self.cmds.push(MockCmd::Big { text: StdString::from(text), x, base, h, luma: luma_v, alpha });
     }
 
     fn draw_text_sweep(
@@ -1999,19 +2019,23 @@ fn new_standby_starts_clean_without_fake_novel_and_transitions_on_legado_sync() 
     assert_eq!(b_standby.rect_count(), 0);
     assert!(!anim.has_active());
     assert_eq!(b_standby.measure_calls.get(), 0);
-    assert!(
-        b_standby
-            .cmds
-            .iter()
-            .any(|c| matches!(c, MockCmd::DrawIcon { icon: Icon::AppReader, .. }))
-    );
-    assert!(b_standby.text_cmds().any(|(t, ..)| t == STANDBY_TITLE));
-    assert!(b_standby.text_cmds().any(|(t, ..)| t == STANDBY_PROMPT));
-    assert!(b_standby.text_cmds().any(|(t, ..)| t == STANDBY_SUBTITLE));
+    // The reader's icon, large and bright in the middle row, with the words beside it.
+    let mut icona = MockBackend::new();
+    io_local_ui::draw_menu_icon(&mut StereoPainter::new(&mut icona), io_local_ui::MenuIcon::Reader, 66.0, 110.0, 80.0, 6.0, 255, 255);
+    let forme = |b: &MockBackend| b.cmds.iter().filter(|c| !matches!(c, MockCmd::Big { .. } | MockCmd::SetDepth(_) | MockCmd::SetEye(..) | MockCmd::SetClip(_) | MockCmd::SetTilt(_))).map(|c| std::format!("{c:?}")).collect::<StdVec<_>>();
+    assert!(!forme(&icona).is_empty());
+    assert_eq!(forme(&b_standby), forme(&icona));
+    for parole in [STANDBY_TITLE, STANDBY_PROMPT] {
+        let (_, x, base, h, ..) = b_standby.big_cmds().find(|c| c.0 == parole).unwrap_or_else(|| panic!("{parole} manca, o è tagliata"));
+        assert!(x > 110.0 && x + io_local_ui::grande::larga(parole, io_local_ui::grande::Cifre::Alte, h) <= 540.0);
+        assert!(base - h > 0.0 && base < 220.0);
+    }
     assert!(
         !b_standby
-            .text_cmds()
-            .any(|(t, ..)| t.contains("The Long Watch") || t.contains("Chapter 3") || t == SAMPLE_CUE_TEXT),
+            .big_cmds()
+            .map(|c| c.0)
+            .chain(b_standby.text_cmds().map(|c| c.0))
+            .any(|t| t.contains("The Long Watch") || t.contains("Chapter 3") || t == SAMPLE_CUE_TEXT),
         "standby must never display fake offline sample novel text"
     );
 
@@ -2174,4 +2198,303 @@ fn il_leggio_va_al_passo_chiesto_si_ferma_col_clic_e_torna_indietro_con_la_rotel
     assert!(!app.is_paused());
     app.undo_press();
     assert!(app.is_paused());
+}
+
+/// Gli occhiali che leggono e un telefono che risponde, o no.
+struct Coppia {
+    app: ReaderApp,
+    testo: std::string::String,
+    risponde: bool,
+    cmds: ShellCmdQueue,
+    anim: DefaultAnimBank,
+    chiesti: std::vec::Vec<u32>,
+    detti: std::vec::Vec<(f32, u32)>,
+    ora_s: f32,
+}
+
+impl Coppia {
+    fn nuova(testo: &str, parole_min: u16) -> Self {
+        let mut due = Self {
+            app: ReaderApp::new_standby(),
+            testo: testo.into(),
+            risponde: true,
+            cmds: ShellCmdQueue::new(),
+            anim: DefaultAnimBank::new(),
+            chiesti: std::vec::Vec::new(),
+            detti: std::vec::Vec::new(),
+            ora_s: 0.0,
+        };
+        let meta = BookMeta {
+            book_id: 41,
+            total_bytes: testo.len() as u32,
+            cur_offset: 0,
+            title: "Libro".try_into().unwrap(),
+            chapter: Default::default(),
+            lettura: Some(io_local_protocol::reader::Lettura { parole_min, carattere: 16 }),
+        };
+        due.app.on_protocol(&AppPayload::Reader(ReaderMessage::Meta(meta)), &SystemSnapshot::default(), &mut due.cmds);
+        due
+    }
+
+    /// Il telefono risponde come l'app: 340 byte da dove gli si chiede, anche a metà di una lettera, passando dal filo.
+    fn manda(&mut self, offset: u32) {
+        let da = offset as usize;
+        let mut a = (da + 340).min(self.testo.len());
+        while a < self.testo.len() && !self.testo.is_char_boundary(a) {
+            a -= 1;
+        }
+        let mut filo = std::vec![1u8, 3, 2];
+        filo.extend(41u32.to_le_bytes());
+        filo.extend(offset.to_le_bytes());
+        filo.extend(((a - da) as u16).to_le_bytes());
+        filo.extend(&self.testo.as_bytes()[da..a]);
+        let arrivato = ReaderMessage::decode(&filo).unwrap();
+        self.app.on_protocol(&AppPayload::Reader(arrivato), &SystemSnapshot::default(), &mut self.cmds);
+    }
+
+    fn gira(&mut self, s: f32, passo_s: f32) {
+        let sys = SystemSnapshot::default();
+        for _ in 0..(s / passo_s) as usize {
+            for cmd in core::mem::take(&mut self.cmds) {
+                match cmd {
+                    ShellCmd::RequestReaderChunk { offset, .. } => {
+                        self.chiesti.push(offset);
+                        if self.risponde {
+                            self.manda(offset);
+                        }
+                    }
+                    ShellCmd::SendReaderProgress(p) => self.detti.push((self.ora_s, p.offset)),
+                    _ => {}
+                }
+            }
+            self.app.tick(passo_s, &sys, &mut self.anim, &mut self.cmds);
+            self.ora_s += passo_s;
+            // Quello che si tiene è sempre un pezzo esatto del testo.
+            let (da, a) = (self.app.buf_start_offset() as usize, self.app.buf_end_offset() as usize);
+            assert!(self.app.text() == &self.testo[da..a], "da {da} a {a}");
+        }
+    }
+
+    fn tocca(&mut self, input: AppInput) {
+        self.app.on_input(input, &SystemSnapshot::default(), &mut self.anim, &mut self.cmds);
+    }
+
+    fn scritte(&mut self) -> std::vec::Vec<std::string::String> {
+        let mut disegno = MockBackend::new();
+        let mut hits = HitTable::new();
+        self.app.render(&mut StereoPainter::new(&mut disegno), &SystemSnapshot::default(), &mut self.anim, &mut hits);
+        disegno.text_cmds().map(|c| c.0).chain(disegno.big_cmds().map(|c| c.0)).map(std::string::String::from).collect()
+    }
+}
+
+/// Un libro con gli accenti, ogni parola diversa.
+fn libro(parole: usize) -> std::string::String {
+    (0..parole).map(|n| std::format!("perché{n}{}", if n % 23 == 22 { ".\n" } else { " " })).collect()
+}
+
+#[test]
+fn se_il_telefono_sparisce_il_leggio_si_ferma_lo_dice_e_riparte_da_solo() {
+    let testo = libro(2_000);
+    let mut due = Coppia::nuova(&testo, 240);
+    due.gira(20.0, 1.0 / 60.0);
+    due.risponde = false;
+    let mut s = 0.0;
+    while !due.app.senza_telefono() {
+        due.gira(1.0, 1.0 / 60.0);
+        s += 1.0;
+        assert!(s < 120.0, "non si è mai fermato");
+    }
+    // Prima ha letto tutto quello che aveva.
+    let fermo = due.app.current_byte_offset();
+    assert!(testo[fermo as usize..due.app.buf_end_offset() as usize].split_whitespace().count() <= 1);
+    due.gira(0.1, 1.0 / 60.0);
+    assert_eq!(due.detti.last().unwrap().1, fermo, "dice dove è arrivato");
+    assert!(!due.app.is_paused() && due.app.stays_awake(), "l'avviso si deve vedere");
+    assert!(due.scritte().iter().any(|t| t == crate::leggio::AVVISO));
+    // Il disegno è fermo, quindi gli occhiali guardano tre volte al secondo: poi lo schermo può spegnersi.
+    due.gira(5.0, 0.3);
+    assert!(!due.app.capabilities().continuous_render && due.app.look_in_ms() == Some(300));
+    due.gira(5.0, 0.3);
+    assert!(!due.app.stays_awake());
+    // Intanto lo richiama, ma non più di una volta ogni secondo e mezzo.
+    let prima = due.chiesti.len();
+    due.gira(15.0, 0.3);
+    assert!((6..=11).contains(&(due.chiesti.len() - prima)), "{}", due.chiesti.len() - prima);
+    // Torna: si riparte dalla stessa parola senza toccare niente.
+    due.risponde = true;
+    due.gira(2.1, 0.3);
+    assert!(!due.app.senza_telefono() && due.app.stays_awake());
+    assert!(due.app.current_byte_offset() >= fermo && due.app.current_byte_offset() < fermo + 60);
+    due.gira(10.0, 1.0 / 60.0);
+    assert!(due.app.current_byte_offset() > fermo + 200);
+    assert!(!due.scritte().iter().any(|t| t == crate::leggio::AVVISO));
+}
+
+#[test]
+fn se_non_arriva_nemmeno_il_primo_pezzo_lo_schermo_puo_spegnersi() {
+    let mut due = Coppia::nuova(&libro(50), 240);
+    due.risponde = false;
+    due.gira(9.5, 1.0 / 60.0);
+    assert!(due.app.stays_awake() && !due.app.senza_telefono());
+    due.gira(1.0, 1.0 / 60.0);
+    assert!(due.app.senza_telefono());
+    let scritte = due.scritte();
+    assert!(scritte.iter().any(|t| t == crate::leggio::AVVISO) && !scritte.iter().any(|t| t == "Arriva il testo..."));
+    due.gira(10.0, 0.3);
+    assert!(!due.app.stays_awake());
+    // Un clic non lo mette in pausa per davvero: lo richiama subito.
+    due.risponde = true;
+    due.tocca(AppInput::CrownPress);
+    assert!(!due.app.is_paused() && due.app.stays_awake());
+    due.gira(1.0, 0.3);
+    assert!(!due.app.senza_telefono() && due.app.line_count() > 0);
+}
+
+#[test]
+fn la_posizione_si_dice_ogni_dieci_secondi_e_quando_ci_si_ferma() {
+    // Un libro lungo: il 2% sono minuti.
+    let mut due = Coppia::nuova(&libro(9_000), 120);
+    due.gira(62.0, 1.0 / 60.0);
+    let ore: std::vec::Vec<f32> = due.detti.iter().map(|d| d.0).collect();
+    assert_eq!(ore.len(), 6, "{ore:?}");
+    assert!(ore.windows(2).all(|w| w[1] - w[0] < 10.5), "{ore:?}");
+    due.tocca(AppInput::CrownPress);
+    due.gira(0.1, 1.0 / 60.0);
+    assert!(due.app.is_paused());
+    assert_eq!((due.detti.len(), due.detti.last().unwrap().1), (7, due.app.current_byte_offset()));
+    due.gira(60.0, 1.0 / 60.0);
+    assert_eq!(due.detti.len(), 7, "da fermi non c'è altro da dire");
+}
+
+#[test]
+fn si_torna_indietro_fino_all_inizio_anche_oltre_i_quattro_kilobyte() {
+    let testo = libro(2_500);
+    let mut due = Coppia::nuova(&testo, 400);
+    due.gira(240.0, 1.0 / 60.0);
+    due.tocca(AppInput::CrownPress);
+    let partenza = due.app.current_byte_offset();
+    assert!(partenza > 9_000 && due.app.buf_start_offset() > 4_000, "{partenza}");
+    // La rotella indietro, una riga ogni decimo di secondo, senza mai saltare avanti.
+    let mut prima = partenza;
+    let mut giri = 0;
+    while due.app.current_byte_offset() > 0 {
+        due.tocca(AppInput::CrownRotate(-1));
+        due.gira(0.1, 1.0 / 60.0);
+        let ora = due.app.current_byte_offset();
+        assert!(ora <= prima && prima - ora < 200, "da {prima} a {ora}");
+        prima = ora;
+        giri += 1;
+        assert!(giri < 1_000, "fermo a {ora}");
+    }
+    assert_eq!(due.app.buf_start_offset(), 0);
+    assert_eq!(due.app.parola(), Some("perché0"));
+    // E poi di nuovo avanti, chiedendo ancora il testo buttato per fare posto.
+    due.tocca(AppInput::CrownPress);
+    due.gira(240.0, 1.0 / 60.0);
+    assert!(due.app.current_byte_offset() > 9_000, "{}", due.app.current_byte_offset());
+}
+
+#[test]
+fn tante_righe_indietro_in_un_colpo_si_fanno_appena_arriva_il_testo_e_una_risposta_tarda_non_sposta_niente() {
+    let testo = libro(2_500);
+    let mut due = Coppia::nuova(&testo, 400);
+    due.gira(240.0, 1.0 / 60.0);
+    due.tocca(AppInput::CrownPress);
+    due.risponde = false;
+    while due.app.riga_di((due.app.current_byte_offset() - due.app.buf_start_offset()) as usize) > 3 {
+        due.tocca(AppInput::CrownRotate(-1));
+    }
+    due.tocca(AppInput::CrownRotate(-9));
+    let in_cima = due.app.current_byte_offset();
+    assert!(due.app.buf_start_offset() > 0 && in_cima - due.app.buf_start_offset() < 30);
+    due.gira(0.5, 1.0 / 60.0);
+    due.risponde = true;
+    let fine = due.app.buf_end_offset();
+    due.gira(3.0, 1.0 / 60.0);
+    let righe = (in_cima - due.app.current_byte_offset()) / 45;
+    assert!((3..=8).contains(&righe), "{righe} righe più su");
+    // La coda è stata buttata: la risposta a una domanda fatta prima arriva adesso.
+    assert!(due.app.buf_end_offset() < fine);
+    let ora = (due.app.current_byte_offset(), due.app.buf_start_offset(), due.app.buf_end_offset());
+    due.manda(fine);
+    due.gira(0.2, 1.0 / 60.0);
+    assert_eq!((due.app.current_byte_offset(), due.app.buf_start_offset(), due.app.buf_end_offset()), ora);
+}
+
+#[test]
+fn a_tutta_lente_la_riga_della_parola_accesa_sta_in_mezzo_e_nessuna_e_tagliata_in_piena_luce() {
+    use io_local_ui::{grande, standby};
+    let testo: std::string::String = (0..300).map(|n| std::format!("però{n}{}", if n % 13 == 12 { ".\n" } else { " " })).collect();
+    let (sys, mut hits) = (SystemSnapshot::default(), HitTable::new());
+    for (chiesto, alte) in [(16, 21.0), (18, 27.0), (22, 33.0), (26, 42.0)] {
+        let mut app = ReaderApp::new_standby();
+        let (mut anim, mut cmds) = (DefaultAnimBank::new(), ShellCmdQueue::new());
+        let meta = BookMeta {
+            book_id: 41,
+            total_bytes: testo.len() as u32,
+            cur_offset: 0,
+            title: "Discorso".try_into().unwrap(),
+            chapter: Default::default(),
+            lettura: Some(io_local_protocol::reader::Lettura { parole_min: 300, carattere: chiesto }),
+        };
+        app.on_protocol(&AppPayload::Reader(ReaderMessage::Meta(meta)), &sys, &mut cmds);
+        let pezzo = BookTextChunk { book_id: 41, offset: 0, text: testo[..330].try_into().unwrap() };
+        app.on_protocol(&AppPayload::Reader(ReaderMessage::Chunk(pezzo)), &sys, &mut cmds);
+        let mut disegna = |app: &mut ReaderApp, anim: &mut DefaultAnimBank| {
+            let mut b = MockBackend::new();
+            app.render(&mut StereoPainter::new(&mut b), &sys, anim, &mut hits);
+            b
+        };
+        // Mentre scorre: in piena luce solo righe tutte dentro la lente.
+        let _ = disegna(&mut app, &mut anim);
+        for _ in 0..600 {
+            app.tick(1.0 / 60.0, &sys, &mut anim, &mut cmds);
+            let b = disegna(&mut app, &mut anim);
+            for (t, x, base, h, _, alpha) in b.big_cmds() {
+                if t.ends_with('%') {
+                    continue;
+                }
+                assert_eq!(h, alte);
+                assert!(x + grande::larga(t.trim_end(), grande::Cifre::Alte, h) <= 540.0, "{t:?} esce di lato");
+                if alpha == 255 {
+                    assert!(base - h >= 0.0 && base + 0.25 * h <= 220.0, "{t:?} tagliata: base {base}, alte {h}");
+                }
+            }
+        }
+        // Fermo, dopo qualche riga.
+        app.on_input(AppInput::CrownPress, &sys, &mut anim, &mut cmds);
+        for _ in 0..120 {
+            app.tick(1.0 / 60.0, &sys, &mut anim, &mut cmds);
+        }
+        let parola = std::string::String::from(app.parola().unwrap());
+        let b = disegna(&mut app, &mut anim);
+        assert!(b.text_cmds().next().is_none(), "tutto a lettere alte");
+        // La percentuale in basso a destra non è testo da leggere.
+        let righe: StdVec<_> = b.big_cmds().filter(|c| !c.0.ends_with('%')).collect();
+        assert_eq!(righe.iter().filter(|c| c.4 == standby::PIENA).count(), 1);
+        let (t, x, base, ..) = *righe.iter().find(|c| c.4 == standby::PIENA).unwrap();
+        assert!(t.starts_with(parola.as_str()), "{t:?} non comincia da {parola:?}");
+        assert!((base - alte * 0.5 - standby::MID_Y).abs() < 1.0, "la riga accesa è a {}", base - alte * 0.5);
+        for &(t, altro_x, altra_base, _, luce, _) in &righe {
+            if altra_base < base - 1.0 {
+                assert_eq!(luce, standby::LIEVE, "{t:?} è già detta");
+            } else if altra_base > base + 1.0 {
+                assert_eq!(luce, standby::MEDIA, "{t:?} è da dire");
+            } else if luce != standby::PIENA {
+                assert!(luce == standby::LIEVE && altro_x < x, "{t:?} sulla riga accesa");
+            }
+        }
+        assert!(righe.iter().any(|c| c.4 == standby::LIEVE) && righe.iter().any(|c| c.4 == standby::MEDIA));
+    }
+}
+
+/// Un alfabeto che le lettere alte non hanno si legge come prima, col carattere di sempre.
+#[test]
+fn il_leggio_in_un_altro_alfabeto_usa_il_carattere_di_sempre() {
+    let mut app = ReaderApp::new_standby();
+    let _ = leggi(&mut app, &"第一章 绯红 痛！好痛！ ".repeat(20), 120, 3.0);
+    let mut b = MockBackend::new();
+    app.render(&mut StereoPainter::new(&mut b), &SystemSnapshot::default(), &mut DefaultAnimBank::new(), &mut HitTable::new());
+    assert!(b.big_cmds().next().is_none());
+    assert!(b.text_cmds().any(|c| c.0.contains("好痛")));
 }

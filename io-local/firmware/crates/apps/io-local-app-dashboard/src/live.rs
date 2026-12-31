@@ -2,26 +2,21 @@
 //! themselves, larger and bright, each with a mark for what it is. The newest is at the bottom.
 
 use heapless::{String, Vec};
-use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign, luma};
 
-use crate::board::{CARD_BYTES, LIVE_KEEP_S, LiveKind, LiveLine, card_start, joined};
-use crate::{BODY_SIZE, HEADER_Y, RULE_BOTTOM_Y, RULE_TOP_Y, SMALL_SIZE, TEXT_WIDTH, TEXT_X, push_clipped};
+use crate::board::{CARD_BYTES, LiveKind, LiveLine, card_start, joined};
+use crate::{RULE_BOTTOM_Y, RULE_TOP_Y, push_clipped};
 
 /// Rows of text the page has room for when every one is small.
 pub const MAX_ROWS: usize = 8;
 /// Rows one line may take: the whole page. Every line the phone sends fits in that many, so
 /// nothing said is cut short; only what would not fit the page by itself ends in dots.
 const LINE_ROWS: usize = MAX_ROWS;
-const HEARD_SIZE: u8 = SMALL_SIZE;
-const CARD_SIZE: u8 = 17;
 const HEARD_STEP: f32 = 17.0;
 const CARD_STEP: f32 = 21.0;
 /// Space between one line and the next.
 const GAP: f32 = 4.0;
 const TOP: f32 = RULE_TOP_Y + 6.0;
 const ROOM: f32 = RULE_BOTTOM_Y - 5.0 - TOP;
-/// A card's words start this far in, after its mark.
-const CARD_INDENT: f32 = 18.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -151,69 +146,4 @@ pub fn rows(
         start = end;
     }
     out
-}
-
-fn draw_mark<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f32, kind: LiveKind) {
-    match kind {
-        LiveKind::Heard => {}
-        LiveKind::Card | LiveKind::More => painter.fill_circle(x, y, 3.5, luma::BRIGHT, 255),
-        // A box to tick.
-        LiveKind::Task => {
-            painter.stroke_rect(RectF::from_min_max(x - 4.5, y - 4.5, x + 4.5, y + 4.5), 2.0, 1.5, luma::BRIGHT, 255)
-        }
-        // A clock face.
-        LiveKind::Reminder => {
-            painter.stroke_circle(x, y, 5.5, 1.5, luma::BRIGHT, 255);
-            painter.stroke_line(x, y, x, y - 3.0, 1.5, true, luma::BRIGHT, 255);
-            painter.stroke_line(x, y, x + 2.5, y, 1.5, true, luma::BRIGHT, 255);
-        }
-    }
-}
-
-/// The top line and the words of the Live page; the frame around them is the caller's.
-/// `rewound_s` is how far back `lines` end, 0 when they end now. `paused` is "PAUSED 29m" while
-/// the phone keeps nothing it hears, else empty.
-pub fn draw<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveLine], rewound_s: u32, paused: &str) {
-    let rows = {
-        let heard = |text: &str| painter.measure_text(text, HEARD_SIZE).0;
-        let card = |text: &str| painter.measure_text(text, CARD_SIZE).0;
-        rows(lines, &heard, &card, TEXT_WIDTH, TEXT_WIDTH - CARD_INDENT)
-    };
-    if rewound_s == 0 {
-        // A lit dot: this is happening now.
-        painter.fill_circle(TEXT_X + 4.0, HEADER_Y, 3.0, luma::BRIGHT, 255);
-        painter.draw_text("DAL VIVO", TEXT_X + 13.0, HEADER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
-    } else {
-        let mut back = String::<16>::new();
-        span_words(rewound_s, &mut back);
-        painter.draw_text("INDIETRO", TEXT_X, HEADER_Y, SMALL_SIZE, luma::TEXT, 255, TextAlign::Left);
-        let x = TEXT_X + painter.measure_text("INDIETRO", SMALL_SIZE).0 + 8.0;
-        painter.draw_text(&back, x, HEADER_Y, BODY_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-        let x = x + painter.measure_text(&back, BODY_SIZE).0 + 14.0;
-        painter.draw_text(paused, x, HEADER_Y, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-        // The bottom hairline is the last few minutes, now at its right end.
-        let end = TEXT_X + TEXT_WIDTH;
-        let at = end - TEXT_WIDTH * (rewound_s as f32 / LIVE_KEEP_S as f32).min(1.0);
-        painter.stroke_line(at, RULE_BOTTOM_Y, end, RULE_BOTTOM_Y, 2.0, false, luma::TEXT, 255);
-        painter.fill_circle(at, RULE_BOTTOM_Y, 3.0, luma::BRIGHT, 255);
-    }
-    let newest = rows.iter().rposition(|row| row.first).unwrap_or(0);
-    let mut y = TOP;
-    for (index, row) in rows.iter().enumerate() {
-        if row.first && index > 0 {
-            y += GAP;
-        }
-        let middle = y + step(row.kind) / 2.0;
-        y += step(row.kind);
-        if row.kind == LiveKind::Heard {
-            // The line the page ends on is a little brighter, to find it by.
-            let tone = if index >= newest { luma::TEXT } else { luma::DIM };
-            painter.draw_text(&row.text, TEXT_X, middle, HEARD_SIZE, tone, 255, TextAlign::Left);
-        } else {
-            if row.first {
-                draw_mark(painter, TEXT_X + 6.0, middle, row.kind);
-            }
-            painter.draw_text(&row.text, TEXT_X + CARD_INDENT, middle, CARD_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-        }
-    }
 }

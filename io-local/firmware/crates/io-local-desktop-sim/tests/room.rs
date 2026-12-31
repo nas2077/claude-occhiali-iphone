@@ -63,7 +63,7 @@ impl Rig {
         let ttf = TtfFont::parse(self.font.as_slice()).unwrap();
         let mut cmd_buf = Box::new(CommandBuffer::<GPU_CMD_WORDS>::new());
         let mut ramps = [[0u8; 256]; GPU_GRAD_SLOTS];
-        let mut atlas = Box::new(GlyphAtlas::<512, 512, 512>::new());
+        let mut atlas = Box::new(GlyphAtlas::<512, 448, 512>::new());
         let masks = Box::new(GpuMaskTextures::new_populated());
         let mut stereo = StereoTrack::new();
         stereo.reset(true);
@@ -73,7 +73,8 @@ impl Rig {
         let mut rec = Gpu25DRecorder::new(&mut cmd_buf, &mut ramps, addrs, target, tess).with_stereo_track(&mut stereo);
         rec.begin_frame(0.0, 0.0);
         let overflow = {
-            let mut backend = Gc265Backend::new(&mut rec, &mut atlas, 0x2114_0000, masks.radial.source_desc(0x2118_0000), masks.edge_fade.source_desc(0x2118_1000)).with_font(&ttf, self.font.as_slice());
+            let mut foglio = Box::new(io_local_gpu_backend::FoglioLettere::new());
+            let mut backend = Gc265Backend::new(&mut rec, &mut atlas, 0x2114_0000, masks.radial.source_desc(0x2118_0000), masks.edge_fade.source_desc(0x2118_1000)).with_lettere(&mut foglio, 0x2119_0000).with_font(&ttf, self.font.as_slice());
             io_local_ui::RenderBackend::clear(&mut backend, 0);
             self.shell.render_eye(&mut StereoPainter::new(&mut backend), eye, &mut self.apps);
             backend.had_overflow()

@@ -1516,9 +1516,9 @@ if ProcessInfo.processInfo.environment["LENS_BACKUP_DESK"] != nil {
 
 await test("the glasses' own settings are read, set one at a time and read back, and the glasses' own changes show") {
     let first = try await session.ownSettings()
-    try expect(first.lookAround && first.fullMotion && first.crown == 1 && !first.holdToOpen && first.extraMemory && first.memory == .ready, "as they come: \(first)")
+    try expect(first.lookAround && first.fullMotion && first.crown == 1 && !first.holdToOpen && first.extraMemory && first.memory == .ready && first.cifre == 0, "as they come: \(first)")
     var expected = first
-    for change in [OwnSettings.Change.lookAround(false), .fullMotion(false), .crown(2), .holdToOpen(true), .crown(0), .extraMemory(false)] {
+    for change in [OwnSettings.Change.lookAround(false), .fullMotion(false), .crown(2), .holdToOpen(true), .crown(0), .extraMemory(false), .cifre(2), .cifre(1)] {
         expected = expected.with(change)
         let answer = try await session.ownSettings(change)
         let back = try await session.ownSettings()
@@ -1532,7 +1532,7 @@ await test("the glasses' own settings are read, set one at a time and read back,
     await wearer("home", "press", "up", "press", "down", "down", "press")
     expected.lookAround = true
     try expect(try await session.ownSettings() == expected, "not what the wearer chose: \(try await session.ownSettings())")
-    for change in [OwnSettings.Change.fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true)] { _ = try await session.ownSettings(change) }
+    for change in [OwnSettings.Change.fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true), .cifre(0)] { _ = try await session.ownSettings(change) }
     try expect(try await session.ownSettings() == first, "not put back")
     await wearer("home")
 }

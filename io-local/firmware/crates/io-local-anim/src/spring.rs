@@ -23,6 +23,8 @@ pub enum SpringPreset {
     Slow,
     /// `.interactiveSpring()`: 0.15 s, bounce 0.14. For what follows the crown.
     Interactive,
+    /// The spring of iOS's own pages and sheets, measured on iOS: 0.344 s, no bounce.
+    Sheet,
     /// Caller-supplied spring stiffness (`k`) and damping (`c`).
     Custom { stiffness: f32, damping: f32 },
 }
@@ -43,6 +45,7 @@ impl SpringPreset {
             SpringPreset::Bouncy => Self::apple(0.5, 0.3),
             SpringPreset::Slow => Self::apple(0.8, 0.0),
             SpringPreset::Interactive => Self::apple(0.15, 0.14),
+            SpringPreset::Sheet => Self::apple(0.344, 0.0),
             SpringPreset::Custom { stiffness, damping } => (stiffness, damping),
         }
     }

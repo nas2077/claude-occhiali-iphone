@@ -190,7 +190,7 @@ struct LenteTesto: View {
             // Una finestra di parole che va avanti a gruppi, così il testo resta fermo mentre si legge.
             let inizio = max(0, qui / 12 * 12 - 6), fine = min(parole.count, inizio + 30)
             Lente {
-                Text(righe(parole, inizio..<max(inizio, fine), qui)).font(.title2.weight(.medium)).lineSpacing(5).lineLimit(6).frame(height: 178, alignment: .topLeading).animation(.smooth(duration: 0.2), value: qui)
+                Text(righe(parole, inizio..<max(inizio, fine), qui)).font(.lente(21)).lineSpacing(4).lineLimit(5).frame(height: 178, alignment: .topLeading).animation(.smooth(duration: 0.2), value: qui)
             }
         }
     }
@@ -198,8 +198,7 @@ struct LenteTesto: View {
     private func righe(_ parole: [String], _ quali: Range<Int>, _ qui: Int) -> AttributedString {
         quali.reduce(into: AttributedString()) { tutto, i in
             var una = AttributedString(parole[i])
-            una.foregroundColor = Theme.lente.opacity(i < qui ? 0.4 : i == qui ? 1 : 0.72)
-            if i == qui { una.underlineStyle = .single }
+            una.foregroundColor = Theme.lente.opacity(i < qui ? 0.47 : i == qui ? 1 : 0.73)
             tutto += una + AttributedString(" ")
         }
     }

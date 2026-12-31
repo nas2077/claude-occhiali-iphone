@@ -11,6 +11,8 @@
 use io_local_anim::{clamp, clamp01};
 use io_local_icons::Icon;
 
+use crate::grande::{self, Cifre};
+
 /// Logical waveguide viewport width in pixels (`540.0`).
 pub const VIEWPORT_W: f32 = 540.0;
 
@@ -632,6 +634,14 @@ pub trait RenderBackend {
         );
     }
 
+    /// Una scritta grande: maiuscole alte `h`, la prima lettera a `x`, poggiata su `base` (vedi [`grande`]).
+    /// Chi non sa disegnare i contorni la scrive col carattere di sempre.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8) {
+        let _ = cifre;
+        self.draw_text(text, x, base - h * 0.5, clamp(h / 0.72, 8.0, 255.0) as u8, luma, alpha, TextAlign::Left);
+    }
+
     /// How many words the list of drawing commands still has room for, for a backend that has
     /// one: what no longer fits is left out whole, so a page can choose what that is.
     fn room_words(&self) -> Option<usize> {
@@ -1161,6 +1171,35 @@ impl<'a, B: RenderBackend> StereoPainter<'a, B> {
         let (tx, ty) = self.transform_point(x, y);
         self.backend
             .draw_text_scaled(text, tx, ty, size_px, layer_scale, luma, a, align);
+    }
+
+    /// Quanto è larga una scritta grande, come la disegna [`Self::draw_big`].
+    pub fn big_width(&self, text: &str, h: f32, cifre: Cifre) -> f32 {
+        if grande::sa(text) { grande::larga(text, cifre, h) } else { self.backend.measure_text(text, 40).0 * h / 29.0 }
+    }
+
+    /// Una scritta grande: maiuscole alte `h` poggiate su `base`. Dà la larghezza.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, cifre: Cifre, luma: u8, alpha: u8, align: TextAlign) -> f32 {
+        let wide = self.big_width(text, h, cifre);
+        let (a, scale) = (self.effective_alpha(alpha), self.layer().scale);
+        if a == 0 || text.is_empty() || !(h > 0.0) || !(scale > 0.0) || self.is_clip_empty() {
+            return wide;
+        }
+        self.sync_backend_state();
+        let left = match align {
+            TextAlign::Left => x,
+            TextAlign::Center => x - wide * 0.5,
+            TextAlign::Right => x - wide,
+        };
+        let (tx, ty) = self.transform_point(left, base);
+        if grande::sa(text) {
+            self.backend.draw_big(text, tx, ty, h * scale, cifre, luma, a);
+        } else {
+            // Un alfabeto che le lettere grandi non hanno: 29 punti di maiuscola col carattere da 40.
+            self.backend.draw_text_scaled(text, tx, ty - h * scale * 0.5, 40, h * scale / 29.0, luma, a, TextAlign::Left);
+        }
+        wide
     }
 
     /// Render text with a smooth horizontal brightness sweep transformed by the active layer.

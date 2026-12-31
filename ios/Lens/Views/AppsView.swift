@@ -184,7 +184,7 @@ struct MiaAppView: View {
         Screen {
             if let una = mie.apps.first(where: { $0.id == id }) {
                 Lente {
-                    Text(una.package.name).font(.system(.largeTitle, weight: .semibold))
+                    Text(una.package.name).font(.lente(38))
                     Text("Sugli occhiali: Le mie app, \(una.package.name)").font(.subheadline).opacity(0.65).padding(.top, 4)
                 }
                 if let guaio = mie.trouble[id] { Panel { ProblemBanner(text: guaio) } }

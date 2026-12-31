@@ -59,9 +59,7 @@ pub use quick_panel::{
     QuickPanel, QuickPanelOutcome, next_brightness_preset,
 };
 pub use toast::{
-    DEFAULT_TOAST_TTL_S, TOAST_H, TOAST_HIDDEN_Y, TOAST_ICON_PIXEL_PITCH, TOAST_LINE_STEP, TOAST_MAX_LINES,
-    TOAST_TEXT_W, TOAST_VISIBLE_Y, TOAST_W, ToastLine, ToastOverlay, own_card_toast, toast_height,
-    wrap_toast_text,
+    DEFAULT_TOAST_TTL_S, TOAST_HIDDEN_Y, TOAST_ICON_PIXEL_PITCH, TOAST_VISIBLE_Y, ToastOverlay, own_card_toast,
 };
 pub use transition::{
     CLOSE_APP_DURATION_S, OPEN_APP_DURATION_S, SHAKE_SLEEP_DURATION_S, SLEEP_COLLAPSE_DURATION_S,
@@ -165,6 +163,10 @@ pub enum ShellOutbound {
     /// Request safe rollback reboot into the stock Venus firmware partition.
     RequestStockRollback,
 }
+
+/// The page of an update coming in.
+pub const UPDATE_TITLE: &str = "Aggiornamento";
+pub const UPDATE_LINE: &str = "Poi si riavviano da soli";
 
 /// How long an open app stays on the display with nothing touched before the display turns off.
 pub const ACTIVE_IDLE_SLEEP_S: f32 = 30.0;
@@ -275,6 +277,8 @@ pub struct IoLocalShell {
     clock_frac_s: f32,
     /// `sys.now_ms` is given by the host's own clock, not counted from the ticks.
     now_given: bool,
+    /// An update is coming in; see [`Self::show_update`].
+    updating: bool,
     /// Whole elapsed uptime seconds accumulated across `tick()` and `advance_clock()`.
     uptime_secs: u64,
     /// Latched background-app dim factor captured when entering `SleepCollapse` so sleeping
@@ -332,6 +336,7 @@ impl IoLocalShell {
             last_display_powered: false,
             clock_frac_s: 0.0,
             now_given: false,
+            updating: false,
             uptime_secs: 0,
             sleep_collapse_bg_dim: 1.0,
             outbound: Vec::new(),
@@ -1285,6 +1290,10 @@ impl IoLocalShell {
                         self.sys.crown_level = level.min(2);
                         self.push_outbound(ShellOutbound::ApplyHardwareSetting(HardwareSetting::CrownLevel(self.sys.crown_level)));
                     }
+                    if let Some(n) = asked.cifre {
+                        self.sys.cifre = n.min(2);
+                        io_local_ui::standby::usa_cifre(self.sys.cifre);
+                    }
                     self.dirty.mark_dirty();
                 }
                 self.push_outbound(ShellOutbound::TellOwnSettings(OwnSettings {
@@ -1294,6 +1303,7 @@ impl IoLocalShell {
                     hold_to_open: Some(self.sys.dwell_open),
                     extra_memory: Some(self.sys.extra_memory),
                     extra_memory_note: self.sys.extra_memory_note,
+                    cifre: Some(self.sys.cifre),
                 }));
             }
             SystemMessage::Gesti(chiesti) => {
@@ -1527,6 +1537,10 @@ impl IoLocalShell {
         let mut sleep_ms = base;
         if self.toast.is_animating() && DirtyTracker::DEFAULT_ACTIVE_FRAME_MS < sleep_ms {
             sleep_ms = DirtyTracker::DEFAULT_ACTIVE_FRAME_MS;
+        } else if self.toast.is_presenting() {
+            // Ferma mentre la si legge: ci si risveglia quando è ora di toglierla.
+            let resta = libm::ceilf(self.toast.remaining_s() * 1000.0) as u32;
+            sleep_ms = sleep_ms.min(resta.max(DirtyTracker::DEFAULT_ACTIVE_FRAME_MS));
         }
         if self.power_state == PowerState::Glance && sleep_ms > 100 {
             let rem_ms = libm::ceilf(self.glance.remaining_idle_s() * 1000.0) as u32;
@@ -1602,6 +1616,7 @@ impl IoLocalShell {
     /// Compute the deterministic 64-bit UI state digest used by [`DirtyTracker`].
     pub fn compute_state_hash(&self, registry: &impl AppRegistry) -> u64 {
         let mut h = StateHasher::new();
+        h.write_bool(self.updating);
         h.write_u8(self.power_state as u8);
         h.write_u8(self.active_app.as_u8());
         self.sys.hash_clock_and_power(&mut h);
@@ -1625,6 +1640,7 @@ impl IoLocalShell {
             h.write_i32((self.sys.imu_pitch_x10 / 5) as i32);
         }
 
+        h.write_u8(self.sys.cifre);
         let unread_slots = (self.sys.unread_count as usize).min(self.sys.unread_apps.len());
         for i in 0..unread_slots {
             h.write_u8(self.sys.unread_apps[i].to_u8());
@@ -1675,9 +1691,13 @@ impl IoLocalShell {
         if !self.should_power_display() {
             return;
         }
+        if self.updating {
+            io_local_ui::standby::voce(painter, 0.0, io_local_ui::standby::Segno::Menu(io_local_ui::MenuIcon::Apps), UPDATE_TITLE, UPDATE_LINE);
+            return;
+        }
         self.sys.words_above = self.words_above();
         // What a banner covers it covers whole: the page is drawn only below it.
-        let covered = libm::floorf(self.toast.covers(painter)) - 1.0;
+        let covered = libm::floorf(self.toast.covers()) - 1.0;
         self.sys.covered_px = covered.clamp(0.0, VIEWPORT_H) as u8;
         // The quick panel lies over a page dimmed to almost nothing. Where there is no room for
         // both, the page is left out: without that the panel would lose its last tiles.
@@ -2562,6 +2582,17 @@ impl IoLocalShell {
             self.push_outbound(ShellOutbound::HandoffEndedByGlasses);
         }
         was_active
+    }
+
+    /// An update is coming in over the link, or no longer is. While it is, the display holds one
+    /// still page that says so, over everything; then what was there comes back.
+    pub fn show_update(&mut self, updating: bool) {
+        if self.updating != updating {
+            self.updating = updating;
+            // Whoever was watching sees what came back.
+            self.active_idle_s = 0.0;
+            self.dirty.mark_dirty();
+        }
     }
 
     /// Advance the software wall-clock (`hour`, `minute`, `second`, calendar date, `weekday`)

@@ -243,6 +243,11 @@ impl<const W: usize, const H: usize, const SLOTS: usize> GlyphAtlas<W, H, SLOTS>
         }
     }
 
+    /// The scratch the glyphs are drawn in, for who draws letters of their own between two of these.
+    pub fn scratch_mut(&mut self) -> &mut RasterScratch {
+        &mut self.scratch
+    }
+
     /// Raw `A8` pixel buffer (`0x00` transparent .. `0xFF` peak luminance), 64-byte aligned.
     #[inline]
     pub fn pixels(&self) -> &[u8] {

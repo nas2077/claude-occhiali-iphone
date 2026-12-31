@@ -64,6 +64,7 @@ use io_local_protocol::music::MusicMessage;
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind, NotifyMessage};
 use io_local_protocol::reader::ReaderMessage;
 use io_local_protocol::system::SystemMessage;
+use io_local_hal::trial::{self, Standing, Verdict};
 use io_local_sensors::{HoldClickSuppressor, InputEvent, SensorHub, is_button_pressed};
 use io_local_shell::{HardwareSetting, IoLocalShell, PowerState, ShellInput, ShellOutbound};
 use io_local_ui::StereoPainter;
@@ -88,11 +89,21 @@ const TRIAL_DURATION_MS: Option<u64> = None;
 #[cfg(feature = "test-short-trial")]
 const TRIAL_DURATION_MS: Option<u64> = Some(2_500);
 
-/// How long io-local must run before it tells the boot switcher to start it again on the next boot.
-const KEEP_IO_LOCAL_AFTER_MS: u64 = 60_000;
+/// A build that has proved itself has the boot switcher start it again from its first moment, and
+/// a new one once it has shown a picture and been reached by a phone, or could have been
+/// (`io_local_hal::trial`): never before this long after the start.
+const KEEP_IO_LOCAL_AFTER_MS: u64 = trial::JUDGE_AFTER_MS;
 
-// A microphone test may change things only well after io-local has asked to be started again, so
-// that a hang while it does ends in io-local with the test switched off, not in stock.
+/// What a new build has shown so far, for [`trial::judge`].
+static PICTURE_SHOWN: AtomicBool = AtomicBool::new(false);
+static PICTURE_ABLE: AtomicBool = AtomicBool::new(false);
+static PHONE_CAME: AtomicBool = AtomicBool::new(false);
+/// When the phone sending an update last said something, in ms since the start.
+static OTA_HEARD_MS: AtomicU32 = AtomicU32::new(0);
+
+// A microphone test may change things only well after io-local can have asked to be started
+// again (and it looks whether it has), so that a hang while it does ends in io-local with the
+// test switched off, not in stock.
 const _: () = assert!(mic_capture::CHANGE_AFTER_MS >= KEEP_IO_LOCAL_AFTER_MS + 10_000);
 
 /// Critical low-battery threshold (%) at which io-local cleanly rolls back to Stock.
@@ -116,8 +127,9 @@ const IO_LOCAL_OS_VERSION: &str = match option_env!("IO_LOCAL_OS_VERSION") {
     None => "io-local 0.2.0",
 };
 
-/// Hold duration (ms) before the smooth 0.85s Long-Press Exit Charge Ring engages.
-const HOLD_CHARGE_DELAY_MS: u64 = 220;
+/// Frames given to the still page of an update, for its letters to be there, before the display
+/// is left alone.
+const UPDATE_PAGE_FRAMES: u8 = 6;
 
 static mut EXECUTOR: MaybeUninit<embassy_executor::raw::Executor> = MaybeUninit::uninit();
 static mut FAST_OTA_BUF: [u8; FAST_OTA_MAX_RAM_BYTES] = [0u8; FAST_OTA_MAX_RAM_BYTES];
@@ -181,6 +193,15 @@ impl Default for IoLocalDiagProvider {
 }
 
 impl IoLocalDiagProvider {
+    /// An update whose phone has gone quiet, with the link still up, is given up.
+    fn give_up_silent_update(&mut self) {
+        let now_ms = io_local_hal::time::now_ms() as u32;
+        if self.ota.active && trial::update_went_silent(now_ms, OTA_HEARD_MS.load(Ordering::Relaxed)) {
+            log_println!("[OTA] nothing for {} s at {} of {} B -> given up", trial::UPDATE_SILENT_MS / 1_000, self.ota.received, self.ota.expected_size);
+            self.abort_ota();
+        }
+    }
+
     fn abort_ota(&mut self) {
         self.ota.active = false;
         self.ota.received = 0;
@@ -212,13 +233,14 @@ impl DiagProvider for IoLocalDiagProvider {
         let prev_reason = prev_rec.map(|r| r.reason).unwrap_or(0);
         let _ = write!(
             out,
-            "{{\"os\":\"{}\",\"profile\":\"{}\",\"left\":{},\"mpu\":{},\"radio_blob\":{},\"fast_ota\":{},\"analog\":\"{}\",\"now\":{{\"boot\":{},\"stage\":{},\"chip\":{},\"pmu\":{},\"otav\":{},\"att\":{}}},\"last\":{{\"reason\":{}}}}}",
+            "{{\"os\":\"{}\",\"profile\":\"{}\",\"left\":{},\"mpu\":{},\"radio_blob\":{},\"fast_ota\":{},\"kept\":{},\"analog\":\"{}\",\"now\":{{\"boot\":{},\"stage\":{},\"chip\":{},\"pmu\":{},\"otav\":{},\"att\":{}}},\"last\":{{\"reason\":{}}}}}",
             IO_LOCAL_OS_VERSION,
             profile,
             rem_s,
             io_local_boot::mpu::is_enabled(),
             io_local_bt::has_embedded_radio_blob(),
             io_local_boot::guard::is_mux_trial(),
+            io_local_boot::boot_latch_armed() == Some(true),
             analog.state.as_str(),
             now_rec.boot_count,
             now_rec.stage,
@@ -306,7 +328,10 @@ impl DiagProvider for IoLocalDiagProvider {
         mic_clip::give_up_buffer();
     mic_live::give_up_buffer();
         extra_memory::end_touch();
+        ota_heard();
         FAST_OTA_ACTIVE.store(true, Ordering::Relaxed);
+        // The display's wait ends, for the page that says so.
+        post_os_event(OsEvent::TimerTick);
         extra_memory::look();
         // power: full pace for the whole update, from before its first piece.
         pace::update_begins();
@@ -334,6 +359,7 @@ impl DiagProvider for IoLocalDiagProvider {
             let _ = out.push_str("{\"ok\":0,\"err\":\"not_active\"}");
             return true;
         }
+        ota_heard();
         io_local_boot::watchdog_feed();
         if offset == self.ota.received {
             let Some(end) = offset.checked_add(data.len() as u32) else {
@@ -375,6 +401,7 @@ impl DiagProvider for IoLocalDiagProvider {
             let _ = out.push_str("{\"ok\":0,\"err\":\"not_active\"}");
             return None;
         }
+        ota_heard();
         if self.ota.received != self.ota.expected_size {
             let _ = write!(
                 out,
@@ -415,6 +442,15 @@ impl DiagProvider for IoLocalDiagProvider {
             self.ota.expected_size, hdr_crc
         );
         Some((self.ota.expected_size, hdr_crc))
+    }
+
+    fn fast_ota_abort(&mut self) -> Option<bool> {
+        let was = self.ota.active;
+        if was {
+            log_println!("[OTA] given up by the phone at {} of {} B", self.ota.received, self.ota.expected_size);
+            self.abort_ota();
+        }
+        Some(was)
     }
 
     fn dashboard_app(&mut self) -> Option<&mut dyn DashboardApp> {
@@ -519,26 +555,75 @@ impl DiagProvider for IoLocalDiagProvider {
 // ============================================================================
 // Task 1: Watchdog, Trial / Low-Battery Safety Guard & [SYS] Telemetry
 // ============================================================================
+fn ota_heard() {
+    OTA_HEARD_MS.store(io_local_hal::time::now_ms() as u32, Ordering::Relaxed);
+}
+
+/// Whether the boot switcher is to start this build again. `true` once there is nothing more to
+/// decide; a new build that does not show itself fit goes back to stock from here.
+fn settle_the_build(flat: bool) -> bool {
+    let updating = FAST_OTA_ACTIVE.load(Ordering::Relaxed);
+    let elapsed_ms = io_local_boot::guard::trial_elapsed_ms();
+    if !io_local_boot::is_real_trial() {
+        return true;
+    }
+    if elapsed_ms < KEEP_IO_LOCAL_AFTER_MS || updating {
+        return false;
+    }
+    if io_local_boot::started_proven() {
+        if io_local_boot::boot_latch_armed() == Some(false) {
+            let armed = io_local_boot::rearm_boot_latch(0);
+            log_println!("[BOOT] this build proved itself before; start it again: {}", if armed { "armed" } else { "NOT armed" });
+            return armed;
+        }
+        io_local_boot::note_settled();
+        return true;
+    }
+    let standing = Standing {
+        elapsed_ms,
+        picture_shown: PICTURE_SHOWN.load(Ordering::Relaxed),
+        picture_able: PICTURE_ABLE.load(Ordering::Relaxed),
+        phone_came: PHONE_CAME.load(Ordering::Relaxed),
+        radio_ms_ago: radio_care::good_ms_ago(),
+        resting: rest::resting() || deep::link_off_wanted(),
+        busy: updating || flat,
+    };
+    let (tag, why) = match trial::judge(&standing) {
+        Verdict::Wait => return false,
+        Verdict::Keep => {
+            let armed = io_local_boot::rearm_boot_latch(0);
+            log_println!("[BOOT] new build kept ({:?}): {}", standing, if armed { "armed" } else { "NOT armed" });
+            return armed;
+        }
+        Verdict::NoPicture => (0x5049_4354, "no picture"), // "PICT"
+        Verdict::NoRadio => (0x5241_4449, "no radio"),     // "RADI"
+    };
+    log_println!("[BOOT] new build sent back to stock, {}: {:?}", why, standing);
+    io_local_boot::guard::end_trial_and_rollback_with(tag, elapsed_ms as u32)
+}
+
 #[embassy_executor::task]
 async fn watchdog_task() {
     let mut beat: u32 = 0;
     let mut low_bat_streak: u8 = 0;
-    let mut rearm_tried = false;
+    let mut settled = false;
     let mut resting = false;
     loop {
         io_local_boot::watchdog_feed();
         black_box::beat(FAST_OTA_ACTIVE.load(Ordering::Relaxed));
         radio_care::beat();
 
-        // io-local has now run for a minute: tell the boot switcher to start it again next time.
-        // Before this point any reset, crash or hang falls back to stock.
-        if !rearm_tried
-            && io_local_boot::is_real_trial()
-            && io_local_boot::guard::trial_elapsed_ms() >= KEEP_IO_LOCAL_AFTER_MS
+        if FAST_OTA_ACTIVE.load(Ordering::Relaxed)
+            && trial::update_went_silent(io_local_hal::time::now_ms() as u32, OTA_HEARD_MS.load(Ordering::Relaxed))
         {
-            rearm_tried = true;
-            let armed = io_local_boot::rearm_boot_latch();
-            log_println!("[BOOT] start io-local on the next boot: {}", if armed { "armed" } else { "NOT armed" });
+            // The Bluetooth task holds the update: it gives it up at its next turn.
+            deep::nudge_link();
+        }
+
+        // Until this has settled a new build, any reset, crash or hang falls back to stock. A
+        // latch that would not be armed is tried again every ten seconds.
+        if !settled && beat % if io_local_boot::guard::trial_elapsed_ms() < KEEP_IO_LOCAL_AFTER_MS + 1_000 { 1 } else { 20 } == 0 {
+            settled = settle_the_build(low_bat_streak > 0);
         }
 
         if let Some(dur) = TRIAL_DURATION_MS
@@ -595,7 +680,11 @@ async fn watchdog_task() {
             }
         } else {
             low_bat_streak = 0;
-            if resting && st.min_battery_pct().is_some_and(|pct| pct >= CRITICAL_LOW_BATTERY_PCT + 5) {
+            // A new build not yet settled would start stock: it waits for that first.
+            if resting
+                && st.min_battery_pct().is_some_and(|pct| pct >= CRITICAL_LOW_BATTERY_PCT + 5)
+                && io_local_boot::boot_latch_armed() != Some(false)
+            {
                 log_println!("[SYS] battery recovered -> restarting to bring the display back");
                 io_local_boot::soc_reset(false);
             }
@@ -713,6 +802,7 @@ async fn handle_ble_app_event(ev: BleAppEvent, diag: &mut IoLocalDiagProvider) {
                 phone_id[4],
                 phone_id[5]
             );
+            PHONE_CAME.store(true, Ordering::Relaxed);
             post_os_event(OsEvent::BleConnected(true));
         }
         BleAppEvent::DiagRequest(kind) => {
@@ -976,6 +1066,7 @@ async fn bluetooth_task() {
     // Whether the glasses can be reached, and the controller's sleep between its events.
     let mut care = radio_care::Care::new();
     loop {
+        diag.give_up_silent_update();
         if care.turn(&mut bt).await {
             // Set up afresh: advertising begins again at its quick pace.
             quick_since_ms = None;
@@ -1312,10 +1403,12 @@ async fn imu_task() {
             }
         }
 
-        let dt_s = ((now_us.wrapping_sub(last_sample_us) as f32) * 1e-6).clamp(0.001, 0.05);
-        last_sample_us = now_us;
+        // A reading that came late, or was missed, still counts for all the time since the last.
+        let turned_s = ((now_us.wrapping_sub(last_sample_us) as f32) * 1e-6).clamp(0.001, 0.30);
+        let dt_s = turned_s.min(0.05);
 
         if let Ok(raw) = if gyro_on { imu.read_sample() } else { imu.read_accel() } {
+            last_sample_us = now_us;
             compass.gravity(raw.accel_vec());
             // rest: open, the display off, nothing being received, and still for ten minutes:
             // they have been put down. With the display on someone is looking at it.
@@ -1343,7 +1436,7 @@ async fn imu_task() {
                     );
                 }
             }
-            let att = if gyro_on { stabilizer.update(raw, dt_s).0 } else { stabilizer.update_accel_only(raw, dt_s) };
+            let att = if gyro_on { stabilizer.update(raw, turned_s).0 } else { stabilizer.update_accel_only(raw, dt_s) };
             let body = stabilizer.last_body_sample();
 
             // power: without the gyroscope only the wake is to be believed.
@@ -1859,10 +1952,10 @@ async fn sensors_task() {
                     hold_suppressor.on_press_down(now_ms);
                 }
                 Some(start_ms) => {
-                    if now_ms.saturating_sub(start_ms) >= HOLD_CHARGE_DELAY_MS {
+                    // The ring from 0.4 s; from 0.6 s letting go is no click any more.
+                    if hold_suppressor.held(now_ms.saturating_sub(start_ms)) {
                         if !hold_active {
                             hold_active = true;
-                            hold_suppressor.mark_hold_engaged();
                             last_hold_tick_ms = now_ms;
                             post_os_event(OsEvent::CrownHoldUpdate {
                                 holding: true,
@@ -2477,7 +2570,7 @@ fn record_eye_commands(
     eye_sign: f32,
 ) -> bool {
     gpu.begin_frame(0.0, 0.0);
-    let gen_before = gfx.atlas.dirty_generation();
+    let (gen_before, pronte) = (gfx.atlas.dirty_generation(), gfx.lettere.stato().0);
     dash::drawing();
     let had_overflow = gpu.record(|rec| {
         let mut backend = Gc265Backend::new(
@@ -2488,13 +2581,14 @@ fn record_eye_commands(
             gfx.edge_fade_src,
         )
         .with_icon_scratch(gfx.icon_scratch)
+        .with_lettere(gfx.lettere, gfx.lettere_bus_addr)
         .with_optional_font(font_ref, font_data);
         let mut painter = StereoPainter::new(&mut backend);
         shell.render_eye(&mut painter, eye_sign, apps);
         backend.had_overflow()
     });
     dash::drawn();
-    if gfx.atlas.dirty_generation() != gen_before {
+    if gfx.atlas.dirty_generation() != gen_before || gfx.lettere.stato().0 != pronte {
         // Ensure freshly rasterized DTCM A8 glyphs are globally visible on SysBus before GPU submit.
         cortex_m::asm::dsb();
     }
@@ -2556,6 +2650,7 @@ async fn render_left_eye_into_gray4(
 ) -> Result<PrebuiltLeftEye, GpuError> {
     // Advance atlas frame generation ONCE before Left eye so both eyes share frame-pinned cells.
     gfx.atlas.begin_frame();
+    gfx.lettere.nuovo_fotogramma();
     if font_data.is_some_and(|data| !data.in_ram()) {
         // More new letters at once while nothing moves: the page is whole sooner.
         let moving = shell.has_active_animations() || apps.capabilities(shell.active_app()).continuous_render;
@@ -2943,10 +3038,25 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
     let mut timing = Timing::new();
     let mut app_seen = shell.active_app();
     let mut wake_event_us = last_tick_us;
+    let mut last_drawn_ms: u64 = 0;
+    // An update is coming in, and how many frames its still page may still take.
+    let mut updating = false;
+    let mut update_frames: u8 = 0;
 
     loop {
-        // 0. Fast Rust BLE OTA pause guard: give BLE 100% CPU & bus bandwidth during transfer.
-        if FAST_OTA_ACTIVE.load(Ordering::Relaxed) {
+        // 0. Fast Rust BLE OTA pause guard: give BLE 100% CPU & bus bandwidth during transfer,
+        //    once a lit display says what is happening instead of standing still.
+        if updating != FAST_OTA_ACTIVE.load(Ordering::Relaxed) {
+            updating = !updating;
+            shell.show_update(updating);
+            update_frames = if updating && display.is_powered() { UPDATE_PAGE_FRAMES } else { 0 };
+            if prebuilt_left.take().is_some()
+                && let Some(ref mut gpu) = gpu_opt
+            {
+                gpu.invalidate_tile_history();
+            }
+        }
+        if updating && (update_frames == 0 || gpu_opt.is_none()) {
             if prebuilt_left.take().is_some()
                 && let Some(ref mut gpu) = gpu_opt
             {
@@ -2957,7 +3067,9 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
             }
             display.end_streaming();
             Timer::after(Duration::from_millis(100)).await;
-            last_tick_us = io_local_hal::time::now_us();
+            let now_us = io_local_hal::time::now_us();
+            shell.advance_clock((now_us.wrapping_sub(last_tick_us) as f32) * 1e-6);
+            last_tick_us = now_us;
             continue;
         }
 
@@ -3059,6 +3171,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 caps.imu_pointer || caps.uses_imu_spatial
             });
 
+        PICTURE_ABLE.store(panels.up() && gpu_opt.is_some(), Ordering::Relaxed);
         SCREEN_ACTIVE_ATOMIC.store(should_power, Ordering::Relaxed);
         if should_power {
             // power: full pace before the display is started, and for as long as it is on.
@@ -3134,9 +3247,10 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
             prebuilt = None;
             timing.began(Of::Wake, wake_event_us);
             io_local_boot::watchdog_feed();
-            // The panels' start holds the processor for about 0.3 s.
+            // The panels' start holds the processor in two parts; while they settle in between
+            // everything else runs.
             charge_feed::poke();
-            match display.power_on() {
+            match display.power_on_async().await {
                 Ok(()) => {
                     // Re-enable smooth W1160 ambient auto-brightness on fresh wake.
                     manual_brightness_override = false;
@@ -3145,7 +3259,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                     if let Some(ref mut gpu) = gpu_opt {
                         gpu.invalidate_tile_history();
                     }
-                    // Reset `last_tick_us` after the ~175 ms blocking panel power-up so wake
+                    // Reset `last_tick_us` after the ~175 ms panel power-up so wake
                     // entrance springs (Glance split-slide / Active optical expand) play smoothly
                     // from frame 1 instead of jumping past 85% of their duration.
                     let post_wake_us = io_local_hal::time::now_us();
@@ -3188,7 +3302,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
 
             // 7. True Dirty-Driven Zero-Redraw Gate: sleep GPU & QSPI clocks whenever scene is
             //    static and all cold glyphs have finished hydrating!
-            let need_render = shell.needs_render(apps) || gfx.atlas.has_deferred_misses();
+            let need_render = shell.needs_render(apps) || gfx.atlas.has_deferred_misses() || update_frames > 0;
             if !need_render {
                 if let Some(ref mut gpu) = gpu_opt {
                     gpu.sleep();
@@ -3219,11 +3333,15 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                 if let Some(ms) = mirror::look_in_ms() {
                     sleep_ms = sleep_ms.min(ms.max(16) as u64);
                 }
-                // The wait is as long as it ever was. Until the common letters are ready it is
-                // spent on them, a letter at a time, and any event ends that as it ends the wait.
+                // Until the common letters are ready the wait is spent on them, a letter at a
+                // time, and any event ends that as it ends the wait. It is as long as it ever
+                // was, but that it ends once the display has been at rest long enough to begin.
+                if let Some(ms) = warm.in_ms(io_local_hal::time::now_ms(), last_drawn_ms).filter(|&ms| ms > 0) {
+                    sleep_ms = sleep_ms.min(ms.max(16));
+                }
                 let wait_until_ms = io_local_hal::time::now_ms() + sleep_ms;
                 while pending_event.is_none()
-                    && warm.due(io_local_hal::time::now_ms(), FAST_OTA_ACTIVE.load(Ordering::Relaxed), !OS_EVENT_CH.is_empty())
+                    && warm.due(io_local_hal::time::now_ms(), last_drawn_ms, FAST_OTA_ACTIVE.load(Ordering::Relaxed), !OS_EVENT_CH.is_empty())
                     && io_local_hal::time::now_ms() + warm::GAP_MS < wait_until_ms
                 {
                     if let Either::First(ev) = select(OS_EVENT_CH.receive(), Timer::after(Duration::from_millis(warm::GAP_MS))).await {
@@ -3261,6 +3379,8 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         //    Phase A: `scan_L(N)` || `replay_R(N)` (or `build_R+gpu_R+pack_R` on R0)
         //    Phase B: `scan_R(N)` || `prepare_L(N+1)` (overlaps next frame's tick/build/gpu/pack!)
         let frame_start_us = io_local_hal::time::now_us();
+        last_drawn_ms = frame_start_us / 1_000;
+        update_frames = update_frames.saturating_sub(1);
         if let Some(ref mut gpu) = gpu_opt {
             display.begin_streaming();
             let left_res = match prebuilt {
@@ -3304,6 +3424,10 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                     gpu_consec_errors = 0;
                     shell.finish_frame(apps);
                     let had_deferred_misses = gfx.atlas.has_deferred_misses();
+                    if !had_deferred_misses {
+                        // The update's page is whole.
+                        update_frames = 0;
+                    }
                     let left_shown_us = io_local_hal::time::now_us();
 
                     // Populate Debug HUD telemetry before Phase B builds Frame N+1 so the HUD
@@ -3425,6 +3549,9 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
                     }
 
                     let fc = display.frame_count();
+                    if fc >= 1 {
+                        PICTURE_SHOWN.store(true, Ordering::Relaxed);
+                    }
                     if fc == 1 {
                         io_local_boot::set_boot_stage(31);
                         log_println!("[DISP] first stereo frame scanned out (1080x220 Gray4)");

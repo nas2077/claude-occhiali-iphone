@@ -44,7 +44,7 @@ pub const PAROLA_ORIGINALE: [u8; 3] = *b"RN!";
 
 /// What the third byte of [`OwnSettings`] says: which settings there are. A later one adds its
 /// own after these and raises this; these stay where they are.
-pub const OWN_SETTINGS_REVISION: u8 = 1;
+pub const OWN_SETTINGS_REVISION: u8 = 2;
 
 /// In [`OwnSettings`], a setting that is left as it is.
 const LEAVE: u8 = 0xFF;
@@ -132,6 +132,8 @@ pub struct OwnSettings {
     pub extra_memory: Option<bool>,
     /// From the glasses: how the extra memory stands (`io_local_hal::psram_keep::Keep::note`).
     pub extra_memory_note: u8,
+    /// Con quale disegno si scrivono i numeri: 0 Alti, 1 Pieni, 2 Tondi. Dalla revisione 2.
+    pub cifre: Option<u8>,
 }
 
 /// Quello che un gesto fa, scelto nell'app. I numeri sono sul filo e nella memoria degli occhiali: non cambiano mai.
@@ -357,6 +359,7 @@ impl SystemMessage {
                 w.write_u8(m.hold_to_open.map_or(LEAVE, u8::from))?;
                 w.write_u8(m.extra_memory.map_or(LEAVE, u8::from))?;
                 w.write_u8(m.extra_memory_note)?;
+                w.write_u8(m.cifre.unwrap_or(LEAVE))?;
             }
             Self::Gesti(g) => {
                 w.write_u8(TAG_GESTI)?;
@@ -471,20 +474,29 @@ impl SystemMessage {
             TAG_SETTINGS_READ => Ok(Self::SettingsRead),
             TAG_OWN_SETTINGS => {
                 // A later revision only adds after these.
-                let _revision = r.read_u8()?;
+                let revision = r.read_u8()?;
                 let mut most = |top: u8| match r.read_u8()? {
                     LEAVE => Ok(None),
                     value if value <= top => Ok(Some(value)),
                     _ => Err(ProtoError::InvalidTag),
                 };
-                Ok(Self::OwnSettings(OwnSettings {
+                let mut own = OwnSettings {
                     look_around: most(1)?.map(|on| on != 0),
                     motion_full: most(1)?.map(|on| on != 0),
                     crown_level: most(2)?,
                     hold_to_open: most(1)?.map(|on| on != 0),
                     extra_memory: most(1)?.map(|on| on != 0),
-                    extra_memory_note: r.read_u8()?,
-                }))
+                    ..OwnSettings::default()
+                };
+                own.extra_memory_note = r.read_u8()?;
+                if revision >= 2 {
+                    own.cifre = match r.read_u8()? {
+                        LEAVE => None,
+                        n if n <= 2 => Some(n),
+                        _ => return Err(ProtoError::InvalidTag),
+                    };
+                }
+                Ok(Self::OwnSettings(own))
             }
             TAG_GESTI => {
                 let _revisione = r.read_u8()?;

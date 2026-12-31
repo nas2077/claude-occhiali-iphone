@@ -25,6 +25,7 @@ use core::arch::global_asm;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, Ordering};
+use io_local_hal::trial;
 use io_local_pac::{base, cmu, irq, mem, nvic_enable, pins, read32, write32};
 
 // ============================================================================
@@ -787,12 +788,54 @@ unsafe fn itcm_erase_sector(nor_offset: u32) {
 }
 
 
+/// Four words of the latch's sector.
+fn latch_record(at: u32) -> [u32; 4] {
+    [0, 4, 8, 12].map(|word| unsafe { read32(0x30BF_A000 + at + word) })
+}
+
+/// The checksum in the header of the io-local now in flash: which build it is.
+fn build_in_flash() -> u32 {
+    unsafe { read32(0x30A9_C020) }
+}
+
+/// Write one of `io_local_hal::trial`'s records into its place, if that is still blank.
+fn keep_latch_record(at: u32, words: [u32; 4]) {
+    if latch_record(at) != [0xFFFF_FFFF; 4] {
+        return;
+    }
+    let [w0, w1, w2, w3] = words;
+    mpu::with_nor_ctrl_writable(|| unsafe {
+        itcm_program_flight_16b(0x00BF_A000 + at, w0, w1, w2, w3);
+    });
+}
+
+/// Right after the start: a build that has proved itself before is to be started again whatever
+/// ends this run, but for a crash. Returns what is known of the build.
+fn start_again_if_proven() -> trial::Start {
+    if unsafe { read32(0x30A9_C000) != 0x4F52_4E47 || read32(0x30BF_A000) != 0 } {
+        return trial::Start::OnTrial;
+    }
+    let start = trial::start(build_in_flash(), latch_record(trial::PROVEN_AT), latch_record(trial::SETTLED_AT));
+    if let trial::Start::Proven { starts } = start {
+        rearm_boot_latch(starts);
+    }
+    start
+}
+
+/// This run has lasted its minute: the starts before it that did not are forgotten.
+pub fn note_settled() {
+    if boot_latch_armed() == Some(true) {
+        keep_latch_record(trial::SETTLED_AT, trial::settled_record(build_in_flash()));
+    }
+}
+
 /// Make the boot switcher start io-local again on the next reset, by erasing the latch it spent
-/// when it started this run. Call only once io-local has shown it runs. Returns whether the latch
-/// reads armed afterwards.
+/// when it started this run, and note that this build has proved itself. Call only once io-local
+/// has shown it runs. Returns whether the latch reads armed afterwards.
 ///
-/// Does nothing outside a switcher-started run (payload present, latch spent).
-pub fn rearm_boot_latch() -> bool {
+/// Losing power between the two leaves an armed latch and no note: the build is then on trial
+/// once more. Does nothing outside a switcher-started run (payload present, latch spent).
+pub fn rearm_boot_latch(starts: u32) -> bool {
     unsafe {
         if read32(0x30A9_C000) != 0x4F52_4E47 || read32(0x30BF_A000) != 0 {
             return false;
@@ -800,8 +843,19 @@ pub fn rearm_boot_latch() -> bool {
         mpu::with_nor_ctrl_writable(|| {
             itcm_erase_sector(0x00BF_A000);
         });
-        read32(0x30BF_A000) == 0xFFFF_FFFF
+        let armed = read32(0x30BF_A000) == 0xFFFF_FFFF;
+        if armed {
+            keep_latch_record(trial::PROVEN_AT, trial::proven_record(build_in_flash(), starts));
+        }
+        armed
     }
+}
+
+static PROVEN_START: AtomicBool = AtomicBool::new(false);
+
+/// This build had proved itself before this start.
+pub fn started_proven() -> bool {
+    PROVEN_START.load(Ordering::Acquire)
 }
 
 /// Whether the next reset starts io-local: `Some(true)` once the latch has been re-armed,
@@ -1141,6 +1195,11 @@ pub extern "C" fn _io_local_rust_entry() -> ! {
         ((arep.vana_before as u32) << 16) | (arep.vana_after as u32),
         ((arep.dll_before as u32) << 16) | (arep.dll_after as u32),
     );
+
+    // Before anything of io-local's own runs: a restart from here on is no reason to go to stock.
+    let start = start_again_if_proven();
+    PROVEN_START.store(start != trial::Start::OnTrial, Ordering::Release);
+    io_local_hal::log_println!("[BOOT] this build: {:?}, next start io-local: {:?}", start, boot_latch_armed());
 
     set_boot_stage(3);
     unsafe {

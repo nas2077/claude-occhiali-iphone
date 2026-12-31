@@ -4,6 +4,8 @@
 use super::*;
 use io_local_icons::Icon;
 use io_local_ui::Tilt25D;
+use io_local_ui::grande::{self, Cifre};
+use io_local_ui::standby::{LEFT, LIEVE, MEDIA, MID_Y, PASSO, PIENA};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -14,6 +16,9 @@ enum Cmd {
     Line { x0: f32, y0: f32, x1: f32, y1: f32, w: f32, luma: u8 },
     Poly { pts: Vec<(f32, f32)> },
     Text { text: std::string::String, x: f32, y: f32, px: u8, luma: u8 },
+    /// A big condensed writing: its left end, its baseline and the height of its capitals.
+    Big { text: std::string::String, x: f32, base: f32, h: f32, luma: u8 },
+    Box { r: RectF, luma: u8 },
     Forbidden(&'static str),
 }
 
@@ -23,9 +28,10 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn text(&self, needle: &str) -> Option<(f32, f32, u8, u8)> {
+    /// Left, baseline, capital height and light of the writing that says `needle`.
+    fn text(&self, needle: &str) -> Option<(f32, f32, f32, u8)> {
         self.cmds.iter().find_map(|cmd| match cmd {
-            Cmd::Text { text, x, y, px, luma } if text == needle => Some((*x, *y, *px, *luma)),
+            Cmd::Big { text, x, base, h, luma } if text == needle => Some((*x, *base, *h, *luma)),
             _ => None,
         })
     }
@@ -34,35 +40,51 @@ impl Recorder {
         self.cmds
             .iter()
             .filter_map(|cmd| match cmd {
-                Cmd::Text { text, .. } => Some(text.as_str()),
+                Cmd::Big { text, .. } => Some(text.as_str()),
                 _ => None,
             })
             .collect()
     }
 
-    /// The corners of the brackets: quarter arcs of radius 5 at peak brightness.
-    fn bracket_box(&self) -> Option<(f32, f32, f32, f32)> {
-        let corners: Vec<(f32, f32)> = self
-            .cmds
+    /// The writings in the middle band of the lens, where the chosen row stands.
+    fn middle(&self) -> Vec<(std::string::String, f32, f32, u8)> {
+        self.cmds
             .iter()
             .filter_map(|cmd| match cmd {
-                Cmd::Arc { cx, cy, r, luma: 255 } if *r == 5.0 => Some((*cx, *cy)),
+                Cmd::Big { text, base, h, luma, .. } if base - h >= 55.0 && *base <= 175.0 => {
+                    Some((text.clone(), *base, *h, *luma))
+                }
                 _ => None,
             })
-            .collect();
-        if corners.len() != 4 {
-            return None;
-        }
-        let min = |f: fn(&(f32, f32)) -> f32| corners.iter().map(f).fold(f32::INFINITY, f32::min);
-        let max = |f: fn(&(f32, f32)) -> f32| corners.iter().map(f).fold(f32::NEG_INFINITY, f32::max);
-        Some((min(|c| c.0) - 5.0, min(|c| c.1) - 5.0, max(|c| c.0) + 5.0, max(|c| c.1) + 5.0))
+            .collect()
     }
 
-    fn caret_y(&self) -> Option<f32> {
-        self.cmds.iter().find_map(|cmd| match cmd {
-            Cmd::Poly { pts } if pts.len() == 3 => Some(pts[2].1),
+    /// The boxes of the writings: text, left, top, right, baseline.
+    fn boxes(&self) -> Vec<(std::string::String, f32, f32, f32, f32)> {
+        self.cmds
+            .iter()
+            .filter_map(|cmd| match cmd {
+                Cmd::Big { text, x, base, h, .. } => {
+                    Some((text.clone(), *x, base - h, x + grande::larga(text, Cifre::Alte, *h), *base))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Of Roll Back's two answers, the one at full light and underlined.
+    fn answer(&self) -> &'static str {
+        let lit: Vec<&'static str> = ["Annulla", "Torna"].into_iter().filter(|word| self.text(word).is_some_and(|t| t.3 == PIENA)).collect();
+        assert_eq!(lit.len(), 1, "one answer chosen: {:?}", self.cmds);
+        let (x, base, ..) = self.text(lit[0]).unwrap();
+        let other = if lit[0] == "Torna" { "Annulla" } else { "Torna" };
+        assert_eq!(self.text(other).unwrap().3, LIEVE);
+        let lines: Vec<RectF> = self.cmds.iter().filter_map(|cmd| match cmd {
+            Cmd::Box { r, .. } => Some(*r),
             _ => None,
-        })
+        }).collect();
+        assert!(lines.len() == 1 && (lines[0].x - x).abs() < 4.0 && lines[0].y > base, "{lines:?}");
+        lit[0]
     }
 }
 
@@ -72,8 +94,8 @@ impl RenderBackend for Recorder {
     fn set_depth(&mut self, _depth_px: f32) {}
     fn set_clip(&mut self, _clip: Option<RectF>) {}
     fn set_tilt(&mut self, _tilt: Tilt25D) {}
-    fn fill_rect(&mut self, _r: RectF, _radius: f32, _luma: u8, _alpha: u8) {
-        self.cmds.push(Cmd::Forbidden("filled box"));
+    fn fill_rect(&mut self, r: RectF, _radius: f32, luma: u8, _alpha: u8) {
+        self.cmds.push(Cmd::Box { r, luma });
     }
     fn stroke_rect(&mut self, _r: RectF, _radius: f32, _stroke_w: f32, _luma: u8, _alpha: u8) {
         self.cmds.push(Cmd::Forbidden("box"));
@@ -134,6 +156,9 @@ impl RenderBackend for Recorder {
     }
     fn apply_radial_dim(&mut self, _cx: f32, _cy: f32, _r: f32, _f: f32, _a: u8) {}
     fn apply_edge_fade(&mut self, _l: f32, _r: f32, _t: f32, _b: f32) {}
+    fn draw_big(&mut self, text: &str, x: f32, base: f32, h: f32, _cifre: Cifre, luma: u8, _alpha: u8) {
+        self.cmds.push(Cmd::Big { text: text.into(), x, base, h, luma });
+    }
 }
 
 struct Rig {
@@ -307,14 +332,13 @@ fn a_press_flips_each_switch() {
     }
 }
 
-/// Off as it comes, and its hint says what it does.
+/// Off as it comes, and drawn again when it changes.
 #[test]
-fn factory_depth_comes_off_and_says_what_it_is() {
+fn factory_depth_comes_off_and_says_so() {
     let mut rig = Rig::on(SettingRow::FactoryDepth);
     assert!(!rig.sys.factory_depth);
     let off = (rig.draw(), rig.hash());
     assert!(off.0.text("No").is_some());
-    assert!(off.0.text("Sì: distanze misurate per questo paio").is_some());
     rig.sys.factory_depth = true;
     rig.tick();
     assert!(rig.draw().text("Sì").is_some());
@@ -329,7 +353,6 @@ fn the_extra_memory_row_says_when_there_is_none() {
         rig.tick();
         assert!(rig.draw().text(said).is_some(), "{on} {note}");
     }
-    assert!(rig.draw().text("64 MB per le app, circa 2 mA").is_some());
 }
 
 /// Medium as it comes; opened with a press, the crown sets Light or Firm and stops at the ends.
@@ -443,7 +466,8 @@ fn roll_back_is_done_only_by_choosing_it_and_pressing_again() {
     rig.input(AppInput::CrownPress);
     assert!(rig.app.is_rollback_armed() && !rig.app.is_rollback_chosen());
     assert_eq!(rig.asked(), None);
-    assert!(rig.draw().text("[Annulla]  Torna").is_some());
+    rig.rest(0.5);
+    assert_eq!(rig.draw().answer(), "Annulla");
     rig.input(AppInput::CrownPress);
     assert!(!rig.app.is_rollback_armed());
     assert_eq!(rig.asked(), None, "two presses in a row cancel");
@@ -459,7 +483,8 @@ fn roll_back_is_done_only_by_choosing_it_and_pressing_again() {
     rig.input(AppInput::CrownRotate(1));
     assert!(rig.app.is_rollback_chosen());
     assert_eq!(rig.app.selected_row(), SettingRow::StockRollback, "the crown moves the choice, not the row");
-    assert!(rig.draw().text("Annulla  [Torna]").is_some());
+    rig.rest(0.5);
+    assert_eq!(rig.draw().answer(), "Torna");
     assert_eq!(rig.asked(), None);
     rig.input(AppInput::CrownRotate(-1));
     assert!(rig.app.is_rollback_armed() && !rig.app.is_rollback_chosen());
@@ -516,37 +541,45 @@ fn roll_back_chosen_and_left_alone_or_left_behind_is_cancelled() {
 }
 
 #[test]
-fn about_shows_batteries_then_the_link_and_its_summary_below() {
+fn about_shows_batteries_then_the_link_and_its_summary() {
     let mut rig = Rig::on(SettingRow::AboutSystem);
     rig.sys.battery_left_pct = 82;
     rig.sys.battery_right_pct = 80;
     let frame = rig.draw();
-    assert!(frame.text("L82 R80").is_some());
-    assert!(frame.text("caratteri base - in attesa - bussola da tarare").is_some());
+    assert!(frame.text("Batterie 82% e 80%").is_some());
     rig.input(AppInput::CrownPress);
     assert!(rig.app.about_shows_ble());
-    assert!(rig.draw().text("Scollegati").is_some());
+    let frame = rig.draw();
+    assert!(frame.text("Batterie 82% e 80%").is_none());
+    assert!(frame.texts().iter().any(|text| *text == "Bussola da tarare"), "{:?}", frame.texts());
     assert_eq!(rig.asked(), None);
 }
 
+/// What the glasses say about the compass has to be there to be read, not cut away.
 #[test]
 fn about_says_how_the_compass_stands_and_follows_the_heading_only_while_it_is_chosen() {
     let mut rig = Rig::on(SettingRow::AboutSystem);
+    rig.input(AppInput::CrownPress);
+    let shows = |rig: &mut Rig, words: &str| {
+        let frame = rig.draw();
+        // On one line or on several, all of it.
+        assert!(frame.texts().join(" ").contains(words), "{words:?} is not whole on the lens: {:?}", frame.texts());
+    };
     rig.sys.compass_set_up = true;
     // Set up, and not being read just now (or no reading in the last seconds).
-    assert!(rig.draw().text("caratteri base - in attesa - bussola tarata").is_some());
+    shows(&mut rig, "Bussola tarata");
     rig.sys.compass_deg = Some(46);
-    assert!(rig.draw().text("caratteri base - in attesa - bussola tarata, 46\u{b0}").is_some());
+    shows(&mut rig, "Bussola tarata, 46\u{b0}");
     rig.sys.compass_true = true;
     rig.sys.ble_connected = true;
     rig.sys.font_ready = true;
-    assert!(rig.draw().text("caratteri ok - collegati - bussola tarata, 46\u{b0} veri").is_some());
-    // The longest it can be fits.
+    shows(&mut rig, "46\u{b0} veri");
+    // The longest it can be is kept whole in the line.
     rig.sys.ble_connected = false;
     rig.sys.compass_deg = Some(359);
     let mut longest = heapless::String::<80>::new();
     SettingsApp::format_about_summary(&rig.sys, &mut longest);
-    assert_eq!(longest.as_str(), "caratteri ok - in attesa - bussola tarata, 359\u{b0} veri");
+    assert_eq!(longest.as_str(), "Bussola tarata, 359\u{b0} veri");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -690,67 +723,75 @@ fn walking_holds_the_rows_but_the_crown_still_steps() {
 
 /// Was `render_populates_all_10_hit_targets_and_hover_halo`.
 #[test]
-fn four_large_rows_with_the_chosen_one_in_brackets_and_its_value_at_the_right() {
+fn the_chosen_row_is_big_in_the_middle_with_its_value_under_it() {
     let mut rig = Rig::on(SettingRow::DistancePreset);
     let frame = rig.draw();
 
-    // Four rows in view, 46 px apart; the chosen one second, at peak and a size up.
-    assert_eq!(frame.text("Luminosità"), Some((118.0, 32.0, 19, 119)));
-    assert_eq!(frame.text("Distanza"), Some((118.0, 78.0, 22, 255)));
-    assert_eq!(frame.text("Guarda intorno"), Some((118.0, 124.0, 19, 119)));
-    assert_eq!(frame.text("Sensibilità tocco"), Some((118.0, 170.0, 19, 119)));
-    assert!(frame.text("Accensione").is_none_or(|(_, y, ..)| y > 190.0), "the fifth row is out of view");
+    let (x, base, h, luma) = frame.text("Distanza").unwrap();
+    let (vx, vbase, vh, vluma) = frame.text("2,5 m").unwrap();
+    assert_eq!((luma, vluma), (PIENA, MEDIA));
+    // Name and value together are centred, one under the other in one column.
+    assert!(vbase - vh > base && (x - vx).abs() < 4.0, "{base} {vbase} {vh}");
+    assert!(((base - h + vbase) * 0.5 - MID_Y).abs() < 6.0, "{base} {h} {vbase}");
 
-    // Values at the right; the chosen one between chevrons.
-    let pct = format!("{}%", SettingsApp::brightness_to_pct(rig.sys.brightness));
-    assert_eq!(frame.text(&pct), Some((484.0, 32.0, 19, 119)));
-    assert_eq!(frame.text("2.5 m"), Some((462.0, 78.0, 22, 255)));
-    assert_eq!(frame.text("Media"), Some((484.0, 170.0, 19, 119)));
-
-    // Brackets round the whole chosen row.
-    assert_eq!(frame.bracket_box(), Some((66.0, 55.0, 496.0, 97.0)));
-    // The rail at the left with the caret on the chosen row's stop.
-    assert_eq!(frame.caret_y(), Some(76.0));
-    assert!(
-        frame
-            .cmds
-            .iter()
-            .any(|cmd| matches!(cmd, Cmd::Line { x0, x1, luma: 68, .. } if *x0 == 48.0 && *x1 == 48.0))
-    );
-    // The brightness meter: a trace of a track and how much of it is lit.
-    assert!(frame.cmds.contains(&Cmd::Line { x0: 360.0, y0: 30.0, x1: 440.0, y1: 30.0, w: 2.0, luma: 68 }));
-    // One line of words and the place in the list.
-    assert_eq!(
-        frame.text("Premi: regola  \u{b7}  tieni premuto: home").map(|t| (t.0, t.2, t.3)),
-        Some((118.0, 16, 187))
-    );
-    assert_eq!(frame.text("2 di 16").map(|t| (t.0, t.2)), Some((484.0, 16)));
+    // The rows before and after wait above and below, small, dimmer, with no value.
+    for (name, side) in [("Luminosità", -1.0), ("Guarda intorno", 1.0)] {
+        let (_, nbase, nh, nluma) = frame.text(name).unwrap();
+        assert!((nbase - nh * 0.5 - (MID_Y + side * PASSO)).abs() < 0.5, "{name}: {nbase} {nh}");
+        assert!(nh * 1.5 < h && nluma < MEDIA, "{name}: {nh} {nluma}");
+    }
+    // Nothing else: no further rows, hints, rail or count.
+    assert_eq!(frame.texts().len(), 4, "{:?}", frame.texts());
 }
 
 #[test]
-fn an_open_value_has_the_brackets_to_itself() {
+fn an_open_value_takes_the_lens_under_the_name_of_its_row() {
     let mut rig = Rig::on(SettingRow::DistancePreset);
+    let shut = rig.draw().text("Distanza").unwrap();
     rig.input(AppInput::CrownPress);
+    rig.tick();
+    assert!(rig.app.capabilities().continuous_render, "it opens with a glide");
+    rig.rest(0.8);
+    assert!(!rig.app.capabilities().continuous_render);
     let frame = rig.draw();
-    let (x0, _, x1, _) = frame.bracket_box().unwrap();
-    assert!(x0 > 300.0 && x1 == 496.0, "round the value only: {x0}..{x1}");
-    assert_eq!(frame.text("Distanza").map(|t| t.3), Some(187), "the label steps back");
-    assert!(frame.text("Gira: regola  \u{b7}  premi: fatto").is_some());
+    // The row's name steps up and back; the value is the big thing. The other rows are gone.
+    let name = frame.text("Distanza").unwrap();
+    let value = frame.text("2,5 m").unwrap();
+    assert!(name.1 < shut.1 && name.2 < shut.2 && name.3 == MEDIA, "{name:?}");
+    assert!(value.3 == PIENA && value.2 > name.2 * 2.0 && value.1 - value.2 > name.1, "{value:?}");
+    assert_eq!(frame.texts().len(), 2, "{:?}", frame.texts());
+
+    // What is measured has a bar under it, filled as far as it goes.
+    for (row, part) in [(SettingRow::Brightness, 200.0 / 255.0), (SettingRow::Parallax, 100.0 / 160.0)] {
+        let mut rig = Rig::on(row);
+        (rig.sys.brightness, rig.sys.parallax_pct) = (200, 100);
+        rig.input(AppInput::CrownPress);
+        rig.rest(0.8);
+        let frame = rig.draw();
+        let bars: Vec<RectF> = frame.cmds.iter().filter_map(|cmd| match cmd {
+            Cmd::Box { r, .. } => Some(*r),
+            _ => None,
+        }).collect();
+        assert_eq!(bars.len(), 2, "{bars:?}");
+        assert!((bars[1].w - bars[0].w * part).abs() < 0.5, "{row:?}: {bars:?}");
+        let value = frame.texts().last().map(|text| frame.text(text).unwrap()).unwrap();
+        assert!(bars.iter().all(|bar| bar.y > value.1 && bar.bottom() <= 220.0), "{bars:?} {value:?}");
+    }
 }
 
 #[test]
-fn the_list_moves_under_its_window_and_every_row_can_be_reached() {
+fn every_row_can_be_reached_and_comes_to_the_middle() {
     let mut rig = Rig::new();
     let mut seen = Vec::new();
     for index in 0..SETTINGS_COUNT {
-        rig.rest(0.5);
+        rig.rest(0.8);
         assert!(!rig.app.capabilities().continuous_render, "at rest on row {index}");
         let frame = rig.draw();
         let row = SettingRow::ALL[index];
-        let (_, y, px, tone) = frame.text(row.label()).expect("the chosen row is in view");
-        assert_eq!((px, tone), (22, 255));
-        assert!((30.0..=172.0).contains(&y), "{row:?} at {y}");
-        assert!((frame.caret_y().unwrap() - (y - 2.0)).abs() < 0.01, "the caret is on it");
+        // A long name is on two lines: together they are the whole of it.
+        let lines: Vec<_> = frame.middle().into_iter().filter(|line| line.3 == PIENA).collect();
+        let said: Vec<&str> = lines.iter().map(|line| line.0.as_str()).collect();
+        assert_eq!(said.join(" "), row.label());
         seen.push(row.label());
         rig.input(AppInput::CrownRotate(1));
         if index + 1 < SETTINGS_COUNT {
@@ -758,11 +799,6 @@ fn the_list_moves_under_its_window_and_every_row_can_be_reached() {
         }
     }
     assert_eq!(seen.len(), SETTINGS_COUNT);
-    // The chosen row is second from the top wherever the ends allow.
-    rig.app.select_row(SettingRow::LightHome);
-    assert_eq!(rig.app.first_in_view(), SettingRow::LightHome.index() - 1);
-    rig.app.select_row(SettingRow::StockRollback);
-    assert_eq!(rig.app.first_in_view(), SETTINGS_COUNT - ROWS_IN_VIEW);
 }
 
 #[test]
@@ -785,31 +821,39 @@ fn the_state_hash_follows_what_is_seen() {
     assert_ne!(rig.hash(), before, "a value opened");
 }
 
-/// No boxes, no bitmaps, no stroke under 2 px, text at 16, 19 or 22 px only, and captions never
-/// dimmer than the text tier: on every row, and with a value open.
+/// No bitmaps, no stroke under 2 px, words only as big condensed letters, and boxes only as
+/// thin bars: on every row, and with a value or Roll Back's choices open. Everything written
+/// is whole, on the lens and clear of the rest.
 #[test]
 fn the_picture_keeps_to_the_panels_rules() {
     let mut rig = Rig::new();
     let mut frames = Vec::new();
     for _ in 0..SETTINGS_COUNT {
-        rig.rest(0.5);
-        frames.push(rig.draw());
+        rig.rest(0.8);
+        frames.push((rig.app.selected_row(), rig.draw()));
         rig.input(AppInput::CrownPress);
-        frames.push(rig.draw());
+        rig.rest(0.8);
+        frames.push((rig.app.selected_row(), rig.draw()));
         rig.input(AppInput::CrownPress);
         rig.cmds.clear();
         rig.input(AppInput::CrownRotate(1));
     }
-    for frame in &frames {
+    for (row, frame) in &frames {
         for cmd in &frame.cmds {
             match cmd {
                 Cmd::Forbidden(what) => panic!("{what}"),
+                Cmd::Text { .. } => panic!("{row:?}: {cmd:?}"),
                 Cmd::Stroke { w } => assert!(*w >= 2.0, "{cmd:?}"),
-                Cmd::Text { px, luma, .. } => {
-                    assert!([16, 19, 22].contains(px), "{cmd:?}");
-                    assert!(*px > 16 || *luma >= 187, "{cmd:?}");
-                }
+                Cmd::Box { r, .. } => assert!(r.h <= 5.0, "{cmd:?}"),
+                Cmd::Big { h, .. } => assert!(*h >= 19.0, "{cmd:?}"),
                 _ => {}
+            }
+        }
+        let boxes = frame.boxes();
+        for (i, (text, left, top, right, base)) in boxes.iter().enumerate() {
+            assert!(*left >= LEFT - 4.0 && *right <= 540.0 && *top >= 0.0 && *base <= 220.0, "{row:?} {text}: {left} {top} {right} {base}");
+            for (other, l, t, r, b) in &boxes[i + 1..] {
+                assert!(*right <= *l || *r <= *left || *base <= *t || *b <= *top, "{row:?}: {text} over {other}");
             }
         }
     }

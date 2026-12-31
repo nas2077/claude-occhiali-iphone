@@ -1288,12 +1288,6 @@ fn live_server_clock_gating_converges_to_zero_redraw_and_wakes_on_crown_rotate()
             .unwrap()
             .parse::<f64>()
             .unwrap();
-        let atlas_hit = resp
-            .header("X-Atlas-HitPct")
-            .unwrap()
-            .parse::<f64>()
-            .unwrap();
-        assert!(atlas_hit > 0.0, "GlyphAtlas must report positive hit rate");
     }
     assert!(last_skip_pct > 5.0);
 
@@ -1318,6 +1312,16 @@ fn live_server_clock_gating_converges_to_zero_redraw_and_wakes_on_crown_rotate()
         }
     }
     assert!(reconverged, "Hub must reconverge to X-Rendered: 0 after crown rotate settles");
+
+    // The menu's big letters are outlines and never touch the atlas; the quick panel's words
+    // do, and drawn frame after frame they are found there.
+    sim.handle_http_request("POST", "/api/input?kind=crown_double_click");
+    let mut atlas_hit = 0.0f64;
+    for _ in 0..30 {
+        let resp = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
+        atlas_hit = resp.header("X-Atlas-HitPct").unwrap().parse::<f64>().unwrap();
+    }
+    assert!(atlas_hit > 0.0, "GlyphAtlas must report positive hit rate");
 }
 
 #[test]

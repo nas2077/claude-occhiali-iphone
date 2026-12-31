@@ -4,8 +4,8 @@
 use io_local_anim::{EaseKind, Spring1D, SpringPreset, clamp, clamp01, lerp};
 use io_local_icons::Icon;
 use io_local_ui::{
-    RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX, VIEWPORT_CY,
-    VisualProps, depth, draw_ring_gauge, luma,
+    RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_H, VIEWPORT_W,
+    VisualProps, depth, draw_ring_gauge, luma, standby,
 };
 
 /// Hold duration required to trigger the long-press exit action (`0.85 s`).
@@ -39,8 +39,8 @@ impl LongPressTarget {
     pub const fn label(self) -> &'static str {
         match self {
             Self::EndHandoff => "Interrompi",
-            Self::ExitToHub => "Torna alla home",
-            Self::Sleep => "Tieni per spegnere",
+            Self::ExitToHub => "Home",
+            Self::Sleep => "Spegni",
         }
     }
 }
@@ -225,73 +225,13 @@ impl LongPressCharge {
             return;
         }
 
-        let opacity = clamp01(p * 1.45);
-        let ring_scale = lerp(0.86, 1.0, p);
-        let layer = VisualProps::scaled_around(VIEWPORT_CX, VIEWPORT_CY, ring_scale)
-            .with_depth(depth::HOVER)
-            .with_opacity(opacity);
-
-        let ring_cx = VIEWPORT_CX;
-        let ring_cy = VIEWPORT_CY - 6.0;
-        let ring_r = 26.0;
-        let label_y = VIEWPORT_CY + 34.0;
-        let label = target.label();
-
+        // Tutta la lente dice cosa succede se si continua a tenere: l'anello si chiude intorno al segno.
+        let layer = VisualProps::IDENTITY.with_depth(depth::HOVER).with_opacity(clamp01(p * 2.0));
         painter.with_layer(layer, |pr| {
-            // Wide dark radial dimming halo attenuating surrounding content
-            pr.apply_radial_dim(VIEWPORT_CX, VIEWPORT_CY, 56.0, 0.22, 235);
-
-            // Crisp dark circular matte disk (`outer_r + 12 px`) behind the ring so underlying
-            // Quick Panel icons/text never collide with the glowing arc (layer scales alpha).
-            pr.fill_circle(ring_cx, ring_cy, ring_r + 12.0, luma::BG, 215);
-
-            // Clean dark matte capsule pill behind the centered action caption
-            let (label_w, _) = pr.measure_text(label, 12);
-            let pill_w = label_w.max(54.0) + 20.0;
-            let pill_h = 20.0;
-            let pill_rect = RectF::new(
-                VIEWPORT_CX - pill_w * 0.5,
-                label_y - pill_h * 0.5,
-                pill_w,
-                pill_h,
-            );
-            pr.fill_rect(pill_rect, pill_h * 0.5, luma::BG, 224);
-
-            // Crisp EaseOutCubic radial charge gauge
-            draw_ring_gauge(
-                pr,
-                ring_cx,
-                ring_cy,
-                ring_r,
-                2.6,
-                p,
-                luma::SUBTLE,
-                luma::BRIGHT,
-                255,
-            );
-
-            // Contextual action icon inside ring
-            let icon_luma = luma::lerp_luma(luma::TEXT, luma::BRIGHT, p);
-            pr.draw_icon(
-                target.icon(),
-                ring_cx,
-                ring_cy,
-                20.0,
-                0.0,
-                icon_luma,
-                255,
-            );
-
-            // Minimal caption underneath
-            pr.draw_text(
-                label,
-                VIEWPORT_CX,
-                label_y,
-                12,
-                luma::BRIGHT,
-                245,
-                TextAlign::Center,
-            );
+            pr.fill_rect(RectF::from_min_max(-40.0, -40.0, VIEWPORT_W + 40.0, VIEWPORT_H + 40.0), 0.0, luma::BG, 255);
+            draw_ring_gauge(pr, 66.0, standby::MID_Y, 44.0, 6.0, p, luma::SUBTLE, luma::BRIGHT, 255);
+            pr.draw_icon(target.icon(), 66.0, standby::MID_Y, 40.0, 0.0, luma::BRIGHT, 255);
+            standby::riga(pr, target.label(), 134.0, standby::MID_Y + 42.0, 84.0, standby::RIGHT - 134.0, luma::BRIGHT, TextAlign::Left);
         });
     }
 }

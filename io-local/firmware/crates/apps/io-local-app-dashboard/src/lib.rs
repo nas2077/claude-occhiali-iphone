@@ -18,6 +18,7 @@ mod live;
 pub mod look;
 pub mod made;
 mod music;
+mod pagine;
 mod sides;
 
 pub use board::*;
@@ -183,20 +184,14 @@ pub const REWIND_IDLE_S: f32 = 20.0;
 pub const LIVE_AWAKE_S: f32 = 30.0;
 
 const BODY_LINES: usize = 5;
-const TEXT_X: f32 = 24.0;
 const TEXT_WIDTH: f32 = 492.0;
-const HEADER_Y: f32 = 14.0;
 const RULE_TOP_Y: f32 = 27.0;
-const BODY_Y: f32 = 48.0;
-const LINE_HEIGHT: f32 = 27.0;
 const RULE_BOTTOM_Y: f32 = 176.0;
-const FOOTER_Y: f32 = 192.0;
 const BODY_SIZE: u8 = 15;
 const SMALL_SIZE: u8 = 13;
 /// What an agent is waiting on, when it is too long for four lines of the usual size: five
 /// smaller ones, which hold the most the phone sends.
 const NEEDS_SMALL_SIZE: u8 = SMALL_SIZE;
-const NEEDS_SMALL_STEP: f32 = 20.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
@@ -253,6 +248,8 @@ pub struct Screen {
     pub timer: String<24>,
     pub lines: Vec<Line, BODY_LINES>,
     pub footer: String<64>,
+    /// Quello che gli occhiali o il telefono dicono per un momento: il fondo senza le istruzioni di sempre.
+    pub avviso: String<64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -508,14 +505,8 @@ impl DashboardApp {
 
     /// One of the glasses' own side pages, `from` pixels aside.
     fn draw_side<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, page: look::Page, side: i8, from: f32, sys: &SystemSnapshot) {
-        let beside = {
-            // The words are larger and the page narrower than the other pages: measured
-            // as if on a page as much wider as this one is narrower, they break to fit it.
-            let wider = TEXT_WIDTH / (sides::SIDE_RIGHT - sides::SIDE_LEFT);
-            let measure = |text: &str| painter.measure_text(text, sides::SIDE_BODY_SIZE).0 * wider;
-            sides::screen(page, sys, &measure)
-        };
-        painter.with_offset(from, 0.0, |painter| sides::draw_page(painter, page, &beside, side, sys));
+        let _ = side;
+        painter.with_offset(from, 0.0, |painter| self.draw_accanto(painter, page, sys));
     }
 
     /// A press on a made page: does what the row the crown is on says, or has back the to-do
@@ -1442,6 +1433,9 @@ impl DashboardApp {
             hint
         };
         fit(&mut screen.footer, footer, measure);
+        if footer != hint {
+            push_clipped(&mut screen.avviso, footer);
+        }
         screen.timer = timer_words();
         // Every page says so while the phone is keeping nothing it hears.
         if let Some((left, _)) = paused {
@@ -1786,6 +1780,14 @@ impl IoLocalApp for DashboardApp {
         let turn = if driving && self.view == View::Glance && !on_made { turn_mark(board().nav()) } else { 0 };
         let arrow = if turn != 0 { walking_arrow(board().nav(), sys) } else { None };
         self.moves.tick(dt_s, resting, card, turn, speech, arrow, self.policy);
+        let riga = resting.map_or(-1.0, |home| {
+            let choosable = home.choosable();
+            match self.tick_off.chosen(&choosable) {
+                Some(chosen) => choosable.iter().position(|todo| *todo == chosen).unwrap_or(0) as f32,
+                None => -1.0,
+            }
+        });
+        self.moves.gira(riga, self.view as u8, self.scelta() as f32, self.policy);
         if self.look_on && !sys.look_around {
             // Switched off from the phone, perhaps with a side page in front: back to home.
             self.look = look::LookAround::new();
@@ -1927,99 +1929,17 @@ impl IoLocalApp for DashboardApp {
                 self.draw_strip(painter, sys);
             } else {
                 let moves = self.moves.frame(self.policy);
-                draw_drive(painter, &screen, moves.turn, moves.arrow);
+                pagine::draw_strada(painter, moves.turn, moves.arrow, &screen.timer);
+                pagine::avviso(painter, &screen.avviso);
             }
             return;
         }
-        // Every other screen wears the same frame: a dim title with the time across from it, a
-        // hairline, the words, another hairline and a dim line saying what the crown does.
-        let mut clock = String::<8>::new();
-        home::clock_words(sys.hour as u16 * 60 + sys.minute as u16, false, &mut clock);
-        painter.draw_text(&clock, TEXT_X + TEXT_WIDTH, HEADER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Right);
-        painter.stroke_line(TEXT_X, RULE_TOP_Y, TEXT_X + TEXT_WIDTH, RULE_TOP_Y, 1.0, false, luma::SUBTLE, 255);
-        painter.stroke_line(TEXT_X, RULE_BOTTOM_Y, TEXT_X + TEXT_WIDTH, RULE_BOTTOM_Y, 1.0, false, luma::SUBTLE, 255);
-        painter.draw_text(&screen.footer, TEXT_X, FOOTER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
-        // A timer counts down beside the clock, bright. The title makes room for it if it must.
-        let mut room = TEXT_WIDTH;
-        if !screen.timer.is_empty() {
-            let x = TEXT_X + TEXT_WIDTH - painter.measure_text(&clock, SMALL_SIZE).0 - 14.0;
-            painter.draw_text(&screen.timer, x, HEADER_Y, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Right);
-            room = x - painter.measure_text(&screen.timer, SMALL_SIZE).0 - 12.0 - TEXT_X;
+        self.draw_pagina(painter, &screen, sys);
+        if self.stage() != Stage::Draft {
+            // Su ogni pagina si vede se il telefono non sta ascoltando, e quanto manca al timer.
+            pagine::angolo(painter, &screen.timer, sys);
         }
-        // "PAUSED 29m" ends the top line of every page, and is the one bright thing on it.
-        let paused = pause_words(sys);
-        if self.view == View::Live && !board().live().is_empty() && (paused.is_empty() || self.rewind > 0) {
-            live::draw(painter, self.live_lines(), self.rewound_s(), &paused);
-            return;
-        }
-        let title = match screen.header.strip_suffix(paused.as_str()) {
-            Some(title) if !paused.is_empty() => title.strip_suffix(" - ").unwrap_or(title),
-            _ => screen.header.as_str(),
-        };
-        let paused_w = if paused.is_empty() { 0.0 } else { painter.measure_text(&paused, SMALL_SIZE).0 + 12.0 };
-        let title = if screen.timer.is_empty() {
-            let mut whole = String::<96>::new();
-            push_clipped(&mut whole, title);
-            whole
-        } else {
-            fitted(painter, title, SMALL_SIZE, room - paused_w)
-        };
-        let title = title.as_str();
-        painter.draw_text(title, TEXT_X, HEADER_Y, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
-        if !paused.is_empty() && title.len() < screen.header.len() {
-            let x = if title.is_empty() { TEXT_X } else { TEXT_X + painter.measure_text(title, SMALL_SIZE).0 + 12.0 };
-            painter.draw_text(&paused, x, HEADER_Y, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-        }
-        let answer = board().text(FIELD_LAST_ANSWER).unwrap_or("");
-        if self.view == View::Ask && self.stage() == Stage::Idle && !answer.is_empty() {
-            draw_answer(painter, board().text(FIELD_LAST_QUESTION).unwrap_or(""), answer);
-            return;
-        }
-        if let (View::Agent, Stage::Idle, Some(needs)) = (self.view, self.stage(), self.open_needs()) {
-            let mut rows: Vec<Line, BODY_LINES> = Vec::new();
-            {
-                let measure = |text: &str| painter.measure_text(text, BODY_SIZE).0;
-                wrap(&mut rows, needs.text, Tone::Bright, BODY_LINES, &measure);
-            }
-            if rows.len() == BODY_LINES {
-                rows.clear();
-                {
-                    let measure = |text: &str| painter.measure_text(text, NEEDS_SMALL_SIZE).0;
-                    wrap(&mut rows, needs.text, Tone::Bright, BODY_LINES, &measure);
-                }
-                for (row, line) in rows.iter().enumerate() {
-                    let y = BODY_Y - 4.0 + row as f32 * NEEDS_SMALL_STEP;
-                    painter.draw_text(&line.text, TEXT_X, y, NEEDS_SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-                }
-                // The answers stay where they always are, on the last line.
-                if let Some(options) = screen.lines.last() {
-                    let y = BODY_Y + (BODY_LINES - 1) as f32 * LINE_HEIGHT;
-                    painter.draw_text(&options.text, TEXT_X, y, BODY_SIZE, luma::TEXT, 255, TextAlign::Left);
-                }
-                return;
-            }
-        }
-        for (row, line) in screen.lines.iter().enumerate() {
-            let tone = match line.tone {
-                Tone::Normal => luma::TEXT,
-                Tone::Bright => luma::BRIGHT,
-                Tone::Dim => luma::DIM,
-            };
-            let y = BODY_Y + row as f32 * LINE_HEIGHT;
-            // The selected row of a list is boxed, not marked with an arrow.
-            let (text, x) = match line.text.strip_prefix("> ") {
-                Some(text) => {
-                    let frame = RectF::from_min_max(TEXT_X - 8.0, y - 12.0, TEXT_X + TEXT_WIDTH + 8.0, y + 12.0);
-                    painter.stroke_rect(frame, 6.0, 1.5, luma::BRIGHT, 255);
-                    (text, TEXT_X + 4.0)
-                }
-                None => match line.text.strip_prefix("  ") {
-                    Some(text) => (text, TEXT_X + 4.0),
-                    None => (line.text.as_str(), TEXT_X),
-                },
-            };
-            painter.draw_text(text, x, y, BODY_SIZE, tone, 255, TextAlign::Left);
-        }
+        pagine::avviso(painter, &screen.avviso);
     }
 }
 
@@ -2063,49 +1983,6 @@ impl Sky {
             Sky::Sun
         }
     }
-}
-
-/// The sizes an answer may have, the most lines of each and how far apart they are.
-const ANSWER_SIZES: [(u8, usize, f32); 3] = [(27, 3, 33.0), (22, 4, 26.5), (19, 5, 22.0)];
-
-/// What was asked, small, and the answer as large as it fits: it is read at a glance.
-fn draw_answer<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, question: &str, answer: &str) {
-    let asked = fitted(painter, question, SMALL_SIZE, TEXT_WIDTH);
-    painter.draw_text(&asked, TEXT_X, RULE_TOP_Y + 15.0, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
-    let (top, bottom) = (if asked.is_empty() { RULE_TOP_Y } else { RULE_TOP_Y + 26.0 }, RULE_BOTTOM_Y);
-    for (at, (size, most, step)) in ANSWER_SIZES.into_iter().enumerate() {
-        let mut rows: Vec<Line, BODY_LINES> = Vec::new();
-        {
-            let measure = |text: &str| painter.measure_text(text, size).0;
-            wrap(&mut rows, answer, Tone::Bright, most, &measure);
-        }
-        let whole = rows.last().is_none_or(|line| !line.text.ends_with("...") || answer.ends_with("..."));
-        if !whole && at + 1 < ANSWER_SIZES.len() {
-            continue;
-        }
-        let first = (top + bottom - (rows.len() as f32 - 1.0) * step) / 2.0;
-        for (row, line) in rows.iter().enumerate() {
-            painter.draw_text(&line.text, TEXT_X, first + row as f32 * step, size, luma::BRIGHT, 255, TextAlign::Left);
-        }
-        return;
-    }
-}
-
-/// `text`, cut short with dots if it is wider than `width` at this size.
-fn fitted<B: RenderBackend>(painter: &StereoPainter<'_, B>, text: &str, size: u8, width: f32) -> String<96> {
-    let mut out = String::<96>::new();
-    push_clipped(&mut out, text);
-    if painter.measure_text(&out, size).0 <= width {
-        return out;
-    }
-    while out.pop().is_some() {
-        let mut dotted = out.clone();
-        let _ = dotted.push_str("...");
-        if painter.measure_text(&dotted, size).0 <= width {
-            return dotted;
-        }
-    }
-    out
 }
 
 /// Map pixels to a 5 m step: the panel shows about six hundred metres across, so the streets around are told apart.
@@ -2160,19 +2037,18 @@ fn walking_arrow(nav: &str, sys: &SystemSnapshot) -> Option<f32> {
 }
 
 /// The walking arrow: a ring, and in it an arrow turned `deg` to the right of straight up.
-fn draw_walking_arrow<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f32, deg: f32) {
+fn draw_walking_arrow<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f32, deg: f32, k: f32) {
     let (sin, cos) = (libm::sinf(deg.to_radians()), libm::cosf(deg.to_radians()));
-    let turned = |(px, py): (f32, f32)| (x + px * cos - py * sin, y + px * sin + py * cos);
-    painter.stroke_circle(x, y, 14.0, 1.5, luma::DIM, 255);
+    let turned = |(px, py): (f32, f32)| (x + (px * cos - py * sin) * k, y + (px * sin + py * cos) * k);
     for (from, to) in [((0.0, 9.0), (0.0, -10.0)), ((0.0, -10.0), (-5.5, -3.5)), ((0.0, -10.0), (5.5, -3.5))] {
         let (from, to) = (turned(from), turned(to));
-        painter.stroke_line(from.0, from.1, to.0, to.1, 3.0, true, luma::BRIGHT, 255);
+        painter.stroke_line(from.0, from.1, to.0, to.1, 2.4 * k, true, luma::BRIGHT, 255);
     }
 }
 
 /// The arrow for the turn ahead. `swept` (0 to 1) is how far along it the bright part
 /// reaches when a new turn has just come up; at rest it is 1 and the whole arrow is bright.
-fn draw_turn<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f32, turn: &str, swept: f32) {
+fn draw_turn<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f32, turn: &str, swept: f32, k: f32) {
     let tone = luma::BRIGHT;
     // The arrow's lines are given in the order the way goes: each is bright once the sweep
     // has passed its start, and dim ahead of it.
@@ -2185,7 +2061,7 @@ fn draw_turn<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f3
     let mut line = |painter: &mut StereoPainter<'_, B>, at: (f32, f32), a: (f32, f32), b: (f32, f32)| {
         let tone = if swept >= 1.0 || drawn / lines < swept { luma::BRIGHT } else { luma::DIM };
         drawn += 1.0;
-        painter.stroke_line(at.0 + a.0, at.1 + a.1, at.0 + b.0, at.1 + b.1, 3.0, true, tone, 255);
+        painter.stroke_line(at.0 + a.0 * k, at.1 + a.1 * k, at.0 + b.0 * k, at.1 + b.1 * k, 2.4 * k, true, tone, 255);
     };
     match turn {
         "left" | "right" => {
@@ -2203,11 +2079,11 @@ fn draw_turn<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f3
             line(painter, (x, y), (-6.0, 8.0), (-1.0, 2.0));
         }
         "arrive" => {
-            painter.stroke_circle(x, y, 9.0, 3.0, tone, 255);
-            painter.fill_circle(x, y, 3.5, tone, 255);
+            painter.stroke_circle(x, y, 9.0 * k, 2.4 * k, tone, 255);
+            painter.fill_circle(x, y, 3.5 * k, tone, 255);
         }
         "roundabout" => {
-            painter.stroke_circle(x, y + 2.0, 7.0, 3.0, tone, 255);
+            painter.stroke_circle(x, y + 2.0 * k, 7.0 * k, 2.4 * k, tone, 255);
             line(painter, (x, y), (0.0, -5.0), (0.0, -13.0));
             line(painter, (x, y), (0.0, -13.0), (-5.0, -8.0));
             line(painter, (x, y), (0.0, -13.0), (5.0, -8.0));
@@ -2218,94 +2094,6 @@ fn draw_turn<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, x: f32, y: f3
             line(painter, (x, y), (0.0, -11.0), (6.0, -4.0));
         }
     }
-}
-
-/// The dashboard while a route is running: a heading-up map of the streets around the wearer
-/// with the route on it, and beside it the next turn, how far it is and when they will arrive.
-/// `arrow`: the walking arrow's angle, when it takes the place of the turn's own arrow.
-fn draw_drive<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, screen: &Screen, swept: f32, arrow: Option<f32>) {
-    let board = board();
-    let mut parts = board.nav().split('\u{1f}');
-    let mut part = || parts.next().unwrap_or("");
-    let (distance, instruction, totals, then, destination, turn) = (part(), part(), part(), part(), part(), part());
-
-    // On foot (the phone says so by sending the way to go) the title says so too.
-    let title = if parts.next().is_some_and(|bearing| !bearing.is_empty()) { "A piedi" } else { "In viaggio" };
-    painter.draw_text(title, 10.0, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-    if let Some(paused) = screen.header.as_bytes().windows(9).rposition(|at| at == b"IN PAUSA ").map(|at| &screen.header[at..]) {
-        let x = 22.0 + painter.measure_text(title, SMALL_SIZE).0;
-        painter.draw_text(paused, x, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Left);
-    }
-    painter.draw_text(&screen.timer, 268.0, 14.0, SMALL_SIZE, luma::BRIGHT, 255, TextAlign::Right);
-    painter.draw_text(destination, 530.0, 14.0, SMALL_SIZE, luma::DIM, 255, TextAlign::Right);
-
-    let panel = RectF::from_min_max(8.0, 28.0, 268.0, 156.0);
-    painter.stroke_rect(panel, 8.0, 1.5, luma::DIM, 200);
-    let (cx, cy) = (138.0, 124.0);
-    let pose = board.pose().unwrap_or(board::Pose { at: (128, 128), cos: 127, sin: 0 });
-    painter.with_clip(panel.inset_uniform(2.0), |painter| {
-        let mut line = [(0.0f32, 0.0f32); board::MAX_ROUTE_POINTS];
-        let mut drawn = board.route().len();
-        for road in board.roads() {
-            let count = road.points.len();
-            let mut seen = false;
-            for (slot, point) in line.iter_mut().zip(road.points.iter()) {
-                *slot = on_lens(*point, pose, cx, cy);
-                seen |= panel.contains(slot.0, slot.1);
-            }
-            // A road with no point on the panel is nearly always off it; skipping those keeps the
-            // drawing list short.
-            if seen && count >= 2 && drawn + count <= MAP_POINT_BUDGET {
-                drawn += count;
-                let width = if road.kind == 0 { 3.0 } else if road.kind == 1 { 2.2 } else { 1.4 };
-                painter.stroke_polyline(&line[..count], width, false, luma::DIM, 255);
-            }
-        }
-        let route = board.route();
-        for (slot, point) in line.iter_mut().zip(route.iter()) {
-            *slot = on_lens(*point, pose, cx, cy);
-        }
-        if route.len() >= 2 {
-            painter.stroke_polyline(&line[..route.len()], 4.0, false, luma::BRIGHT, 255);
-        }
-        painter.fill_poly(&[(cx, cy - 10.0), (cx - 7.0, cy + 7.0), (cx + 7.0, cy + 7.0)], 0, 255);
-        painter.fill_poly(&[(cx, cy - 8.0), (cx - 5.0, cy + 5.0), (cx + 5.0, cy + 5.0)], luma::BRIGHT, 255);
-    });
-
-    match arrow {
-        Some(deg) => draw_walking_arrow(painter, 296.0, 52.0, deg),
-        None => draw_turn(painter, 296.0, 52.0, turn, swept),
-    }
-    painter.draw_text(distance, 320.0, 50.0, 34, luma::BRIGHT, 255, TextAlign::Left);
-    // The instruction on at most two lines, broken between words.
-    let (mut first, mut second) = (String::<96>::new(), String::<96>::new());
-    for word in instruction.split(' ') {
-        let mut longer = first.clone();
-        if !longer.is_empty() {
-            let _ = longer.push(' ');
-        }
-        let _ = longer.push_str(word);
-        if second.is_empty() && painter.measure_text(&longer, 17).0 <= 246.0 {
-            first = longer;
-        } else {
-            if !second.is_empty() {
-                let _ = second.push(' ');
-            }
-            let _ = second.push_str(word);
-        }
-    }
-    painter.with_clip(RectF::from_min_max(280.0, 70.0, 534.0, 160.0), |painter| {
-        painter.draw_text(&first, 284.0, 90.0, 17, luma::TEXT, 255, TextAlign::Left);
-        painter.draw_text(&second, 284.0, 112.0, 17, luma::TEXT, 255, TextAlign::Left);
-        painter.draw_text(totals, 284.0, 140.0, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
-    });
-    if !then.is_empty() {
-        let mut next = String::<96>::new();
-        let _ = next.push_str("Poi: ");
-        push_clipped(&mut next, then);
-        painter.draw_text(&next, 10.0, 174.0, SMALL_SIZE, luma::TEXT, 255, TextAlign::Left);
-    }
-    painter.draw_text(&screen.footer, 10.0, 204.0, SMALL_SIZE, luma::DIM, 255, TextAlign::Left);
 }
 
 #[cfg(test)]

@@ -205,6 +205,8 @@ pub struct SystemSnapshot {
     pub factory_depth: bool,
     /// How far the crown is turned for one step: `0` Light, `1` Medium (as it comes), `2` Firm.
     pub crown_level: u8,
+    /// Con quale disegno si scrivono i numeri: `0` Alti (di serie), `1` Pieni, `2` Tondi.
+    pub cifre: u8,
     /// Cosa fanno gira, clic, doppio clic, tieni premuto e tocco sulla tempia, scelto nell'app.
     pub gesti: [Azione; 5],
     /// Le app nella fila e il loro ordine, scelti nell'app. Vuoto: come di serie.
@@ -312,6 +314,7 @@ impl Default for SystemSnapshot {
             motion_full: true,
             factory_depth: false,
             crown_level: 1,
+            cifre: 0,
             gesti: [Azione::Solito; 5],
             menu: OrdineMenu::default(),
             extra_memory: true,

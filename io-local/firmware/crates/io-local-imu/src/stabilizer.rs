@@ -44,6 +44,12 @@ pub const YAW_DEADZONE_HIGH_DPS: f32 = 0.40;
 const RAD_TO_DEG: f32 = 180.0 / PI;
 const MAX_STEP_S: f32 = 0.005; // 200 Hz internal integration sub-step ceiling for heavy damping
 const YAW_QUIET_GYRO_NORM_DPS: f32 = 1.0;
+/// The longest pause between two samples whose turn is still counted.
+const MAX_GAP_S: f32 = 0.3;
+/// The turn is followed in steps no longer than this.
+const TURN_STEP_S: f32 = 0.01;
+/// Looking up or down more steeply than 60 degrees, the turn is not magnified further.
+const MIN_LEVEL_SQ: f32 = 0.25;
 
 /// Estimated 3DoF head orientation in degrees.
 ///
@@ -230,6 +236,8 @@ pub struct SpatialStabilizer {
     attitude: Attitude,
     hud_offset: HudOffset,
     last_body_sample: RawImuSample,
+    /// Which way is up, in the head's own axes: the gyroscope turns it, gravity corrects it.
+    up: [f32; 3],
     axis_x: SpringAxis,
     axis_y: SpringAxis,
     axis_roll: SpringAxis,
@@ -258,6 +266,7 @@ impl SpatialStabilizer {
             config,
             attitude: Attitude::default(),
             last_body_sample: RawImuSample::default(),
+            up: [0.0, 0.0, 1.0],
             axis_x: SpringAxis::default(),
             axis_y: SpringAxis::default(),
             axis_roll: SpringAxis::default(),
@@ -285,7 +294,7 @@ impl SpatialStabilizer {
         }
 
         let dt = if dt_s.is_finite() && dt_s > 0.0 {
-            dt_s.min(0.1)
+            dt_s.min(MAX_GAP_S)
         } else {
             0.0
         };
@@ -315,11 +324,13 @@ impl SpatialStabilizer {
                 self.attitude.pitch_deg = acc_pitch.clamp(-90.0, 90.0);
                 self.attitude.roll_deg = wrap_deg_180(acc_roll);
                 self.attitude.yaw_deg = 0.0;
+                self.up = unit(accel, self.up);
                 self.initialized = true;
             }
             return (self.attitude, self.hud_offset);
         }
 
+        let gyro_before = self.last_body_sample.gyro_vec();
         let gyro_corr = self.bias.update(accel, rotated.gyro_vec(), dt);
 
         self.last_body_sample =
@@ -353,15 +364,26 @@ impl SpatialStabilizer {
                 + gyro_corr[1] * gyro_corr[1]
                 + gyro_corr[2] * gyro_corr[2],
         );
-        let yaw_rate_dps = if self.bias.is_stationary() || gyro_norm <= YAW_QUIET_GYRO_NORM_DPS {
-            smooth_yaw_deadzone(gyro_corr[2])
+        let quiet = self.bias.is_stationary() || gyro_norm <= YAW_QUIET_GYRO_NORM_DPS;
+        // After a pause the head turned at something between what it did before and does now.
+        let turn = if dt > 2.0 * TURN_STEP_S {
+            [0, 1, 2].map(|i| 0.5 * (gyro_before[i] + gyro_corr[i]))
         } else {
-            gyro_corr[2]
+            gyro_corr
         };
+        // The turn is about the vertical, however the head is tilted, and not about its own axis.
+        let mut yaw_next = self.attitude.yaw_deg;
+        let steps = ((dt / TURN_STEP_S) as u32 + 1).min(32);
+        let h = dt / steps as f32;
+        for _ in 0..steps {
+            let rate = turn_rate_dps(turn, self.up);
+            yaw_next += h * if quiet { smooth_yaw_deadzone(rate) } else { rate };
+            self.up = turned(self.up, turn, h);
+        }
+        let yaw_next = wrap_deg_180(yaw_next);
 
         let pitch_pred = self.attitude.pitch_deg + gyro_corr[0] * dt;
         let roll_pred = wrap_deg_180(self.attitude.roll_deg + gyro_corr[1] * dt);
-        let yaw_next = wrap_deg_180(self.attitude.yaw_deg + yaw_rate_dps * dt);
 
         let tau = self.config.accel_tau_s.max(0.02);
         let base_corr_gain = dt / (tau + dt);
@@ -373,6 +395,7 @@ impl SpatialStabilizer {
         self.attitude.roll_deg =
             wrap_deg_180(roll_pred + corr_gain * wrap_deg_180(acc_roll - roll_pred));
         self.attitude.yaw_deg = yaw_next;
+        self.up = leaned(self.up, accel, corr_gain);
 
         // 3. Center-locked 1:1 optical stabilizer with progressive hydraulic edge damping.
         //    - Head yaw LEFT  (+gz) -> world object shifts RIGHT (+dx)
@@ -386,6 +409,8 @@ impl SpatialStabilizer {
         let vx_counter = px_per_deg * gyro_corr[2];
         let vy_counter = px_per_deg * gyro_corr[0];
         let vroll_counter = -gyro_corr[1];
+        // The floating picture follows what the head does now: a pause is not made up for.
+        let dt = dt.min(0.1);
 
         let dx_f32 = self
             .axis_x
@@ -446,9 +471,11 @@ impl SpatialStabilizer {
             if !self.initialized {
                 self.attitude.pitch_deg = acc_pitch;
                 self.attitude.roll_deg = wrap_deg_180(acc_roll);
+                self.up = unit(accel, self.up);
                 self.initialized = true;
             } else {
                 let gain = dt / (TAU_S + dt) * trust;
+                self.up = leaned(self.up, accel, gain);
                 let before = self.attitude.pitch_deg;
                 self.attitude.pitch_deg = (before + gain * (acc_pitch - before)).clamp(-90.0, 90.0);
                 self.attitude.roll_deg =
@@ -518,6 +545,7 @@ impl SpatialStabilizer {
         self.bias.reset();
         self.attitude = Attitude::default();
         self.last_body_sample = RawImuSample::default();
+        self.up = [0.0, 0.0, 1.0];
         self.initialized = false;
         self.recenter();
     }
@@ -546,6 +574,38 @@ fn accel_trust_weight(accel_norm_g: f32) -> f32 {
     } else {
         1.0 - (err - 0.05) / 0.25
     }
+}
+
+/// `v` at length one, or `or` if it has none.
+fn unit(v: [f32; 3], or: [f32; 3]) -> [f32; 3] {
+    let len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if len > 0.1 { v.map(|x| x / len) } else { or }
+}
+
+/// How fast the way the head faces goes round the vertical, in dps, with `up` in its own axes.
+fn turn_rate_dps(gyro_dps: [f32; 3], up: [f32; 3]) -> f32 {
+    (gyro_dps[0] * up[0] + gyro_dps[2] * up[2]) / (1.0 - up[1] * up[1]).max(MIN_LEVEL_SQ)
+}
+
+/// `up` after the head has turned at `gyro_dps` for `h` seconds: it stays where it is, so in the
+/// head's axes it goes the other way.
+fn turned(up: [f32; 3], gyro_dps: [f32; 3], h: f32) -> [f32; 3] {
+    let w = gyro_dps.map(|dps| dps * h / RAD_TO_DEG);
+    // At the middle of the step first, which keeps the length.
+    let go = |from: [f32; 3], part: f32| {
+        [
+            up[0] + part * (from[1] * w[2] - from[2] * w[1]),
+            up[1] + part * (from[2] * w[0] - from[0] * w[2]),
+            up[2] + part * (from[0] * w[1] - from[1] * w[0]),
+        ]
+    };
+    unit(go(go(up, 0.5), 1.0), up)
+}
+
+/// `up` brought towards what the accelerometer says, by `gain` (0 to 1).
+fn leaned(up: [f32; 3], accel: [f32; 3], gain: f32) -> [f32; 3] {
+    let said = unit(accel, up);
+    unit([0, 1, 2].map(|i| up[i] + gain * (said[i] - up[i])), up)
 }
 
 /// Smooth stationary yaw-rate deadzone:
@@ -677,6 +737,114 @@ mod tests {
             "clean 15 dps turn for 2 s should integrate to 30.0°, got {}°",
             clean_att.yaw_deg
         );
+    }
+
+    /// A head tilted by `pitch` and `roll` turning about the vertical at `dps`.
+    fn turning(pitch: f32, roll: f32, dps: f32) -> RawImuSample {
+        let (p, r) = (pitch / RAD_TO_DEG, roll / RAD_TO_DEG);
+        let up = [-libm::cosf(p) * libm::sinf(r), libm::sinf(p), libm::cosf(p) * libm::cosf(r)];
+        RawImuSample::from_vectors(up, up.map(|x| x * dps), 0)
+    }
+
+    /// The same way round however the head is tilted: 90 degrees are 90 degrees.
+    #[test]
+    fn a_turn_of_ninety_degrees_is_ninety_with_the_head_tilted_by_thirty() {
+        for (pitch, roll) in [(0.0, 0.0), (-30.0, 0.0), (30.0, 0.0), (0.0, 30.0), (0.0, -30.0), (-30.0, 20.0)] {
+            for dps in [90.0_f32, -90.0, 30.0] {
+                let mut stab = SpatialStabilizer::default();
+                for _ in 0..100 {
+                    stab.update(turning(pitch, roll, 0.0), 0.005);
+                }
+                let samples = (90.0 / fabsf(dps) / 0.005 + 0.5) as u32;
+                for _ in 0..samples {
+                    stab.update(turning(pitch, roll, dps), 0.005);
+                }
+                let (got, want) = (stab.attitude().yaw_deg, 90.0 * dps.signum());
+                assert!(fabsf(got - want) < 0.5, "tilt ({pitch}, {roll}) at {dps}: {got}");
+            }
+        }
+    }
+
+    /// Tilting the head sideways while looking down is not a turn, nor is a nod.
+    #[test]
+    fn a_nod_and_a_tilt_do_not_turn_the_head() {
+        let tilted = |pitch: f32, roll: f32, gyro: [f32; 3]| RawImuSample::from_vectors(turning(pitch, roll, 0.0).accel_vec(), gyro, 0);
+        let mut stab = SpatialStabilizer::default();
+        stab.update(tilted(0.0, 0.0, [0.0; 3]), 0.005);
+        for i in 1..=300 {
+            stab.update(tilted(-0.1 * i as f32, 0.0, [-20.0, 0.0, 0.0]), 0.005);
+        }
+        for i in 1..=300 {
+            stab.update(tilted(-30.0, 0.1 * i as f32, [0.0, 20.0, 0.0]), 0.005);
+        }
+        assert!(fabsf(stab.attitude().yaw_deg) < 0.5, "{}", stab.attitude().yaw_deg);
+    }
+
+    /// Two degrees a second is a head, not the sensor's zero, once that is known.
+    #[test]
+    fn a_slow_turn_at_two_degrees_a_second_is_all_counted() {
+        for seeded in [true, false] {
+            let zero = [0.6, -0.4, 0.3];
+            let with_zero = |mut s: RawImuSample| {
+                (s.gx_dps, s.gy_dps, s.gz_dps) = (s.gx_dps + zero[0], s.gy_dps + zero[1], s.gz_dps + zero[2]);
+                s
+            };
+            let mut stab = SpatialStabilizer::default();
+            if seeded {
+                stab.seed_gyro_bias(zero);
+            }
+            for _ in 0..if seeded { 10 } else { 2_000 } {
+                stab.update(with_zero(turning(0.0, 0.0, 0.0)), 0.005);
+            }
+            stab.recenter();
+            for _ in 0..9_000 {
+                stab.update(with_zero(turning(0.0, 0.0, 2.0)), 0.005);
+            }
+            let got = stab.attitude().yaw_deg;
+            assert!(fabsf(got - 90.0) < 1.0, "seeded {seeded}: {got} of 90");
+        }
+    }
+
+    /// A zero learnt wrong, or gone far since, is learnt again by glasses lying still.
+    #[test]
+    fn a_zero_far_from_the_known_one_is_learnt_again_in_a_minute_or_so() {
+        let mut stab = SpatialStabilizer::default();
+        stab.seed_gyro_bias([0.0, 0.0, 0.0]);
+        let still = RawImuSample::from_vectors([0.0, 0.0, 1.0], [0.0, 0.0, 2.2], 0);
+        for _ in 0..200 * 59 {
+            stab.update(still, 0.005);
+        }
+        assert_eq!(stab.gyro_bias_dps()[2], 0.0);
+        for _ in 0..200 * 16 {
+            stab.update(still, 0.005);
+        }
+        assert!(fabsf(stab.gyro_bias_dps()[2] - 2.2) < 0.02, "{:?}", stab.gyro_bias_dps());
+    }
+
+    /// Samples that stop for up to three tenths of a second lose none of the turn.
+    #[test]
+    fn a_pause_of_three_tenths_loses_no_turn() {
+        for pause in [0.05_f32, 0.15, 0.3] {
+            for (pitch, roll) in [(0.0, 0.0), (-30.0, 0.0), (0.0, 30.0)] {
+                let mut stab = SpatialStabilizer::default();
+                stab.update(turning(pitch, roll, 0.0), 0.005);
+                for _ in 0..100 {
+                    stab.update(turning(pitch, roll, 60.0), 0.005);
+                }
+                stab.update(turning(pitch, roll, 60.0), pause);
+                for _ in 0..100 {
+                    stab.update(turning(pitch, roll, 60.0), 0.005);
+                }
+                let (got, want) = (stab.attitude().yaw_deg, 60.0 + 60.0 * pause);
+                assert!(fabsf(got - want) < 0.6, "pause {pause} tilt ({pitch}, {roll}): {got} of {want}");
+            }
+        }
+        // A turn that slows down during the pause: the mean of its two ends.
+        let mut stab = SpatialStabilizer::default();
+        stab.update(turning(0.0, 0.0, 0.0), 0.005);
+        stab.update(turning(0.0, 0.0, 80.0), 0.005);
+        stab.update(turning(0.0, 0.0, 40.0), 0.3);
+        assert!(fabsf(stab.attitude().yaw_deg - 18.4) < 0.1, "{}", stab.attitude().yaw_deg);
     }
 
     #[test]

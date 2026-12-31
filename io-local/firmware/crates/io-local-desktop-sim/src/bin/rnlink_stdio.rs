@@ -329,6 +329,10 @@ impl DiagProvider for Provider {
         None
     }
 
+    fn fast_ota_abort(&mut self) -> Option<bool> {
+        Some(self.update.take().is_some())
+    }
+
     fn write_boot_status_json(&mut self, out: &mut String<384>) {
         let _ = out.push_str("{\"host\":1}");
     }

@@ -274,13 +274,18 @@ mod tests {
     #[test]
     fn the_glasses_own_settings_are_as_lens_writes_them() {
         // `ios/Lens/Link/OwnSettings.swift` writes and reads these bytes.
-        let asks = [1, 0x07, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0];
+        let asks = [1, 0x07, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF];
         let mut buf = [0u8; 16];
         let n = SystemMessage::OwnSettings(OwnSettings::default()).encode(&mut buf).unwrap();
         assert_eq!(&buf[..n], &asks);
         // A later revision, with a setting more: these are read, the new one is passed over.
         let crown = SystemMessage::OwnSettings(OwnSettings { crown_level: Some(0), ..OwnSettings::default() });
-        assert_eq!(SystemMessage::decode(&[1, 0x07, 2, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 9]), Ok(crown));
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 3, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF, 9]), Ok(crown));
+        // An app from before the numerals says nothing of them.
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0]), Ok(crown));
+        let tondi = SystemMessage::OwnSettings(OwnSettings { cifre: Some(2), ..OwnSettings::default() });
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 2]), Ok(tondi));
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 3]), Err(ProtoError::InvalidTag));
         // A value there is not changes nothing at all.
         assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 0, 0xFF, 3, 0xFF, 0xFF, 0]), Err(ProtoError::InvalidTag));
         assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0]), Err(ProtoError::InvalidTag));
@@ -352,6 +357,7 @@ mod tests {
                 hold_to_open: None,
                 extra_memory: Some(true),
                 extra_memory_note: 29,
+                cifre: Some(1),
             }),
             SystemMessage::HandoffCmd(HandoffCmd::StartNav),
             SystemMessage::HandoffCmd(HandoffCmd::StartMusic),

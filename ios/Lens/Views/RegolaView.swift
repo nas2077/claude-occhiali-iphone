@@ -104,6 +104,12 @@ struct SchermoView: View {
                     Text("Distanza").padding(.bottom, 10)
                     Linguette(scelta: Binding(get: { adesso.distance }, set: { schermo.immagine?.distance = $0; schermo.manda() }), voci: [(0, "1,5 metri"), (1, "2,5 metri"), (2, "5 metri")])
                 }
+                if let cifre {
+                    Panel {
+                        Text("Numeri").padding(.bottom, 10)
+                        SceltaCifre(scelta: Binding(get: { cifre }, set: cambia))
+                    }
+                }
                 testa
             } else {
                 Text(link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
@@ -111,7 +117,19 @@ struct SchermoView: View {
             }
         }
         .navigationTitle("Schermo").navigationBarTitleDisplayMode(.inline)
-        .task(id: link.connected) { await schermo.leggi() }
+        .task(id: link.connected) { await schermo.leggi(); await link.readOwnSettings() }
+    }
+
+    /// Il disegno dei numeri che hanno adesso gli occhiali; nil se il loro sistema non lo sa cambiare.
+    private var cifre: Cifre? {
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "foto") { return .alte }
+        #endif
+        return link.own.values?.cifre.flatMap(Cifre.init(rawValue:))
+    }
+
+    private func cambia(_ nuove: Cifre) {
+        Task { do { try await link.changeOwnSetting(.cifre(nuove.rawValue)) } catch { schermo.problema = error.localizedDescription } }
     }
 
     /// La lente com'è adesso: più luce, più verde; più in alto, più su.
@@ -119,16 +137,15 @@ struct SchermoView: View {
         let luce = 0.25 + 0.75 * Double(adesso.brightness) / 255
         return ZStack {
             RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.black)
-            VStack(alignment: .leading, spacing: 2) {
-                TimelineView(.everyMinute) { ora in Text(ora.date, format: .dateTime.hour().minute()).font(.system(size: 46, weight: .medium).monospacedDigit()).kerning(-1.5) }
-                Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "it_IT"))).font(.footnote.weight(.medium))
-            }
-            .foregroundStyle(Theme.lente.opacity(luce))
-            .scaleEffect([1.12, 1, 0.84][min(2, max(0, adesso.distance))])
-            .offset(y: adesso.row.map { (Double($0) - 30) * 0.8 } ?? 0)
+            LenteViva(cifre: cifre ?? .alte)
+            .opacity(luce)
+            .padding(.horizontal, 22)
+            .scaleEffect([1, 0.9, 0.78][min(2, max(0, adesso.distance))])
+            .offset(y: adesso.row.map { (Double($0) - 30) * 0.5 } ?? 0)
             .animation(.smooth, value: adesso)
+            .animation(.smooth, value: cifre)
         }
-        .frame(height: 168).accessibilityHidden(true)
+        .frame(height: 188).accessibilityHidden(true)
     }
 
     private var testa: some View {

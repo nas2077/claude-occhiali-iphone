@@ -11,10 +11,11 @@ use core::fmt::Write;
 
 use heapless::{String, Vec};
 use io_local_app_sdk::SystemSnapshot;
-use io_local_ui::icons_menu::draw_round_brackets;
+use io_local_ui::grande;
 use io_local_ui::motion::{self, ClockFrame, ClockMotion, EdgePulse, Glide, ListeningMark, MotionPolicy, Ms, Run, Settle, TurnSweep};
+use io_local_ui::standby::{self, Segno};
 use io_local_ui::stroke::{self, Glyph, tier};
-use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign};
+use io_local_ui::{RenderBackend, StereoPainter, TextAlign, VisualProps};
 
 use crate::board::*;
 use crate::{home, italiano};
@@ -462,7 +463,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     } else {
         // Nothing more today. The phone's own line may be about tomorrow.
         let none_today = home::events(board).next().is_none();
-        let _ = out.title.push_str(if none_today { "Oggi nessun impegno" } else { "Per oggi basta" });
+        let _ = out.title.push_str(if none_today { "Oggi libero" } else { "Per oggi basta" });
         let line = text(FIELD_NEXT_EVENT);
         home::plain(line.strip_prefix("Next: ").unwrap_or(line), &mut out.detail);
     }
@@ -480,7 +481,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     let unread = board.unread();
     if unread > 0 {
         let mut words = String::new();
-        let _ = write!(words, "{} nuove", unread);
+        let _ = write!(words, "{} {}", unread, if unread == 1 { "nuova" } else { "nuove" });
         let _ = out.live.push(LiveLine { icon: Glyph::Bell, words, peak: false });
     }
 
@@ -543,70 +544,6 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     out
 }
 
-// Where things are, in the 540 x 220 picture. Everything keeps between LEFT and RIGHT.
-const LEFT: f32 = 56.0;
-const RIGHT: f32 = 484.0;
-/// The top of the small clock, the date and the weather.
-const TOP_Y: f32 = 14.0;
-const CLOCK_H: f32 = 24.0;
-const CLOCK_STROKE: f32 = 2.8;
-/// The middle of the chips.
-const CHIP_Y: f32 = 26.0;
-/// The top of the focus.
-const FOCUS_Y: f32 = 50.0;
-/// Where the title and the detail stop when something is going on beside them.
-const LIVE_LIMIT: f32 = 318.0;
-const LIVE_X: f32 = 338.0;
-/// The rule between the focus and the rows.
-const RULE_Y: f32 = 108.0;
-/// The top of the first row, and from one row to the next.
-const ROWS_Y: f32 = 116.0;
-const ROW_PITCH: f32 = 24.0;
-const SIZE_TITLE: u8 = 22;
-const SIZE_BODY: u8 = 19;
-const SIZE_CAPTION: u8 = 16;
-
-/// The band at the bottom that the names of the side pages take, when "Look around" shows
-/// them: the last row's place.
-pub(crate) const WORDS_BAND: RectF = RectF::new(0.0, ROWS_Y + 3.0 * ROW_PITCH, 540.0, 220.0 - (ROWS_Y + 3.0 * ROW_PITCH));
-
-/// The middle of text `size` tall whose top is at `top`: the mock-ups place text by its top.
-fn mid(top: f32, size: u8) -> f32 {
-    top + size as f32 * 0.8
-}
-
-/// `text` cut to `width` at `size`, ending in "..." when it is cut.
-fn cut<B: RenderBackend>(painter: &StereoPainter<'_, B>, text: &str, size: u8, width: f32) -> String<64> {
-    let mut out = String::<64>::new();
-    if painter.measure_text(text, size).0 <= width {
-        for ch in text.chars() {
-            if out.push(ch).is_err() {
-                break;
-            }
-        }
-        return out;
-    }
-    let dots = painter.measure_text("...", size).0;
-    // A line is as wide as its letters are together: each is measured once.
-    let mut wide = 0.0;
-    let mut letter = [0u8; 4];
-    for ch in text.chars() {
-        if out.len() + ch.len_utf8() + 3 > 64 {
-            break;
-        }
-        wide += painter.measure_text(ch.encode_utf8(&mut letter), size).0;
-        if wide + dots > width {
-            break;
-        }
-        let _ = out.push(ch);
-    }
-    while out.ends_with(' ') {
-        out.pop();
-    }
-    let _ = out.push_str("...");
-    out
-}
-
 /// What is moving in the rows while a to-do is chosen or ticked off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ticking {
@@ -646,57 +583,15 @@ pub struct Moves<'a> {
     /// the right of where the head faces. `None`: the turn's own arrow is drawn.
     pub arrow: Option<f32>,
     pub ticking: Ticking,
+    /// Dove sta il rullo della Home: -1 è l'ora, 0 la prima cosa da fare.
+    pub riga: f32,
+    /// Dove sta il rullo dell'elenco aperto.
+    pub elenco: f32,
 }
 
 impl Moves<'_> {
     /// Nothing moving: everything where it rests.
-    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", count: 1.0, live: 1.0, bars: None, edge: 0.0, turn: 1.0, arrow: None, ticking: Ticking::REST };
-}
-
-/// The mark at the left of a row.
-fn row_mark<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, row: &Row, x: f32, y: f32, tone: u8) {
-    match row.kind {
-        RowKind::Event => painter.fill_circle(x, y, 4.5, tone, 255),
-        RowKind::Reminder => stroke::draw_glyph(painter, Glyph::Bell, x, y, 17.0, tone),
-        RowKind::Todo => {
-            painter.stroke_circle(x, y, 5.5, 2.0, tone, 255);
-            if row.done {
-                painter.stroke_line(x - 3.0, y, x - 0.5, y + 2.6, 2.0, true, tone, 255);
-                painter.stroke_line(x - 0.5, y + 2.6, x + 3.4, y - 2.6, 2.0, true, tone, 255);
-            }
-        }
-    }
-}
-
-/// One row, its top at `y`. `shorter` is what the "+N more" at the right of the last row takes.
-fn draw_row<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, row: &Row, y: f32, chosen: bool, shorter: f32, strike: f32) {
-    let tone = if row.done {
-        tier::QUIET
-    } else if row.late || chosen {
-        tier::PEAK
-    } else {
-        tier::TEXT
-    };
-    row_mark(painter, row, LEFT + 8.0, y + 13.0, tone);
-    // The last row gives its time up to "+N more".
-    let due = if shorter > 0.0 { "" } else { row.due.as_str() };
-    let due_w = if due.is_empty() { 0.0 } else { painter.measure_text(due, SIZE_CAPTION).0 + 10.0 };
-    let title = cut(painter, &row.title, SIZE_BODY, RIGHT - LEFT - 24.0 - due_w - shorter);
-    let wide = painter.measure_text(&title, SIZE_BODY).0;
-    painter.draw_text(&title, LEFT + 24.0, mid(y, SIZE_BODY), SIZE_BODY, tone, 255, TextAlign::Left);
-    if !due.is_empty() {
-        painter.draw_text(due, RIGHT, mid(y + 3.0, SIZE_CAPTION), SIZE_CAPTION, if row.late { tier::PEAK } else { tier::TEXT }, 255, TextAlign::Right);
-    }
-    if row.late && !row.done {
-        painter.stroke_line(LEFT + 24.0, y + 25.0, LEFT + 24.0 + wide, y + 25.0, 2.0, false, tier::PEAK, 255);
-    }
-    if row.done {
-        let (from, to) = (LEFT + 22.0, LEFT + 26.0 + wide);
-        painter.stroke_line(from, y + 14.0, from + (to - from) * strike.clamp(0.0, 1.0), y + 14.0, 2.0, false, tier::QUIET, 255);
-    }
-    if chosen {
-        draw_round_brackets(painter, LEFT - 6.0, y - 2.0, RIGHT + 6.0, y + 27.0, 9.0, 4.0, 2.0, tier::PEAK, 255);
-    }
+    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", count: 1.0, live: 1.0, bars: None, edge: 0.0, turn: 1.0, arrow: None, ticking: Ticking::REST, riga: -1.0, elenco: 0.0 };
 }
 
 /// Draw the resting dashboard, at rest.
@@ -704,128 +599,132 @@ pub fn draw<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &Focus) 
     draw_moving(painter, home, &Moves::REST);
 }
 
+/// L'ora: alta quasi quanto la lente, così si legge camminando e senza guardarla davvero.
+const ORA_H: f32 = 176.0;
+const ORA_X: f32 = 14.0;
+/// Il posto più largo che può prendere: a destra resta sempre una colonna per il resto.
+const ORA_MAX: f32 = 358.0;
+/// La colonna accanto all'ora non è mai più bassa di così: quattro righe alte 24, con l'aria per le lettere che scendono.
+const COLONNA_MIN: f32 = 132.0;
+/// Quanto è lontana dall'ora la prima voce del rullo, quando non si è ancora girata la corona: fuori dalla lente.
+const SOTTO: f32 = 134.0;
+
 /// Draw the resting dashboard with what is moving on it where `moves` says.
+///
+/// La Home è la prima voce di un rullo: girando la corona sale via, e da sotto arrivano le cose da fare.
 pub fn draw_moving<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &Focus, moves: &Moves<'_>) {
-    // The top line: the clock and the date from the left.
-    let clock_w = motion::draw_clock(painter, moves.clock, moves.clock_was, &home.clock, LEFT, TOP_Y, CLOCK_H, CLOCK_STROKE, tier::TEXT, TextAlign::Left);
-    let date_x = LEFT + clock_w + 12.0;
-    painter.draw_text(&home.date, date_x, mid(TOP_Y, SIZE_BODY), SIZE_BODY, tier::QUIET, 255, TextAlign::Left);
-    let taken = date_x + painter.measure_text(&home.date, SIZE_BODY).0 + 14.0;
+    if let Some(quanto) = moves.ticking.undo {
+        return draw_fatto(painter, home, moves, quanto);
+    }
+    let via = (moves.riga + 1.0).clamp(0.0, 1.0);
+    if via < 1.0 {
+        painter.with_offset(0.0, -via * 220.0, |painter| draw_ora(painter, home, moves));
+    }
+    if via > 0.0 {
+        for (at, row) in home.rows.iter().filter(|row| row.todo.is_some() && !row.done).enumerate() {
+            let d = at as f32 - moves.riga;
+            painter.with_offset(0.0, (1.0 - via) * SOTTO, |painter| standby::voce(painter, d, Segno::Cerchio(false), &row.title, &row.due));
+        }
+    }
+}
 
-    // The exceptions and the listening mark from the right, then the weather if there is room.
-    let mut right = RIGHT;
+/// L'ora, e accanto il giorno, il tempo e la sola cosa che conta adesso.
+fn draw_ora<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &Focus, moves: &Moves<'_>) {
+    // Con le cifre più larghe l'ora si abbassa quanto basta, e resta a metà altezza.
+    let h = ORA_H.min(ORA_MAX / grande::larga(&home.clock, standby::cifre(), 1.0).max(0.01));
+    // La cima e la base dell'ora sono quelle di tutto il resto.
+    let base = standby::MID_Y + h * 0.5;
+    let wide = standby::ora(painter, moves.clock, moves.clock_was, &home.clock, ORA_X, base, h, tier::PEAK);
+    let x = (ORA_X + wide + 26.0).max(380.0);
+    let largo = standby::RIGHT - x;
+
+    // In alto il giorno, alla stessa altezza della cima dell'ora; sotto il tempo che fa.
+    // Quattro righe alla stessa distanza, dalla cima dell'ora alla sua base.
+    // Con un'ora più bassa restano alla stessa distanza: più vicine si toccherebbero.
+    let colonna = h.max(COLONNA_MIN);
+    let (alto, base) = (standby::MID_Y - colonna * 0.5, standby::MID_Y + colonna * 0.5);
+    let passo = (colonna - 24.0) / 3.0;
+    standby::riga_stretta(painter, &home.date, x, alto + 24.0, 24.0, largo, tier::PEAK);
+    let y = alto + 24.0 + passo;
+    // Quello che sta succedendo prende il posto del tempo: una cosa per volta.
+    let entra = 1.0 - moves.live.clamp(0.0, 1.0);
+    let adesso = home.live.first();
+    if let Some(line) = adesso {
+        painter.with_layer(VisualProps::IDENTITY.with_offset(entra * 3.0 * motion::TRAVEL_PX, 0.0).with_opacity(1.0 - entra), |painter| {
+            let luce = if line.peak { tier::PEAK } else { tier::TEXT };
+            stroke::draw_glyph_stroked(painter, line.icon, x + 12.0, y - 10.0, 24.0, 2.6, luce);
+            standby::riga_stretta(painter, &line.words, x + 32.0, y, 24.0, largo - 32.0, luce);
+        });
+    }
+    let mut dopo = x;
+    if let Some(sky) = home.sky.filter(|_| adesso.is_none()) {
+        stroke::draw_glyph_stroked(painter, sky, x + 15.0, y - 9.0, 30.0, 2.8, tier::PEAK);
+        let mut gradi = String::<12>::new();
+        let _ = write!(gradi, "{}\u{b0}", home.degrees);
+        dopo = x + 36.0 + standby::riga(painter, &gradi, x + 36.0, y, 24.0, 60.0, tier::PEAK, TextAlign::Left) + 16.0;
+    }
+    // Accanto al tempo solo le eccezioni: batteria bassa, telefono lontano, ascolto in pausa. Se tutto va bene, niente.
+    let mut destra = if adesso.is_some() { dopo } else { standby::RIGHT };
     for chip in &home.chips {
-        if !chip.words.is_empty() {
-            let wide = painter.measure_text(&chip.words, SIZE_CAPTION).0;
-            painter.draw_text(&chip.words, right, mid(TOP_Y + 2.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
-            right -= wide + 4.0;
+        let parole = grande::larga(&chip.words, grande::Cifre::Alte, standby::PICCOLA);
+        let serve = parole + if chip.words.is_empty() { 24.0 } else { 30.0 };
+        if destra - serve < dopo {
+            break;
         }
-        stroke::draw_glyph(painter, chip.icon, right - 9.0, CHIP_Y, 18.0, tier::TEXT);
-        right -= 26.0;
+        standby::riga(painter, &chip.words, destra, y, standby::PICCOLA, 80.0, tier::TEXT, TextAlign::Right);
+        stroke::draw_glyph_stroked(painter, chip.icon, destra - serve + 11.0, y - 10.0, 22.0, 2.4, tier::TEXT);
+        destra -= serve + 10.0;
     }
-    match (moves.bars, home.listening) {
-        // Speech being heard: three small bars where the microphone was.
-        (Some(bars), _) => {
-            ListeningMark::draw(painter, bars, right - 9.0, CHIP_Y, tier::TEXT);
-            right -= 26.0;
-        }
-        (None, Some(recording)) => {
-            stroke::draw_glyph(painter, Glyph::Mic, right - 9.0, CHIP_Y, 18.0, if recording { tier::TEXT } else { tier::QUIET });
-            right -= 26.0;
-        }
-        (None, None) => {}
-    }
-    if let Some(sky) = home.sky {
-        let (tall, thick) = (14.0, 2.0);
-        let degrees_w = stroke::numerals_width(&home.degrees, tall) + 7.0;
-        let phrase_w = painter.measure_text(&home.phrase, SIZE_CAPTION).0;
-        let whole = 22.0 + 6.0 + degrees_w;
-        // The words go first when the line is full, then the weather altogether.
-        let phrase = !home.phrase.is_empty() && right - phrase_w - 8.0 - whole >= taken;
-        if phrase {
-            painter.draw_text(&home.phrase, right, mid(TOP_Y + 2.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
-            right -= phrase_w + 8.0;
-        }
-        if right - whole >= taken {
-            stroke::draw_numerals(painter, &home.degrees, right - 7.0, TOP_Y + 5.0, tall, thick, tier::TEXT, TextAlign::Right);
-            stroke::draw_degree(painter, right - 5.0, TOP_Y + 5.0, tall, thick, tier::TEXT);
-            stroke::draw_glyph(painter, sky, right - degrees_w - 6.0 - 11.0, CHIP_Y, 22.0, tier::TEXT);
+    if destra - 24.0 >= dopo {
+        match (moves.bars, home.listening) {
+            (Some(bars), _) => ListeningMark::draw(painter, bars, destra - 11.0, y - 10.0, tier::TEXT),
+            (None, Some(registra)) => stroke::draw_glyph_stroked(painter, Glyph::Mic, destra - 11.0, y - 10.0, 22.0, 2.4, if registra { tier::PEAK } else { tier::QUIET }),
+            (None, None) => {}
         }
     }
 
-    // The focus: the large numeral or icon, then the title and a line under it.
-    let y = FOCUS_Y;
-    let tone = if home.peak { tier::PEAK } else { tier::TEXT };
-    let x = match &home.big {
-        Big::None => LEFT,
-        Big::Time(time) => LEFT + motion::draw_numerals_part(painter, time, LEFT, y + 6.0, 32.0, 3.4, tier::TEXT, TextAlign::Left, moves.count) + 18.0,
-        Big::Count { number, peak } => {
-            let tone = if *peak { tier::PEAK } else { tier::TEXT };
-            let wide = motion::draw_numerals_part(painter, number, LEFT, y, 44.0, 4.0, tone, TextAlign::Left, moves.count);
-            painter.draw_text("min", LEFT + wide + 6.0, mid(y + 24.0, SIZE_BODY), SIZE_BODY, tone, 255, TextAlign::Left);
-            LEFT + wide + 52.0
+    // In basso la prossima cosa: cos'è, e quando. Poggia sulla stessa riga dell'ora.
+    let mut quando = String::<72>::new();
+    match (&home.big, home.rule) {
+        (Big::Count { number, .. }, Rule::Meeting) => {
+            let _ = write!(quando, "ancora {number} min");
         }
-        Big::Icon(icon) => {
-            stroke::draw_glyph_stroked(painter, *icon, LEFT + 20.0, y + 24.0, 40.0, 3.4, tone);
-            LEFT + 56.0
+        (Big::Count { number, .. }, Rule::Leave) => {
+            let _ = write!(quando, "parti tra {number} min");
         }
-    };
-    let limit = if home.live.is_empty() { RIGHT } else { LIVE_LIMIT };
-    let title = cut(painter, &home.title, SIZE_TITLE, limit - x);
-    painter.draw_text(&title, x, mid(y, SIZE_TITLE), SIZE_TITLE, tone, 255, TextAlign::Left);
-    let detail = cut(painter, &home.detail, SIZE_CAPTION, limit - x);
-    painter.draw_text(&detail, x, mid(y + 29.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Left);
-    // What is going on now, coming in from the right when it is new.
-    let slide = (1.0 - moves.live.clamp(0.0, 1.0)) * motion::TRAVEL_PX;
-    for (at, line) in home.live.iter().enumerate() {
-        let tone = if line.peak { tier::PEAK } else { tier::TEXT };
-        let top = y - 7.0 + at as f32 * 20.0;
-        stroke::draw_glyph(painter, line.icon, LIVE_X + slide, top + 11.0, 16.0, tone);
-        let words = cut(painter, &line.words, SIZE_CAPTION, RIGHT - (LIVE_X + 14.0));
-        painter.draw_text(&words, LIVE_X + 14.0 + slide, mid(top, SIZE_CAPTION), SIZE_CAPTION, tone, 255, TextAlign::Left);
+        (Big::Count { number, .. }, _) => {
+            let _ = write!(quando, "tra {number} min");
+        }
+        (Big::Time(_), Rule::Leave) => {
+            let _ = quando.push_str("parti ora");
+        }
+        (Big::Time(time), Rule::Meeting) => {
+            let _ = write!(quando, "fino alle {time}");
+        }
+        (Big::Time(time), _) => {
+            let _ = quando.push_str(time);
+        }
+        _ => {
+            let _ = quando.push_str(&home.detail);
+        }
     }
+    let luce = if home.peak { tier::PEAK } else { tier::TEXT };
+    let sotto = if quando.is_empty() { base } else { base - passo };
+    standby::riga_stretta(painter, &home.title, x, sotto, 24.0, largo, luce);
+    standby::riga_stretta(painter, &quando, x, base, 24.0, largo, tier::PEAK);
+}
 
-    painter.stroke_line(LEFT, RULE_Y, RIGHT, RULE_Y, 2.0, false, tier::TRACE, 255);
-
-    // The rows.
+/// Una cosa appena spuntata: il segno si disegna, il titolo si spegne, e una riga dice quanto tempo resta per riaverla.
+fn draw_fatto<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &Focus, moves: &Moves<'_>, resta: f32) {
     let ticking = &moves.ticking;
-    if home.all_done {
-        let done = Row { kind: RowKind::Todo, title: String::new(), due: String::new(), late: false, todo: None, done: true };
-        row_mark(painter, &done, LEFT + 8.0, ROWS_Y + 13.0, tier::TEXT);
-        painter.draw_text("Tutto fatto", LEFT + 24.0, mid(ROWS_Y, SIZE_BODY), SIZE_BODY, tier::TEXT, 255, TextAlign::Left);
+    painter.stroke_circle(66.0, 92.0, 33.0, 6.0, tier::PEAK, 255);
+    standby::spunta(painter, 66.0, 92.0, 33.0, 6.0, tier::PEAK, ticking.strike);
+    painter.draw_big("Fatto", 134.0, 118.0, 60.0, grande::Cifre::Alte, tier::PEAK, 255, TextAlign::Left);
+    if let Some(row) = home.rows.iter().find(|row| row.done) {
+        standby::riga(painter, &row.title, 134.0, 34.0, standby::PICCOLA, standby::RIGHT - 134.0, tier::QUIET, TextAlign::Left);
     }
-    let last = home.rows.len().saturating_sub(1);
-    let mut top = ROWS_Y;
-    let mut closing = 0.0;
-    for (at, row) in home.rows.iter().enumerate() {
-        let chosen = !row.done && row.todo.is_some() && row.todo == ticking.chosen;
-        let shorter = if at == last && home.more > 0 { 70.0 } else { 0.0 };
-        if row.done {
-            // Struck through, then away to the right; the rows under it then come up.
-            if ticking.slide < 1.0 {
-                painter.with_offset(ticking.slide * 3.0 * motion::TRAVEL_PX, 0.0, |painter| draw_row(painter, row, top, false, shorter, ticking.strike));
-            }
-            closing = ROW_PITCH * ticking.close.clamp(0.0, 1.0);
-        } else {
-            draw_row(painter, row, top - closing, chosen, shorter, 1.0);
-        }
-        top += ROW_PITCH;
-    }
-    if home.more > 0 && !home.rows.is_empty() {
-        let mut more = String::<12>::new();
-        let _ = write!(more, "+{} altre", home.more);
-        painter.draw_text(&more, RIGHT, mid(top - ROW_PITCH - closing + 3.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
-    }
-    // A to-do ticked off: how to have it back, and a line that runs out with the time to.
-    if let Some(left) = ticking.undo.filter(|_| home.rows.len() < ROWS || ticking.close >= 1.0) {
-        let y = ROWS_Y + 3.0 * ROW_PITCH;
-        painter.draw_text("Fatto \u{b7} premi per annullare", RIGHT - 58.0, mid(y + 3.0, SIZE_CAPTION), SIZE_CAPTION, tier::TEXT, 255, TextAlign::Right);
-        painter.stroke_line(RIGHT - 48.0, y + 14.0, RIGHT, y + 14.0, 2.0, false, tier::TRACE, 255);
-        let left = left.clamp(0.0, 1.0);
-        if left > 0.0 {
-            painter.stroke_line(RIGHT - 48.0, y + 14.0, RIGHT - 48.0 + 48.0 * left, y + 14.0, 3.0, false, tier::PEAK, 255);
-        }
-    }
+    standby::riga(painter, "Premi per annullare", 134.0, 160.0, standby::PICCOLA, 380.0, tier::TEXT, TextAlign::Left);
+    standby::avanzamento(painter, 134.0, 184.0, standby::RIGHT - 134.0, resta);
 }
 
 /// What a press of the crown on the resting dashboard came to.
@@ -1038,6 +937,10 @@ pub struct HomeMotion {
     arrow_on: bool,
     listen: ListeningMark,
     settle: Settle,
+    riga: Glide,
+    elenco: Glide,
+    /// Quale elenco è aperto: cambiandolo il rullo non corre, parte già al suo posto.
+    quale: u8,
 }
 
 /// The walking arrow turns only when the way to go has moved by more than this (degrees): a
@@ -1078,6 +981,9 @@ impl HomeMotion {
             arrow_on: false,
             listen: ListeningMark::new(),
             settle: Settle::new(),
+            riga: Glide::at(-1.0),
+            elenco: Glide::at(0.0),
+            quale: 0,
         }
     }
 
@@ -1089,6 +995,7 @@ impl HomeMotion {
         self.shown.clear();
         self.counted = false;
         self.lines = u8::MAX;
+        self.riga.snap(-1.0);
     }
 
     /// Go on by `dt_s`, with what the resting dashboard shows now (none when it is not in
@@ -1169,10 +1076,26 @@ impl HomeMotion {
         self.settle.wants(moving);
     }
 
+    /// Dove deve andare il rullo della Home, e quello dell'elenco aperto.
+    pub fn gira(&mut self, riga: f32, quale: u8, elenco: f32, policy: MotionPolicy) {
+        let now = self.now;
+        if self.riga.target() != riga {
+            self.riga.set(now, riga, policy);
+        }
+        if self.quale != quale {
+            self.quale = quale;
+            self.elenco.snap(elenco);
+        } else if self.elenco.target() != elenco {
+            self.elenco.set(now, elenco, policy);
+        }
+        let moving = self.moving();
+        self.settle.wants(moving);
+    }
+
     /// Whether anything is on its way: frames are wanted one after another only while it is.
     pub fn moving(&self) -> bool {
         let now = self.now;
-        self.clock.wants_frame(now) || self.count.wants_frame(now) || self.live.wants_frame(now) || self.edge.wants_frame(now) || self.turn.wants_frame(now) || (self.arrow_on && self.arrow.wants_frame(now))
+        self.riga.wants_frame(now) || self.elenco.wants_frame(now) || self.clock.wants_frame(now) || self.count.wants_frame(now) || self.live.wants_frame(now) || self.edge.wants_frame(now) || self.turn.wants_frame(now) || (self.arrow_on && self.arrow.wants_frame(now))
     }
 
     /// Where the walking arrow is going to, whole degrees, for the hash: it changes once for
@@ -1212,6 +1135,8 @@ impl HomeMotion {
             turn: if self.turn.wants_frame(now) { self.turn.head(now) } else { 1.0 },
             arrow: self.arrow_on.then(|| self.arrow.value(now)),
             ticking: Ticking::REST,
+            riga: self.riga.value(now),
+            elenco: self.elenco.value(now),
         }
     }
 }

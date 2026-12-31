@@ -948,8 +948,17 @@ fn clip(text: &str, limit: usize) -> &str {
 /// the pages break lines at it and do not draw it.
 fn set<const N: usize>(target: &mut String<N>, text: &str) {
     target.clear();
-    for c in clip(text, N).chars().filter(|c| !c.is_control() || *c == '\n') {
+    // Quello che non ci sta finisce coi puntini, dopo una parola intera: si capisce che continua.
+    let lungo = text.len() > N && N >= 24;
+    let mut ci_sta = clip(text, if lungo { N - 3 } else { N });
+    if lungo && let Some((intere, _)) = ci_sta.rsplit_once(' ').filter(|(intere, _)| intere.len() * 2 > N) {
+        ci_sta = intere.trim_end_matches([' ', ',', ';', ':', '.', '\n']);
+    }
+    for c in ci_sta.chars().filter(|c| !c.is_control() || *c == '\n') {
         let _ = target.push(c);
+    }
+    if lungo {
+        let _ = target.push('\u{2026}');
     }
 }
 
@@ -1055,7 +1064,10 @@ mod tests {
         let mut board = Board::new();
         let long = "é".repeat(60); // 120 bytes into a 96-byte field
         board.apply(FIELD_STATUS, 0, 0, 0, long.as_bytes());
-        assert_eq!(board.text(FIELD_STATUS).unwrap(), "é".repeat(48));
+        assert_eq!(board.text(FIELD_STATUS).unwrap(), format!("{}…", "é".repeat(46)));
+        // Where there are words it ends after a whole one.
+        board.apply(FIELD_STATUS, 0, 0, 0, "Le montagne lontane, ".repeat(6).as_bytes());
+        assert_eq!(board.text(FIELD_STATUS).unwrap(), "Le montagne lontane, Le montagne lontane, Le montagne lontane, Le montagne lontane, Le…");
     }
 
     #[test]
@@ -1281,7 +1293,7 @@ mod tests {
         // Ten minutes of quiet: everything before is too old to rewind to.
         live(&mut board, 60, "h", 1659, &"é".repeat(100));
         assert_eq!(board.live().len(), 1);
-        assert_eq!(board.live()[0].text.as_str(), "é".repeat(60));
+        assert_eq!(board.live()[0].text.as_str(), format!("{}…", "é".repeat(58)));
         live(&mut board, 61, "h", 1659 + LIVE_KEEP_S, "still inside five minutes");
         assert_eq!(board.live().len(), 2);
         live(&mut board, 62, "h", 1660 + LIVE_KEEP_S, "and now the first is not");

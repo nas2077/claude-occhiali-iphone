@@ -159,7 +159,8 @@ pub fn is_mux_trial() -> bool {
 /// Whether io-local sits in its slot beside the stock firmware, started by the boot switcher:
 /// the layout an update from the phone is written into. Unlike [`is_mux_trial`] this is true
 /// both before and after io-local has re-armed the switcher to start it again next time, which
-/// it does a minute after every boot. An update is safe in either state: the switcher checks
+/// it does at the start of a build that has proved itself and once a new one has
+/// (`io_local_hal::trial`). An update is safe in either state: the switcher checks
 /// the whole of io-local against its checksum on every boot and starts stock if it does not match.
 pub fn is_beside_stock() -> bool {
     let payload_magic = unsafe { read32(MUX_PAYLOAD_MAGIC_ADDR) };

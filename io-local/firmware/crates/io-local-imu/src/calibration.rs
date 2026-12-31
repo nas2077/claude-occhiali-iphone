@@ -247,8 +247,14 @@ impl MountMatrix {
 /// Configuration for `GyroBiasEstimator`.
 #[derive(Debug, Clone, Copy)]
 pub struct GyroBiasConfig {
-    /// Maximum bias-corrected gyro norm (dps) considered stationary (default: `3.0`).
+    /// Maximum bias-corrected gyro norm (dps) considered stationary once the zero is known
+    /// (default: `1.0`): a head turning at two degrees a second is not a sensor's zero.
     pub max_gyro_norm_dps: f32,
+    /// The same while the zero is not known yet: neither the factory's nor learnt (default: `3.0`).
+    pub first_gyro_norm_dps: f32,
+    /// A rate this steady for so long (seconds, default: `60.0`) is the sensor's and not a
+    /// head's, up to `first_gyro_norm_dps`: the way back from a zero learnt wrong.
+    pub steady_hold_s: f32,
     /// Maximum sample-to-sample gyro change norm (dps) considered stationary (default: `0.8`).
     pub max_gyro_delta_dps: f32,
     /// Maximum deviation of `||accel||` from `1.0 g` considered stationary (default: `0.08`).
@@ -266,7 +272,9 @@ pub struct GyroBiasConfig {
 impl Default for GyroBiasConfig {
     fn default() -> Self {
         Self {
-            max_gyro_norm_dps: 3.0,
+            max_gyro_norm_dps: 1.0,
+            first_gyro_norm_dps: 3.0,
+            steady_hold_s: 60.0,
             max_gyro_delta_dps: 0.8,
             accel_norm_tol_g: 0.08,
             max_accel_delta_g: 0.035,
@@ -276,6 +284,11 @@ impl Default for GyroBiasConfig {
         }
     }
 }
+
+/// Still for this long in all, and the zero counts as learnt.
+const KNOWN_AFTER_S: f32 = 3.0;
+/// How far (dps) a steady rate may wander from where it began.
+const STEADY_DPS: f32 = 0.4;
 
 /// Runtime stationary gyroscope bias estimator.
 ///
@@ -292,6 +305,9 @@ pub struct GyroBiasEstimator {
     stationary_time_s: f32,
     calibrated_time_s: f32,
     is_stationary: bool,
+    seeded: bool,
+    steady_from_dps: [f32; 3],
+    steady_time_s: f32,
 }
 
 impl Default for GyroBiasEstimator {
@@ -312,7 +328,16 @@ impl GyroBiasEstimator {
             stationary_time_s: 0.0,
             calibrated_time_s: 0.0,
             is_stationary: false,
+            seeded: false,
+            steady_from_dps: [0.0, 0.0, 0.0],
+            steady_time_s: 0.0,
         }
+    }
+
+    /// The zero is known: given ([`Self::set_bias`]) or learnt.
+    #[inline]
+    pub fn is_known(&self) -> bool {
+        self.seeded || self.calibrated_time_s >= KNOWN_AFTER_S
     }
 
     /// Feed a body-frame `(accel_g, gyro_dps)` sample and step duration `dt_s`.
@@ -350,9 +375,19 @@ impl GyroBiasEstimator {
 
         let quiet_accel = fabsf(accel_norm - 1.0) <= self.config.accel_norm_tol_g
             && accel_delta <= self.config.max_accel_delta_g;
-        let quiet_gyro = gyro_delta <= self.config.max_gyro_delta_dps
-            && gyro_norm <= self.config.max_gyro_norm_dps
-            && raw_gyro_norm <= self.config.max_bias_dps;
+        let smooth = gyro_delta <= self.config.max_gyro_delta_dps;
+        if quiet_accel && smooth && vec3_dist(gyro_dps, self.steady_from_dps) <= STEADY_DPS {
+            self.steady_time_s += dt;
+        } else {
+            self.steady_from_dps = gyro_dps;
+            self.steady_time_s = 0.0;
+        }
+        let most = if self.is_known() && self.steady_time_s < self.config.steady_hold_s {
+            self.config.max_gyro_norm_dps
+        } else {
+            self.config.first_gyro_norm_dps
+        };
+        let quiet_gyro = smooth && gyro_norm <= most && raw_gyro_norm <= self.config.max_bias_dps;
 
         if quiet_accel && quiet_gyro && valid_dt {
             self.stationary_time_s += dt;
@@ -419,6 +454,7 @@ impl GyroBiasEstimator {
             clamp_f32(bias_dps[1], -limit, limit),
             clamp_f32(bias_dps[2], -limit, limit),
         ];
+        self.seeded = true;
     }
 
     /// Clear estimated bias and stationary history.
@@ -428,6 +464,8 @@ impl GyroBiasEstimator {
         self.stationary_time_s = 0.0;
         self.calibrated_time_s = 0.0;
         self.is_stationary = false;
+        self.seeded = false;
+        self.steady_time_s = 0.0;
     }
 }
 

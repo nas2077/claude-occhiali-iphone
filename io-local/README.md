@@ -177,23 +177,28 @@ Lens. All are off. The sleep of the radio dropped the link in every test, so lea
 
 The boot switcher reads a small sector of flash, the latch, to decide.
 
-- The switcher spends the latch when it starts io-local. When io-local has run for a minute, it
-  erases the latch sector, and the next start is io-local again. This erase works on the glasses.
-- After a crash at any time, or a hang in the first minute, the glasses start stock. They start stock
-  from then on, until the next install. The version reply of stock then carries a record of the reason.
+- The switcher spends the latch when it starts io-local. A new build is on trial: it erases the latch
+  sector, and so is started again, once it has run for a minute, shown a picture and been reached by a
+  phone. With no phone around it is judged after ten minutes by its display and its radio. The rules
+  are in `io-local-hal/src/trial.rs`.
+- A build that has passed is noted in the same sector by its checksum. From then on it erases the latch
+  at the start of every run, so a restart in the first minute is no longer stock's.
+- After a crash at any time, a hang while on trial, or eight starts in a row that did not last a minute,
+  the glasses start stock. They start stock from then on, until the next install. The version reply of
+  stock then carries a record of the reason.
 - "Roll Back" in Settings does the same on purpose.
 - A flat battery does not go back to stock. See the table above.
 - A hang after the first minute with interrupts off restarts into io-local again.
 
 To get back:
 
-1. If the glasses do not respond, hold the crown for 10 seconds. This is a full restart. If io-local
-   ran for more than a minute before, it starts again. If not, stock starts.
+1. If the glasses do not respond, hold the crown for 10 seconds. This is a full restart. A build that
+   has passed its trial starts again. If not, stock starts.
 2. If io-local runs and you want stock, use "Roll Back".
 3. If stock runs and you want io-local, install again. In Lens, open Glasses, Maintenance, "Install
    from the stock firmware". Or use `tools/install_trial.py`.
 
-Do not restart the glasses in the first minute after a start. They then start stock.
+Do not restart the glasses in the first minute after an install. They then start stock.
 
 ## The link
 

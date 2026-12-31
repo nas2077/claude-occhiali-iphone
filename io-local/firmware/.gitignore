@@ -6,3 +6,5 @@ crates/*/target/
 *.elf
 *.pgm
 *.log
+# Le lettere delle lenti: si compila con queste (tools/lettere-lenti).
+!crates/io-local-ui/src/lettere.bin
