@@ -154,7 +154,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
 
     await test("a question about the past says that it needs a relay, and nothing is made up") {
         relayLike(sorts: call("recall", ["from": "", "to": "", "words": ["deadline"]]), answers: "Invented.")
-        try same(try await Bench().mind.answer("What deadline did Dana give me?")["answer"], PhoneMind.noPast)
+        try same(try await Bench().mind.answer("What deadline did Dana give me?")["answer"], .string(PhoneMind.noPast))
     }
 
     await test("what needs today's web is looked up where the provider can, and said not to be where it cannot") {
