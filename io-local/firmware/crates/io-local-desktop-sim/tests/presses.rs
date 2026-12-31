@@ -344,7 +344,7 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
     assert_eq!(rig.shell.active_app(), AppId::Dashboard, "a real tap works as before");
 
     // A banner of the glasses' own is put away by the first press, and that does nothing else;
-    // a second one opens the quick panel as ever.
+    // a second one calls Claude as ever.
     let mut rig = Rig::new();
     let mut sender = heapless::String::new();
     let _ = sender.push_str("Timer done");
@@ -355,7 +355,7 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
     assert_eq!(rig.shell.active_app(), AppId::Dashboard);
     rig.rest(200);
     rig.input(ShellInput::CrownDoubleClick);
-    assert!(rig.shell.quick_panel().is_open());
+    assert_eq!(rig.apps.dashboard().view(), View::Ask);
 
     // Woken by a press, the first picture is whole: nothing grows or fades in.
     let mut rig = Rig::new();
