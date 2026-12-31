@@ -35,6 +35,8 @@ actor GlassesSession {
     /// How many storage questions these glasses take at once, once asked (see `storageWindow`).
     private var storageWindowKnown: Int?
     private var busy = false
+    /// An update is being sent: one at a time.
+    private var installing = false
     private var queue: [CheckedContinuation<Void, Never>] = []
     private var pump: Task<Void, Never>?
     private let actionSink: AsyncStream<GlassesWire.Action>.Continuation
@@ -560,49 +562,77 @@ actor GlassesSession {
     /// hashes match; the stock firmware beside it is never touched.
     ///
     /// Pieces go several at a time with one answer for the lot; the answer says which byte the
-    /// glasses want next, so a piece lost on the way is simply sent again from there.
+    /// glasses want next, so a piece lost on the way is simply sent again from there. An answer
+    /// that does not come is waited for a little longer each time, and the sending goes on from the
+    /// last byte the glasses said they have (`InvioAPezzi`), for as long as the link is there. Given
+    /// up or called off, the glasses are told, so they go back to listening.
     func install(
         _ payload: Data, crc32: UInt32, sha256: String, progress: @escaping @Sendable (Double) -> Void
     ) async throws {
-        let business = RNLink.Business.diagnostics.rawValue
-        func ask(_ kind: Int, _ json: String, _ data: Data = Data()) async throws -> RNLink.Envelope {
-            let frame = try await request(.diagnostics, RNLink.envelope(kind: kind, json: json, data: data)) { frame in
-                frame.business == business && (try? RNLink.parseEnvelope(frame.payload))?.kind == kind
+        guard !installing else { throw RNLink.Failure("Un aggiornamento sta già andando agli occhiali.") }
+        installing = true
+        defer { installing = false }
+        do {
+            try await send(update: payload, crc32: crc32, sha256: sha256, progress: progress)
+        } catch {
+            if failure == nil {
+                // A beginning no glasses accept: it makes them forget the one under way.
+                _ = try? await askUpdate(10, "{\"size\":\(UInt32.max),\"crc32\":0,\"sha256\":\"\(String(repeating: "0", count: 64))\"}", patience: .seconds(3))
             }
-            return try RNLink.parseEnvelope(frame.payload)
+            throw (error as? Stopped).map { RNLink.Failure($0.why) } ?? error
         }
-        let bytes = [UInt8](payload)
-        let begun = try await ask(10, "{\"size\":\(bytes.count),\"crc32\":\(crc32),\"sha256\":\"\(sha256)\"}")
-        guard begun.json["ok"]?.int == 1 else { throw RNLink.Failure(Self.refusal(begun, size: bytes.count)) }
-        let piece = min(max(begun.json["chunk"]?.int ?? 200, 32), 200)
-        let window = min(max(begun.json["win"]?.int ?? 8, 1), 16)
-        var at = 0
-        var unanswered = 0
-        var setbacks = 0
-        while at < bytes.count {
-            let end = min(at + piece, bytes.count)
-            let data = Data(bytes[at..<end])
-            unanswered += 1
-            guard unanswered >= window || end == bytes.count else {
-                try await post(.diagnostics, RNLink.envelope(kind: 11, json: "{\"o\":\(at)}", data: data))
-                at = end
-                continue
-            }
-            unanswered = 0
-            let answer = try await ask(11, "{\"o\":\(at),\"a\":1}", data)
-            guard let next = answer.json["next"]?.int, next >= 0, next <= bytes.count else {
-                throw RNLink.Failure("Gli occhiali hanno smesso di ricevere l'aggiornamento (\(answer.json["err"]?.string ?? "motivo non detto")).")
-            }
-            if next != end {
-                setbacks += 1
-                guard setbacks < 200 else { throw RNLink.Failure("L'aggiornamento continuava a perdersi per strada. Avvicina il telefono e riprova.") }
-            }
-            at = next
-            progress(Double(at) / Double(bytes.count))
-        }
-        let done = try await ask(12, "{\"commit\":1}")
-        guard done.json["ok"]?.int == 1 else { throw RNLink.Failure(Self.refusal(done, size: bytes.count)) }
     }
+
+    private func askUpdate(_ kind: Int, _ json: String, _ data: Data = Data(), patience: Duration? = nil) async throws -> RNLink.Envelope {
+        let business = RNLink.Business.diagnostics.rawValue
+        let frame = try await request(.diagnostics, RNLink.envelope(kind: kind, json: json, data: data), patience: patience) { frame in
+            frame.business == business && (try? RNLink.parseEnvelope(frame.payload))?.kind == kind
+        }
+        return try RNLink.parseEnvelope(frame.payload)
+    }
+
+    private func send(update payload: Data, crc32: UInt32, sha256: String, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let bytes = [UInt8](payload)
+        func begin() async throws -> RNLink.Envelope {
+            let begun = try await askUpdate(10, "{\"size\":\(bytes.count),\"crc32\":\(crc32),\"sha256\":\"\(sha256)\"}")
+            guard begun.json["ok"]?.int == 1 else { throw Stopped(why: Self.refusal(begun, size: bytes.count)) }
+            return begun
+        }
+        let begun = try await begin()
+        var sending = InvioAPezzi(lungo: bytes.count, pezzo: begun.json["chunk"]?.int ?? 200, finestra: begun.json["win"]?.int ?? 8)
+        while true {
+            try Task.checkCancellation()
+            do {
+                switch sending.prossima() {
+                case .manda(let range, vuoleRisposta: false):
+                    try await post(.diagnostics, RNLink.envelope(kind: 11, json: "{\"o\":\(range.lowerBound)}", data: Data(bytes[range])))
+                    sending.partito()
+                case .manda(let range, vuoleRisposta: true):
+                    let answer = try await askUpdate(11, "{\"o\":\(range.lowerBound),\"a\":1}", Data(bytes[range]), patience: .seconds(6))
+                    switch sending.risposta(prossimo: answer.json["next"]?.int, errore: answer.json["err"]?.string) {
+                    case .avanti: progress(sending.parte)
+                    case .daCapo: _ = try await begin()
+                    case .basta:
+                        let why = answer.json["err"]?.string
+                        throw Stopped(why: why.map { "Gli occhiali hanno smesso di ricevere l'aggiornamento (\($0))." } ?? "L'aggiornamento continuava a perdersi per strada. Avvicina il telefono e riprova.")
+                    }
+                case .chiudi:
+                    let done = try await askUpdate(12, "{\"commit\":1}")
+                    guard done.json["ok"]?.int == 1 else { throw Stopped(why: Self.refusal(done, size: bytes.count)) }
+                    return
+                }
+            } catch where error is Stopped || error is CancellationError {
+                throw error
+            } catch {
+                // Only an answer that got lost is worth going on for: with the link gone there is no one to send to.
+                guard failure == nil, let wait = sending.guasto() else { throw error }
+                try await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+
+    /// The glasses said no: asking again would not help.
+    private struct Stopped: Error { let why: String }
 
     /// Why the glasses would not take an update, in words.
     private static func refusal(_ answer: RNLink.Envelope, size: Int) -> String {

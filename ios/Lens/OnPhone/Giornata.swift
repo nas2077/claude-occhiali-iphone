@@ -29,6 +29,8 @@ struct Momento: Codable, Identifiable, Equatable, Sendable {
     var riassunto = false
     /// Chiesta con «Trascrivi»: resta un pezzo solo finché non la si ferma, anche con pause lunghe.
     var registrata = false
+    /// Quanto pesano i riassunti falliti (`Rimandi`). Nil se nessuno: i momenti già scritti sul telefono non ce l'hanno.
+    var falliti: Int?
 
     var parole: Int { righe.reduce(0) { $0 + $1.testo.split(separator: " ").count } }
 
@@ -65,7 +67,7 @@ enum Giornata {
             momenti[i].a = max(t, momenti[i].da)
             return (momenti[i].id, nil)
         }
-        if t < ultima.t { return (inRitardo(&momenti, testo, chi, t, calendario), nil) }
+        if t < ultima.t { return inRitardo(&momenti, testo, chi: chi, alle: t, calendario) }
         if ultima.chi == chi, t.timeIntervalSince(ultima.t) < 8, stessa(ultima.testo, testo) {
             if testo.count > ultima.testo.count { momenti[i].righe[momenti[i].righe.count - 1].testo = testo }
             momenti[i].a = t
@@ -88,23 +90,60 @@ enum Giornata {
         return (momenti[i].id, nil)
     }
 
-    private static func nuovo(_ momenti: inout [Momento], _ testo: String, _ chi: Momento.Chi, _ t: Date) -> String {
+    private static func nuovo(_ momenti: inout [Momento], _ testo: String, _ chi: Momento.Chi, _ t: Date, al posto: Int? = nil, fermo: Bool = false) -> String {
         // Due momenti non cominciano mai nello stesso millesimo, e il nome dice anche l'ordine.
         var id = "m\(Int((t.timeIntervalSince1970 * 1000).rounded()))"
         while momenti.contains(where: { $0.id == id }) { id += "b" }
-        momenti.append(Momento(id: id, da: t, a: t, righe: [.init(t: t, chi: chi, testo: testo)]))
+        momenti.insert(Momento(id: id, da: t, a: t, righe: [.init(t: t, chi: chi, testo: testo)], fermo: fermo), at: posto ?? momenti.count)
         return id
     }
 
-    /// Una frase capita dopo quella che la seguiva: va dov'è stata detta, e il riassunto si rifà.
-    private static func inRitardo(_ momenti: inout [Momento], _ testo: String, _ chi: Momento.Chi, _ t: Date, _ calendario: Calendar) -> String? {
-        guard let i = momenti.lastIndex(where: { $0.da.addingTimeInterval(-pausa) <= t && t <= $0.a.addingTimeInterval(pausa) && calendario.isDate($0.da, inSameDayAs: t) }) else { return nil }
+    /// Una frase capita tardi: dopo quella che la seguiva, o quando il telefono è tornato vicino agli occhiali. Va dov'è stata detta, nel
+    /// momento più vicino, e il riassunto si rifà; se lì intorno non c'era niente ne nasce uno, al suo posto fra gli altri.
+    @discardableResult
+    static func inRitardo(_ momenti: inout [Momento], _ detto: String, chi: Momento.Chi, alle t: Date, _ calendario: Calendar = .current) -> (toccato: String?, chiuso: String?) {
+        let testo = detto.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !testo.isEmpty else { return (nil, nil) }
+        func lontano(_ m: Momento) -> TimeInterval? {
+            let fuori = max(m.da.timeIntervalSince(t), t.timeIntervalSince(m.a), 0)
+            // In un «Trascrivi» entra solo quello che si è detto mentre era acceso.
+            if m.registrata { return t >= m.da && (!m.fermo || t <= m.a) ? 0 : nil }
+            return fuori <= pausa && calendario.isDate(m.da, inSameDayAs: t) ? fuori : nil
+        }
+        var vicino: (i: Int, quanto: TimeInterval)?
+        for i in momenti.indices { if let quanto = lontano(momenti[i]), quanto <= vicino?.quanto ?? .infinity { vicino = (i, quanto) } }
+        guard let i = vicino?.i else {
+            let posto = momenti.firstIndex { $0.da > t } ?? momenti.count
+            var chiuso: String?
+            if posto == momenti.count, let ultimo = momenti.indices.last, !momenti[ultimo].fermo {
+                momenti[ultimo].fermo = true
+                chiuso = momenti[ultimo].id
+            }
+            let inMezzo = posto < momenti.count
+            return (nuovo(&momenti, testo, chi, t, al: posto, fermo: inMezzo), chiuso)
+        }
+        // Un pezzo d'audio riprovato ridà le frasi già messe.
+        if momenti[i].righe.contains(where: { abs($0.t.timeIntervalSince(t)) < 2 && $0.chi == chi && stessa($0.testo, testo) }) { return (momenti[i].id, nil) }
         let posto = momenti[i].righe.firstIndex { $0.t > t } ?? momenti[i].righe.count
         momenti[i].righe.insert(.init(t: t, chi: chi, testo: testo), at: posto)
         momenti[i].da = min(momenti[i].da, t)
         momenti[i].a = max(momenti[i].a, t)
-        momenti[i].riassunto = false
-        return momenti[i].id
+        (momenti[i].riassunto, momenti[i].falliti) = (false, nil)
+        return (momenti[i].id, nil)
+    }
+
+    /// I momenti da riassumere: prima quelli che non hanno mai fallito, così uno storto non ferma gli altri.
+    static func daRiassumere(fra momenti: [Momento]) -> [Momento] {
+        momenti.filter { $0.fermo && !$0.riassunto && !$0.righe.isEmpty }.enumerated()
+            .sorted { ($0.element.falliti ?? 0, $0.offset) < ($1.element.falliti ?? 0, $1.offset) }.map(\.element)
+    }
+
+    /// Un riassunto non riuscito. Dopo troppi si lascia perdere: il momento resta, con le sue parole.
+    static func fallito(_ momento: inout Momento, peso: Int, troppi: Int) {
+        guard peso > 0 else { return }
+        let ora = (momento.falliti ?? 0) + peso
+        momento.falliti = ora
+        if ora >= troppi { momento.riassunto = true }
     }
 
     /// Il riconoscitore a volte ridà la stessa frase, o la stessa più lunga.
@@ -215,7 +254,7 @@ enum Giornata {
         momento.titolo = String(scritto.titolo.prefix(60))
         momento.breve = String((scritto.breve ?? "").prefix(300))
         momento.ricorda = (scritto.ricorda ?? []).filter { !$0.isEmpty }.prefix(4).map { .init(testo: String($0.prefix(120)), fatta: fatte.contains(piana($0))) }
-        momento.riassunto = true
+        (momento.riassunto, momento.falliti) = (true, nil)
         return true
     }
 

@@ -50,6 +50,10 @@ final class GlassesEars {
     /// Fetches what the glasses kept on their own storage while the phone was away.
     @ObservationIgnored private var stored: Task<Void, Never>?
     @ObservationIgnored private var sendingLate = false
+    /// Un pezzo che il telefono non è riuscito a capire si riprova da qui in poi.
+    @ObservationIgnored private var nonPrima = Date.distantPast
+    /// Il pezzo che non riesce e quante volte si è provato: resta anche se l'app si chiude.
+    private static let provatoKey = "audioArretratoProvato"
     @ObservationIgnored private var grace = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private var graceEnd: Task<Void, Never>?
 
@@ -317,6 +321,8 @@ final class GlassesEars {
     }
 
     private func sendLate(after wait: Duration) {
+        // Mentre si lavora non si interrompe niente: chi lavora guarda da solo cos'altro è arrivato.
+        guard !sendingLate else { return }
         late?.cancel()
         late = Task { [weak self] in
             try? await Task.sleep(for: wait)
@@ -325,20 +331,31 @@ final class GlassesEars {
         }
     }
 
-    /// Sends what is waiting, oldest first, a piece of up to a minute at a time. A piece goes
-    /// from the phone's disk only when the desktop has answered for it.
+    /// Sends what is waiting, and comes back later for what could not go.
     private func sendLate() async {
-        // Without a relay there is no transcript of the day for it to go into: what comes late is let go.
-        if BrainMode.isPhone {
-            for file in store.waiting() { try? FileManager.default.removeItem(at: file.url) }
-            return
-        }
         guard !sendingLate else { return }
+        if let wait = await emptyLate() { sendLate(after: wait) }
+    }
+
+    /// Oldest first, a piece of up to a minute at a time. A piece goes from the phone's disk only when
+    /// the desktop has answered for it, or, without a relay, when this phone has made it out and put it
+    /// in the day. Returns how long to wait before trying again, if anything is left.
+    private func emptyLate() async -> Duration? {
         sendingLate = true
-        defer { sendingLate = false }
+        defer {
+            sendingLate = false
+            GiornataViva.shared.recupera = false
+        }
         while !Task.isCancelled {
+            let phone = BrainMode.isPhone
+            // Col life log spento quello che si è sentito non resta da nessuna parte.
+            if phone, !GiornataViva.shared.tiene || !PhoneBrain.possible {
+                for file in store.waiting() { try? FileManager.default.removeItem(at: file.url) }
+                return nil
+            }
+            if phone, nonPrima > Date() { return .seconds(nonPrima.timeIntervalSinceNow) }
             let kept = store.waiting()
-            guard let first = kept.first else { return }
+            guard let first = kept.first else { return nil }
             var blocks: [GlassesAudio.Block] = []
             for file in kept.prefix(400) where file.boot == first.boot {
                 if let block = store.block(file) {
@@ -353,7 +370,7 @@ final class GlassesEars {
             // Without the glasses' clock set against the phone's there is no saying when it was.
             let began = (store.memory.offsets[GlassesAudio.Store.key(first.boot)] ?? GlassesStorage.offset(of: first.boot, in: store.folder))
                 .map { Date(timeIntervalSince1970: Double($0 + Int64(piece.at)) / 1000) }
-            var keep = seconds >= 0.4 && ProactiveCards.shared.on
+            var keep = seconds >= 0.4 && (phone || ProactiveCards.shared.on)
             if let began {
                 // Recorded during a pause the glasses never heard of, or too long ago to place.
                 if ListeningPause.shared.covered(from: began, to: began.addingTimeInterval(seconds)) { keep = false }
@@ -361,9 +378,12 @@ final class GlassesEars {
             } else {
                 keep = false
             }
-            if keep, let began {
+            if keep, let began, phone {
+                GiornataViva.shared.recupera = true
+                guard await makeOut(piece, began: began, name: "\(first.boot)-\(first.seq)") else { continue }
+            } else if keep, let began {
                 guard let relay = Relay.current, let id = MeetingRecorder.shared.listeningID else {
-                    return sendLate(after: .seconds(60))
+                    return .seconds(60)
                 }
                 stayAwake()
                 do {
@@ -372,10 +392,65 @@ final class GlassesEars {
                     LinkJournal.note(String(format: "sent %.0f s the glasses kept from earlier", seconds))
                 } catch {
                     // Out of reach: it stays on the phone and is tried again. Refused: it is let go.
-                    if (error as? RelayError)?.isTemporary != false { return sendLate(after: .seconds(60)) }
+                    if (error as? RelayError)?.isTemporary != false { return .seconds(60) }
                 }
             }
             for block in used { store.remove(block, live: false) }
+        }
+        return nil
+    }
+
+    /// Trasforma in parole un pezzo tenuto dagli occhiali, una frase per volta, e le mette nella giornata all'ora in cui sono state dette.
+    /// Torna se il pezzo si può togliere: capito, o provato troppe volte.
+    private func makeOut(_ piece: GlassesAudio.Piece, began: Date, name: String) async -> Bool {
+        let defaults = UserDefaults.standard
+        do {
+            var storta: (any Error)?
+            for frase in Arretrati.frasi(piece.samples, ritmo: GlassesAudio.rate) {
+                stayAwake()
+                let parole: String
+                do {
+                    parole = try await PhoneBrain.shared.transcribe(GlassesAudio.wav(Array(piece.samples[frase])), type: "audio/wav")
+                } catch where !(error is CancellationError) && !Self.lacking(error) {
+                    // Una frase che non si capisce non porta via le altre.
+                    storta = error
+                    continue
+                }
+                let segni = Array(piece.own[min(frase.lowerBound, piece.own.count)..<min(frase.upperBound, piece.own.count)])
+                GiornataViva.shared.sentita(parole, chi: Giornata.chi(GlassesAudio.ownQuery(segni)),
+                                            alle: began.addingTimeInterval(Double(frase.lowerBound) / Double(GlassesAudio.rate)), recuperata: true)
+            }
+            if let storta { throw storta }
+            defaults.removeObject(forKey: Self.provatoKey)
+            LinkJournal.note(String(format: "made out %.0f s the glasses kept from earlier", Double(piece.samples.count) / Double(GlassesAudio.rate)))
+            return true
+        } catch is CancellationError {
+            // Interrotto a metà: non è un tentativo.
+            nonPrima = Date().addingTimeInterval(30)
+            return false
+        } catch {
+            let prima = defaults.string(forKey: Self.provatoKey)?.split(separator: " ").map(String.init) ?? []
+            let volte = (prima.first == name ? prima.last.flatMap { Int($0) } ?? 0 : 0) + 1
+            defaults.set("\(name) \(volte)", forKey: Self.provatoKey)
+            let manca = Self.lacking(error)
+            LinkJournal.note("sound from earlier was not made out, try \(volte)" + (manca ? ": the phone may not or cannot yet" : ""))
+            switch Arretrati.dopoErrore(tentativi: volte, mancaPermesso: manca, vecchio: Date().timeIntervalSince(began)) {
+            case .lascia:
+                defaults.removeObject(forKey: Self.provatoKey)
+                return true
+            case .riprova(let fra):
+                nonPrima = Date().addingTimeInterval(fra)
+                return false
+            }
+        }
+    }
+
+    /// Manca un permesso o la lingua sul telefono: non c'entra il suono.
+    private static func lacking(_ error: any Error) -> Bool {
+        switch error {
+        case let errore as AIError: errore.kind == .settings
+        case SpeechFailure.needsDownload, SpeechFailure.notOnDevice: true
+        default: false
         }
     }
 

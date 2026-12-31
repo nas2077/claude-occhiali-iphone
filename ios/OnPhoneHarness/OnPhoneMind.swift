@@ -48,7 +48,7 @@ private final class Script: Recogniser, @unchecked Sendable {
     }
 }
 
-private struct FakeTranslation: PhoneTranslating {
+struct FakeTranslation: PhoneTranslating {
     /// "de>en": "..."; what is not in here it does not know.
     var knows: [String: String] = [:]
     func state(from: String, to: String) async -> PhoneTranslation.State { knows["\(from)>\(to)"] == nil ? .none : .ready }

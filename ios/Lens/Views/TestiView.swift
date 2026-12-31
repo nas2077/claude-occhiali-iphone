@@ -15,10 +15,7 @@ struct TestiView: View {
                 Panel {
                     ForEach(testi.tutti) { testo in
                         if testo.id != testi.tutti.first?.id { Rule() }
-                        NavigationLink { TestoView(testo: testo) } label: {
-                            RowLabel(title: testo.nome, detail: testo.id == testi.aperto ? "Sugli occhiali, letto il \(Int(testi.letto * 100))%" : "\(testo.parole) parole, \(max(1, testo.parole / testi.passo)) min")
-                        }
-                        .buttonStyle(.plain)
+                        NavigationLink { TestoView(testo: testo) } label: { RowLabel(title: testo.nome, detail: sotto(testo)) }.buttonStyle(.plain)
                     }
                 }
             }
@@ -36,43 +33,66 @@ struct TestiView: View {
         }
         .navigationDestination(item: $nuovo) { TestoView(testo: $0) }
     }
+
+    private func sotto(_ testo: Testi.Testo) -> String {
+        let segno = testi.segni[testo.id] ?? Segnalibro()
+        if testo.id == testi.aperto { return "Sugli occhiali, letto il \(Int(segno.parte * 100))%" }
+        if segno.finito { return "Letto tutto" }
+        guard let parole = testi.parole[testo.id] else { return "" }
+        if segno.aMeta { return "Letto il \(Int(segno.parte * 100))%, mancano \(Leggere.durata(parole: Int(Double(parole) * (1 - segno.parte)), passo: testi.passo))" }
+        return "\(parole.formatted()) parole, \(Leggere.durata(parole: parole, passo: testi.passo))"
+    }
 }
 
-/// Un testo: si scrive o si incolla, si prova il passo qui e si manda.
+/// Un testo: si scrive o si incolla, si prova il passo qui e si manda. Di un libro si vede il punto dove si è, coi capitoli.
 struct TestoView: View {
     @State var testo: Testi.Testo
     @State private var testi = Testi.shared
     @State private var link = GlassesLink.shared
     @State private var prova: Date?
+    @State private var brano = ""
     @State private var problema: String?
     @State private var chiede = false
+    /// Il testo come lo vedono gli occhiali, e quello che c'è dentro: contati una volta, fuori dallo schermo.
+    @State private var byte: [UInt8] = []
+    @State private var indice = Leggere.Indice()
     @FocusState private var scrive: Bool
     @Environment(\.dismiss) private var esci
 
+    /// Oltre questi byte (una dozzina di pagine) non si scrive più qui: una casella con dentro un libro blocca la pagina.
+    private static let troppo = 24_000
+    private var libro: Bool { testo.testo.utf8.count > Self.troppo }
+    private var segno: Segnalibro { testi.segni[testo.id] ?? Segnalibro() }
+    private var aperto: Bool { testi.aperto == testo.id }
+
     var body: some View {
         Screen {
-            if let prova { LenteTesto(testo: testo.testo, passo: testi.passo, da: prova) }
+            if let prova { LenteTesto(testo: brano, passo: testi.passo, da: prova) }
+            if aperto || segno.byte > 0 { posizione }
             Panel {
                 TextField("Titolo", text: $testo.titolo).font(.title3.weight(.semibold)).padding(.bottom, 10)
-                TextField("Scrivi o incolla qui", text: $testo.testo, axis: .vertical).lineLimit(prova == nil ? 8...18 : 4...8).focused($scrive)
+                if libro {
+                    Text(byte.isEmpty ? "Apro il libro" : Leggere.brano(byte, segno.finito ? 0 : segno.byte, lungo: 700) + "…")
+                        .foregroundStyle(byte.isEmpty ? Theme.dim : Theme.testo).lineLimit(prova == nil ? 12 : 4).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TextField("Scrivi o incolla qui", text: $testo.testo, axis: .vertical).lineLimit(prova == nil ? 8...18 : 4...8).focused($scrive)
+                }
+                if indice.capitoli.count > 1 {
+                    Rule()
+                    RigaScelta(titolo: "Capitolo", scelta: capitolo, voci: indice.capitoli.map { ($0.byte, $0.titolo, nil) })
+                }
             }
             Panel {
-                NamedSlider(title: "Passo", value: Binding(get: { Double(testi.passo) }, set: { testi.passo = Int($0) }), range: 60...240, step: 5, shown: "\(testi.passo) parole al minuto", low: "tortoise", high: "hare") {}
+                NamedSlider(title: "Passo", value: Binding(get: { Double(testi.passo) }, set: { testi.passo = Int($0) }), range: 60...240, step: 5, shown: "\(testi.passo) parole al minuto", low: "tortoise", high: "hare") { riapplica() }
                 Rule()
                 Text("Grandezza").padding(.bottom, 10)
-                Linguette(scelta: Binding(get: { testi.carattere }, set: { testi.carattere = $0 }), voci: [(18, "Piccola"), (22, "Media"), (26, "Grande")])
+                Linguette(scelta: Binding(get: { testi.carattere }, set: { testi.carattere = $0; riapplica() }), voci: [(18, "Piccola"), (22, "Media"), (26, "Grande")])
             }
             if let problema { Panel { ProblemBanner(text: problema) } }
-            Button(link.connected ? "Leggi sugli occhiali" : "Collega gli occhiali") { manda() }
+            Button(!link.connected ? "Collega gli occhiali" : segno.aMeta ? "Continua dal \(Int(segno.parte * 100))%" : "Leggi sugli occhiali") { manda() }
                 .buttonStyle(SignalButton()).disabled(!link.connected || vuoto)
-            Button(prova == nil ? "Provalo qui" : "Ferma la prova") { scrive = false; withAnimation { prova = prova == nil ? Date() : nil } }.buttonStyle(QuietButton()).disabled(vuoto)
-            if testi.aperto == testo.id {
-                VStack(spacing: 8) {
-                    Tacche(quante: 50, piene: Int(testi.letto * 50))
-                    Text("Letto il \(Int(testi.letto * 100))%. Clic: fermo e via. Gira: una riga indietro o avanti.").font(.footnote).foregroundStyle(Theme.dim)
-                }
-                .padding(.horizontal, 6).padding(.top, 6)
-            }
+            if segno.aMeta { Button("Ricomincia da capo") { vai(0) }.buttonStyle(QuietButton()) }
+            Button(prova == nil ? "Provalo qui" : "Ferma la prova", action: provalo).buttonStyle(QuietButton()).disabled(vuoto)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -83,16 +103,77 @@ struct TestoView: View {
         .confirmationDialog("Eliminare questo testo?", isPresented: $chiede, titleVisibility: .visible) {
             Button("Elimina", role: .destructive) { let id = testo.id; testo.testo = ""; testo.titolo = ""; testi.togli(id); esci() }
         }
+        // Mentre si scrive si aspetta una pausa.
+        .task(id: testo.testo.utf8.count) {
+            if !byte.isEmpty { try? await Task.sleep(for: .milliseconds(600)) }
+            guard !Task.isCancelled else { return }
+            let pronto = await Testi.pronto(testo.testo)
+            let trovato = await Task.detached(priority: .utility) { Leggere.indice(pronto) }.value
+            guard !Task.isCancelled else { return }
+            (byte, indice) = (pronto, trovato)
+        }
         .onDisappear(perform: salva)
     }
 
-    private var vuoto: Bool { testo.testo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Dove si è, e il telecomando mentre si legge.
+    private var posizione: some View {
+        Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Text(segno.finito ? "Letto tutto" : "Letto il \(Int(segno.parte * 100))%").fontWeight(.medium)
+                Spacer(minLength: 12)
+                if !segno.finito, indice.parole > 0 {
+                    Text("mancano \(Leggere.durata(parole: Int(Double(indice.parole) * (1 - segno.parte)), passo: testi.passo))").foregroundStyle(Theme.dim).multilineTextAlignment(.trailing)
+                }
+            }
+            Tacche(quante: 50, piene: Int(segno.parte * 50)).padding(.top, 10)
+            if aperto {
+                HStack(spacing: 10) {
+                    Button("Indietro") { salta(-30) }.accessibilityHint("Torna indietro di mezzo minuto")
+                    Button("Avanti") { salta(60) }.accessibilityHint("Va avanti di un minuto")
+                }
+                .buttonStyle(QuietButton()).disabled(byte.isEmpty || !link.connected).padding(.top, 14)
+                Text("Sugli occhiali un clic ferma e fa ripartire. La rotella va di una riga.").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 12)
+            }
+        }
+    }
+
+    private var capitolo: Binding<Int> {
+        Binding(get: { indice.capitolo(a: segno.byte)?.byte ?? -1 }, set: { vai($0) })
+    }
+
+    private var vuoto: Bool { !testo.testo.contains { !$0.isWhitespace } }
     private func salva() { if !vuoto, testi.tutti.first(where: { $0.id == testo.id }) != testo { testi.salva(testo) } }
 
     private func manda() {
         (scrive, problema) = (false, nil)
         salva()
-        Task { do { try await testi.manda(testo) } catch { problema = error.localizedDescription } }
+        tenta { try await testi.manda(testo) }
+    }
+
+    private func vai(_ punto: Int) {
+        (scrive, problema) = (false, nil)
+        salva()
+        tenta { try await testi.vai(testo, a: punto, su: max(byte.count, segno.lungo)) }
+    }
+
+    private func salta(_ secondi: Double) {
+        vai(Leggere.salto(byte, segno.byte, secondi: secondi, passo: testi.passo))
+    }
+
+    private func riapplica() {
+        guard aperto else { return }
+        tenta { try await testi.riapplica() }
+    }
+
+    private func tenta(_ cosa: @escaping @MainActor () async throws -> Void) {
+        Task { do { try await cosa() } catch { problema = error.localizedDescription } }
+    }
+
+    private func provalo() {
+        scrive = false
+        // Bastano le prime pagine da dove si è.
+        if prova == nil { brano = byte.isEmpty ? String(testo.testo.prefix(4000)) : Leggere.brano(byte, segno.finito ? 0 : segno.byte, lungo: 4000) }
+        withAnimation { prova = prova == nil ? Date() : nil }
     }
 }
 

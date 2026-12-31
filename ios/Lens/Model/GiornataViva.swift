@@ -35,7 +35,9 @@ final class GiornataViva {
     private var giorno = Giornata.giorno(Date())
     /// Un riassunto alla volta.
     @ObservationIgnored private var scrive: Task<Void, Never>?
-    @ObservationIgnored private var riprova = Date.distantPast
+    @ObservationIgnored private var riprova = Attesa(prima: 300, massima: 3600)
+    /// Stanno arrivando le frasi tenute dagli occhiali: i riassunti si fanno quando ci sono tutte, una volta sola.
+    @ObservationIgnored var recupera = false { didSet { if oldValue, !recupera { riassumi() } } }
     @ObservationIgnored private var orologio: Task<Void, Never>?
 
     private init() {
@@ -85,15 +87,31 @@ final class GiornataViva {
 
     // MARK: Dal microfono
 
-    /// Una frase capita. Torna se è stata tenuta.
-    func sentita(_ testo: String, chi: Momento.Chi, alle t: Date) -> Bool {
+    /// Una frase capita. Torna se è stata tenuta. `recuperata`: l'avevano tenuta gli occhiali mentre il telefono era lontano.
+    @discardableResult
+    func sentita(_ testo: String, chi: Momento.Chi, alle t: Date, recuperata: Bool = false) -> Bool {
         guard tiene, ListeningConsent.agreed() else { return false }
-        cambiaGiorno(t)
-        let fatto = Giornata.aggiungi(&oggi, testo, chi: chi, alle: t)
+        cambiaGiorno(Date())
+        let quando = Giornata.giorno(t)
+        // Di un giorno già passato: va là, senza toccare quello di oggi.
+        if quando < giorno { return sentitaPrima(testo, chi: chi, alle: t, giorno: quando) }
+        let fatto = recuperata ? Giornata.inRitardo(&oggi, testo, chi: chi, alle: t) : Giornata.aggiungi(&oggi, testo, chi: chi, alle: t)
         for id in [fatto.chiuso, fatto.toccato] { if let id, let m = oggi.first(where: { $0.id == id }) { tieni(m) } }
         if giorni.first != giorno, !oggi.isEmpty { giorni = cassetto.giorni() }
         if fatto.chiuso != nil { riassumi() }
         return fatto.toccato != nil
+    }
+
+    private func sentitaPrima(_ testo: String, chi: Momento.Chi, alle t: Date, giorno: String) -> Bool {
+        var passati = cassetto.leggi(giorno)
+        guard let id = Giornata.inRitardo(&passati, testo, chi: chi, alle: t).toccato else { return false }
+        // Quel giorno è finito: non resta niente di aperto.
+        for i in passati.indices where !passati[i].fermo || passati[i].id == id {
+            passati[i].fermo = true
+            tieni(passati[i])
+        }
+        if !giorni.contains(giorno) { giorni = cassetto.giorni() }
+        return true
     }
 
     // MARK: Trascrivi
@@ -120,7 +138,7 @@ final class GiornataViva {
         registrazione = nil
         guard Giornata.finisci(&oggi, id), let m = oggi.first(where: { $0.id == id }) else { return nil }
         tieni(m)
-        riprova = .distantPast
+        riprova.subito()
         riassumi()
         return id
     }
@@ -174,14 +192,16 @@ final class GiornataViva {
 
     // MARK: Con Claude
 
-    /// Fa i riassunti che mancano, degli ultimi giorni e di oggi. Se Claude non risponde riprova dopo cinque minuti.
+    /// Fa i riassunti che mancano, degli ultimi giorni e di oggi. Se Claude non risponde riprova dopo cinque minuti, poi sempre più di rado.
+    /// Un momento che non riesce passa in fondo, e dopo qualche volta resta senza riassunto: non ferma gli altri e non consuma.
     private func riassumi() {
-        guard scrive == nil, Date() >= riprova, let mente = PhoneBrain.shared.setup.mente else { return }
+        guard scrive == nil, !recupera, riprova.pronta(), let mente = PhoneBrain.shared.setup.mente else { return }
         let passati = giorni.filter { $0 != giorno }.prefix(3).flatMap { cassetto.leggi($0) }
-        let mancano = (passati + oggi).filter { $0.fermo && !$0.riassunto && !$0.righe.isEmpty }
+        let mancano = Giornata.daRiassumere(fra: passati + oggi)
         guard !mancano.isEmpty else { return }
         scrive = Task {
             defer { scrive = nil }
+            var storti = false
             for m in mancano {
                 guard m.parole >= Giornata.minimoParole else {
                     if var corto = momento(m.id, Giornata.giorno(m.da)) {
@@ -197,13 +217,25 @@ final class GiornataViva {
                     guard Giornata.riassumi(&adesso, con: scritto) else { throw AIError(kind: .garbled, message: "\(mente.nome) ha scritto un riassunto che non si legge.") }
                     rimetti(adesso)
                     problema = nil
+                    riprova.riuscito()
+                } catch is CancellationError {
+                    return
                 } catch {
-                    problema = "I riassunti arrivano appena \(mente.nome) risponde. \(error.localizedDescription)"
-                    riprova = Date().addingTimeInterval(300)
+                    let colpa = Rimandi.colpa(error)
                     LinkJournal.note("day: no summary, \((error as? AIError)?.kind.rawValue ?? "failed")")
+                    if colpa.peso > 0, var adesso = momento(m.id, Giornata.giorno(m.da)) {
+                        Giornata.fallito(&adesso, peso: colpa.peso, troppi: Rimandi.troppi)
+                        rimetti(adesso)
+                    }
+                    storti = true
+                    guard colpa.ferma else { continue }
+                    problema = "I riassunti arrivano appena \(mente.nome) risponde. \(error.localizedDescription)"
+                    riprova.fallito()
                     return
                 }
             }
+            // Quelli storti si riprovano fra un po', non al prossimo minuto.
+            if storti { riprova.riuscito(riposo: 300) }
         }
     }
 

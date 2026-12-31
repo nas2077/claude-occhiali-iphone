@@ -250,7 +250,7 @@ struct AspettoView: View {
 struct OcchialiView: View {
     @State private var link = GlassesLink.shared
     @State private var chiede = false
-    @State private var torna = false
+    @State private var ritorno = RitornoRayNeo.fermo
     @State private var problema: String?
     private var nostro: Bool { StockVersion(link.firmware ?? "") == .custom }
 
@@ -271,20 +271,33 @@ struct OcchialiView: View {
                 Rule()
                 NavigationLink(value: Vai.Pagina.manutenzione) { RowLabel(symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Copia di sicurezza, bussola, memoria") }.buttonStyle(.plain)
             }
-            if let problema { Panel { ProblemBanner(text: problema) } }
+            if let problema { Panel { ProblemBanner(text: problema, retry: link.connected && ritorno == .fermo ? { torna() } : nil) } }
             if nostro {
-                Button(torna ? "Si riavviano con il sistema di RayNeo" : "Torna al sistema di RayNeo") { chiede = true }.buttonStyle(QuietButton(colour: Theme.alarm)).disabled(!link.connected || torna)
-                Text("Il sistema originale è rimasto negli occhiali, intatto. Si riavviano e riparte lui.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+                Button(ritorno == .aspetta ? "Si riavviano con il sistema di RayNeo" : "Torna al sistema di RayNeo") { chiede = true }.buttonStyle(QuietButton(colour: Theme.alarm)).disabled(!link.connected || ritorno == .aspetta)
+                Text(ritorno == .riavviati ? "Gli occhiali si sono scollegati: stanno ripartendo con il sistema di RayNeo. Per rimettere il nostro si passa da qui sopra." : "Il sistema originale è rimasto negli occhiali, intatto. Si riavviano e riparte lui.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
             }
         }
         .navigationTitle("Occhiali").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Tornare al sistema originale di RayNeo? Quest’app smette di comandarli finché non rimetti il nostro.", isPresented: $chiede, titleVisibility: .visible) {
-            Button("Torna a RayNeo", role: .destructive) {
-                torna = true
-                Task { do { try await link.tornaOriginale() } catch { (problema, torna) = (error.localizedDescription, false) } }
-            }
+            Button("Torna a RayNeo", role: .destructive, action: torna)
         }
-        .onChange(of: link.connected) { _, ora in if ora { torna = false } }
+        .onChange(of: link.connected) { _, collegati in
+            ritorno = ritorno.dopo(0, collegati: collegati)
+            // Tornati qui: si può richiedere.
+            if collegati { ritorno = .fermo }
+        }
+        .task(id: ritorno) {
+            guard ritorno == .aspetta else { return }
+            try? await Task.sleep(for: .seconds(RitornoRayNeo.scadenza))
+            guard !Task.isCancelled, ritorno.dopo(RitornoRayNeo.scadenza, collegati: link.connected) == .perso else { return }
+            // Gli occhiali non rispondono a questo messaggio: se dopo un minuto sono ancora qui, non è arrivato.
+            (problema, ritorno) = ("Gli occhiali non si sono riavviati: il messaggio si è perso. Tienili vicini al telefono e riprova.", .fermo)
+        }
+    }
+
+    private func torna() {
+        (problema, ritorno) = (nil, .aspetta)
+        Task { do { try await link.tornaOriginale() } catch { (problema, ritorno) = (error.localizedDescription, .fermo) } }
     }
 
     private func dato(_ nome: String, _ valore: String) -> some View {

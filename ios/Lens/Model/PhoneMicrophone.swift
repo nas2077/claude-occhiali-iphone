@@ -14,9 +14,10 @@ final class PhoneMicrophone: GlassesVoice {
 
     private enum Ending { case stopped, cancelled }
 
-    /// The language being translated from, as its two letters, or "auto" to let the desktop guess.
+    /// The language being translated from, as its two letters, or "auto" to let the desktop guess. Without
+    /// a desktop there is nobody to guess: until one is chosen it is English, both ways.
     static var spokenLanguage: String {
-        get { UserDefaults.standard.string(forKey: "translateFrom") ?? "auto" }
+        get { LinguaDaTradurre.valida(UserDefaults.standard.string(forKey: "translateFrom"), telefono: BrainMode.isPhone, note: Set(PhoneMind.tongues.keys)) }
         set { UserDefaults.standard.set(newValue, forKey: "translateFrom") }
     }
 
@@ -193,8 +194,14 @@ final class PhoneMicrophone: GlassesVoice {
         try agreed()
         guard translation == nil else { return }
         guard !listening, sampling == nil, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
+        // Whatever could say no says it before the cards stop.
+        guard Brain.current != nil else { throw RelayError.badURL }
         preparing = true
-        defer { preparing = false }
+        defer {
+            preparing = false
+            // Not started after all: the cards go on.
+            matchCards()
+        }
         pauseCards()
         let microphone = microphone
         microphone.capture(true)
@@ -212,7 +219,6 @@ final class PhoneMicrophone: GlassesVoice {
         TranslateSaid.shared.clear()
         TranslateSaid.shared.comincia()
         let from = Self.spokenLanguage
-        if BrainMode.isPhone, from == "auto" { TranslateSaid.shared.finisci(); throw RNLink.Failure(PhoneMind.pickLanguage) }
         let say = TranslateSaid.asked(for: from)
         // Left to the desktop, the pair is worked out and kept for this run of Translate.
         let auto = from == "auto"

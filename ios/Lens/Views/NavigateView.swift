@@ -79,6 +79,7 @@ struct NavigateView: View {
             EmptyView()
         case .working(let what):
             Panel { HStack(spacing: 12) { ProgressView(); Text(what) } }
+            Button("Annulla") { navigator.stop() }.buttonStyle(QuietButton())
         case .failed(let why):
             Panel { ProblemBanner(text: why) }
         case .driving, .arrived:

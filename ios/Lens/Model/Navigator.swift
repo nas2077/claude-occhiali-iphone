@@ -32,11 +32,17 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     private(set) var streets = true
 
     @ObservationIgnored private let locator = CLLocationManager()
-    @ObservationIgnored private var waiting: CheckedContinuation<CLLocation?, Never>?
+    /// Chi aspetta una posizione: ognuno riceve la sua risposta una volta sola.
+    @ObservationIgnored private var waiting: [Int: CheckedContinuation<CLLocation?, Never>] = [:]
+    @ObservationIgnored private var asks = 0
+    /// Cambia a ogni partenza e a ogni «ferma»: chi stava ancora cercando per un viaggio vecchio se ne accorge e smette.
+    @ObservationIgnored private var trip = 0
     @ObservationIgnored private var target: MKMapItem?
     @ObservationIgnored private var path: [NavMap.Place] = []
-    /// Distance along the route to each point of `path`.
-    @ObservationIgnored private var along: [Double] = []
+    /// The same route, for knowing where on it one is (`Rotta`).
+    @ObservationIgnored private var rotta = Rotta([])
+    /// When a position good enough to use last came.
+    @ObservationIgnored private var goodAt = Date.distantPast
     /// For each step with something to say: where on the route it ends, and its words.
     @ObservationIgnored private var steps: [(end: Double, words: String)] = []
     @ObservationIgnored private var travelTime = 0.0
@@ -44,8 +50,10 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var roads: [String] = []
     @ObservationIgnored private var roadsFor: NavMap.Place?
     @ObservationIgnored private var fetching = false
+    @ObservationIgnored private var roadsWait = Attesa(prima: 5, massima: 120)
     @ObservationIgnored private var strays = 0
     @ObservationIgnored private var rerouting = false
+    @ObservationIgnored private var rerouteWait = Attesa(prima: 5, massima: 120)
     @ObservationIgnored private var lastSent = Date.distantPast
     /// Whether the wearer is on foot, from the phone's speed.
     @ObservationIgnored private var onFoot = NavMap.OnFoot()
@@ -128,11 +136,14 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         var place = shared
         if let follow = place.follow {
             // A short link: ask where it leads, which is the page for the place.
+            stop()
+            let mine = trip
             state = .working("Apro il link condiviso...")
             var request = URLRequest(url: follow)
             request.httpMethod = "HEAD"
-            if let landed = try? await URLSession.shared.data(for: request).1.url,
-               let found = SharedPlace.read(url: landed, text: nil), found.follow == nil {
+            let landed = try? await URLSession.shared.data(for: request).1.url
+            guard mine == trip else { return }
+            if let landed, let found = SharedPlace.read(url: landed, text: nil), found.follow == nil {
                 place = found
             } else {
                 state = .failed("Non capisco quale posto indica quel link.")
@@ -156,9 +167,13 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
 
     private func start(_ query: String, request: MKLocalSearch.Request?, known: MKMapItem? = nil, con scelto: Mezzo? = nil) async {
         stop()
+        let mine = trip
         mezzo = scelto ?? .scelto
         state = .working("Cerco dove sei...")
-        guard let here = await locate() else {
+        let dove = await locate()
+        // Fermato, o ripartito per un altro posto: di questo viaggio non si tocca più niente.
+        guard mine == trip else { return }
+        guard let here = dove else {
             state = .failed("Non riesco a sapere dove sei. Consenti la posizione in Impostazioni > Privacy e sicurezza > Localizzazione > Occhiali.")
             return
         }
@@ -168,6 +183,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         search.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
         var result = known
         if result == nil { result = (try? await MKLocalSearch(request: search).start().mapItems).flatMap { Self.scegli($0, per: query, da: here) } }
+        guard mine == trip else { return }
         guard let found = result else {
             state = .failed("Mappe di Apple non ha trovato niente per \"\(query)\".")
             return
@@ -175,7 +191,9 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         target = found
         destination = found.name ?? query
         state = .working("Preparo il percorso...")
-        guard await plan(from: here) else {
+        let route = await plan(from: here, to: found)
+        guard mine == trip else { return }
+        guard let route, take(route) else {
             state = .failed("Mappe di Apple non è riuscita a fare un percorso fin lì.")
             return
         }
@@ -184,19 +202,25 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         locator.pausesLocationUpdatesAutomatically = false
         locator.startUpdatingLocation()
         state = .driving
+        // La prima si disegna comunque, anche se è vecchia o poco precisa.
+        goodAt = Date()
         update(here)
     }
 
     func stop() {
+        trip += 1
+        answer(nil)
         locator.stopUpdatingLocation()
         locator.allowsBackgroundLocationUpdates = false
         target = nil
         path = []
+        rotta = Rotta([])
         steps = []
         anchor = nil
         roads = []
         roadsFor = nil
-        strays = 0
+        (strays, rerouting) = (0, false)
+        rerouteWait.riuscito()
         onFoot = NavMap.OnFoot()
         (percorso, qui) = ([], nil)
         state = .idle
@@ -208,8 +232,8 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
 
     // MARK: Route
 
-    private func plan(from here: CLLocation) async -> Bool {
-        guard let target else { return false }
+    /// Asks for a route. Nothing is changed here: by the time it comes, the drive may be over.
+    private func plan(from here: CLLocation, to target: MKMapItem) async -> MKRoute? {
         var strada: MKRoute?
         for modo in mezzo.modi where strada == nil {
             let request = MKDirections.Request()
@@ -218,13 +242,16 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
             request.transportType = modo
             strada = try? await MKDirections(request: request).calculate().routes.first
         }
-        guard let route = strada else { return false }
+        return strada
+    }
+
+    private func take(_ route: MKRoute) -> Bool {
+        guard route.polyline.pointCount >= 2 else { return false }
         var points = [CLLocationCoordinate2D](repeating: .init(), count: route.polyline.pointCount)
         route.polyline.getCoordinates(&points, range: NSRange(location: 0, length: points.count))
         percorso = points
         path = points.map { NavMap.Place(lat: $0.latitude, lon: $0.longitude) }
-        along = [0]
-        for (a, b) in zip(path, path.dropFirst()) { along.append(along[along.count - 1] + NavMap.distance(a, b)) }
+        rotta = Rotta(points.map { Rotta.Punto(lat: $0.latitude, lon: $0.longitude) })
         // Apple gives each step its length; they add up along the route in order.
         var end = 0.0
         steps = []
@@ -234,53 +261,30 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         }
         travelTime = route.expectedTravelTime
         strays = 0
-        return path.count >= 2
-    }
-
-    /// The nearest place on the route to `place`: how far along it is, how far off it, and the
-    /// compass bearing of the route there.
-    private func nearest(_ place: NavMap.Place) -> (along: Double, off: Double, index: Int, bearing: Double) {
-        var best = (along: 0.0, off: Double.infinity, index: 0, bearing: 0.0)
-        for index in 0..<(path.count - 1) {
-            let a = path[index], b = path[index + 1]
-            let ab = NavMap.metres(b, from: a), ap = NavMap.metres(place, from: a)
-            let squared = ab.east * ab.east + ab.north * ab.north
-            let t = squared == 0 ? 0 : max(0, min(1, (ap.east * ab.east + ap.north * ab.north) / squared))
-            let off = ((ap.east - t * ab.east) * (ap.east - t * ab.east) + (ap.north - t * ab.north) * (ap.north - t * ab.north)).squareRoot()
-            if off < best.off {
-                best = (along[index] + t * squared.squareRoot(), off, index, NavMap.bearing(a, b))
-            }
-        }
-        return best
+        return true
     }
 
     private func update(_ location: CLLocation) {
-        guard state == .driving, path.count >= 2, !rerouting else { return }
+        guard state == .driving, path.count >= 2 else { return }
         let here = NavMap.Place(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
-        let spot = nearest(here)
-        // Off the route for a few fixes in a row: plan again from here.
-        strays = spot.off > 60 ? strays + 1 : 0
-        if strays >= 4 {
-            rerouting = true
-            Task {
-                if await plan(from: location) { update(location) }
-                rerouting = false
-            }
-            return
-        }
-        let total = along[along.count - 1]
-        let remaining = max(0, total - spot.along)
-        if remaining < 30 {
+        let punto = Rotta.Punto(lat: here.lat, lon: here.lon), precisione = location.horizontalAccuracy
+        let spot = rotta.segui(punto, alle: location.timestamp.timeIntervalSinceReferenceDate, precisione: precisione)
+        // Off the route for a few fixes in a row: plan again from here. The old route stays on the glasses meanwhile.
+        strays = Rotta.fuoriStrada(spot, precisione: precisione) ? strays + 1 : 0
+        if strays >= 4 { reroute(from: location) }
+        let total = rotta.totale
+        let remaining = max(0, total - spot.lungo)
+        if rotta.arrivato(spot, punto, precisione: precisione) {
             state = .arrived
             instruction = "Sei arrivato"
             locator.stopUpdatingLocation()
         }
         // A step's words are for what to do at its end ("in 670 ft, turn left"), so the next thing to
         // do is the first step that ends ahead of here.
-        let ahead = steps.firstIndex { $0.end > spot.along + 5 }
+        let ahead = steps.firstIndex { $0.end > spot.lungo + 5 }
         let next = ahead.map { steps[$0] }
         let after = ahead.flatMap { $0 + 1 < steps.count ? steps[$0 + 1].words : nil } ?? ""
-        let turnIn = next.map { $0.end - spot.along } ?? remaining
+        let turnIn = next.map { $0.end - spot.lungo } ?? remaining
         let words = state == .arrived ? "Sei arrivato" : (next?.words ?? "Continua verso \(destination)")
         let seconds = total > 0 ? travelTime * remaining / total : 0
         let imperial = Locale.current.measurementSystem != .metric
@@ -294,21 +298,21 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
             anchor = here
         }
         guard let anchor else { return }
-        let heading = location.course >= 0 && location.speed > 1.5 ? location.course : spot.bearing
+        let heading = location.course >= 0 && location.speed > 1.5 ? location.course : spot.direzione
         (qui, verso) = (location.coordinate, heading)
         if roadsFor != anchor { fetchRoads(for: anchor, heading: heading) }
         // On foot the glasses turn their arrow to the way to go, against the way the head faces:
         // they are told the bearing to walk. In a car they are not, and draw the turn as ever.
         let walking = onFoot.walking(speed: location.speed, time: location.timestamp.timeIntervalSinceReferenceDate) && state == .driving
         let toWalk = walking
-            ? NavMap.walkBearing(from: here, path: path, along: along, at: spot.along, routeBearing: spot.bearing) : nil
+            ? NavMap.walkBearing(from: here, path: path, along: rotta.lungo, at: spot.lungo, routeBearing: spot.direzione) : nil
         // The same fixes check the compass against the way walked (`CompassKeeper`).
         CompassKeeper.shared.moved(location)
         let now = NavFrame(
             text: NavMap.text(toTurn: turnIn, instruction: words, remaining: remaining, seconds: seconds, arrival: arrival,
                               then: after, destination: destination, imperial: imperial, walking: toWalk),
             pose: NavMap.pose(here, heading: heading, anchor: anchor),
-            route: NavMap.route(path, from: spot.index, anchor: anchor),
+            route: NavMap.route(path, from: spot.indice, anchor: anchor),
             roads: roadsFor == anchor ? roads : []
         )
         // Once a second is as fast as the glasses need it.
@@ -317,8 +321,24 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// A new route from here, one request at a time, further and further apart while none comes.
+    private func reroute(from location: CLLocation) {
+        guard !rerouting, rerouteWait.pronta(), let target else { return }
+        rerouting = true
+        let mine = trip
+        Task {
+            let route = await plan(from: location, to: target)
+            guard mine == trip else { return }
+            rerouting = false
+            guard state == .driving else { return }
+            guard let route, take(route) else { return rerouteWait.fallito() }
+            rerouteWait.riuscito(riposo: 10)
+            update(locator.location ?? location)
+        }
+    }
+
     private func fetchRoads(for wanted: NavMap.Place, heading: Double) {
-        guard !fetching else { return }
+        guard !fetching, roadsWait.pronta() else { return }
         // The map shows more of what is ahead than behind, and the desktop sends the nearest
         // streets first, so ask about a spot a little way ahead.
         let radians = heading * .pi / 180
@@ -332,9 +352,11 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
             // Further than the map reaches, so turning the map never shows an empty corner.
             guard let lines = try? await Strade.intorno(centre, raggio: 700) else {
                 streets = false
+                roadsWait.fallito()
                 return
             }
             streets = true
+            roadsWait.riuscito()
             guard anchor == wanted else { return }
             roads = lines.compactMap { NavMap.road(kind: $0.tipo, metres: $0.punti, centre: centre, anchor: wanted) }
             roadsFor = wanted
@@ -355,21 +377,33 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         // «Sempre»: con il telefono in tasca è l'unico modo in cui iOS lascia partire un viaggio.
         if locator.authorizationStatus == .authorizedWhenInUse { locator.requestAlwaysAuthorization() }
         if let recent = locator.location, recent.timestamp.timeIntervalSinceNow > -20 { return recent }
+        asks += 1
+        let mine = asks
+        // iOS a volte non risponde, per esempio finché non si è dato il permesso.
+        let limit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { self?.answer(nil, only: mine) }
+        }
+        defer { limit.cancel() }
         return await withCheckedContinuation { continuation in
-            waiting = continuation
+            waiting[mine] = continuation
             locator.requestLocation()
         }
     }
 
-    private func answer(_ location: CLLocation?) {
-        waiting?.resume(returning: location)
-        waiting = nil
+    /// Answers whoever waits for a position, or only one of them. Each is taken out first, so none is answered twice.
+    private func answer(_ location: CLLocation?, only one: Int? = nil) {
+        let these = one.map { [$0] } ?? Array(waiting.keys)
+        for id in these { waiting.removeValue(forKey: id)?.resume(returning: location) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last else { return }
         Task { @MainActor in
             answer(last)
+            // Vecchia o troppo imprecisa: meglio aspettare la prossima che spostare la freccia a caso.
+            guard Rotta.buona(precisione: last.horizontalAccuracy, vecchia: -last.timestamp.timeIntervalSinceNow, daUltima: Date().timeIntervalSince(goodAt)) else { return }
+            goodAt = Date()
             update(last)
         }
     }

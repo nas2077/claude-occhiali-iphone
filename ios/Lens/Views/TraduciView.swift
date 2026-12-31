@@ -6,7 +6,6 @@ struct TraduciView: View {
     @State private var link = GlassesLink.shared
     @State private var codice = "en"
     @State private var dueSensi = true
-    @AppStorage(BrainMode.key) private var brain = ""
     private static let lingue = ["en", "es", "fr", "de", "pt", "ar", "zh", "ja", "hi", "mr"]
 
     var body: some View {
@@ -55,7 +54,7 @@ struct TraduciView: View {
 
     /// Vale dalla prossima volta che si parte, anche dagli occhiali.
     private func scrivi() {
-        guard brain == BrainMode.phone.rawValue else { return PhoneMicrophone.spokenLanguage = dueSensi && ["de", "es", "hi", "mr"].contains(codice) ? codice + "-en" : codice }
+        guard BrainMode.isPhone else { return PhoneMicrophone.spokenLanguage = dueSensi && ["de", "es", "hi", "mr"].contains(codice) ? codice + "-en" : codice }
         PhoneMicrophone.spokenLanguage = codice + (dueSensi ? "-it" : "")
     }
 }

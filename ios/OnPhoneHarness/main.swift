@@ -49,6 +49,7 @@ await appleSpeechTests()
 await giornataTests()
 await italianoTests()
 await contoTests()
+await giroTests()
 await comandiTests()
 
 await test("no key and nothing said or answered is in the log of any of this") {
