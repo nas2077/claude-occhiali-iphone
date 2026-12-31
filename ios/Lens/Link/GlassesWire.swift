@@ -18,12 +18,14 @@ enum GlassesWire {
         case pause
         /// The timers running on this phone (see `timers(_:now:)`), or empty.
         case timers
+        /// Chi risponde, per il suo logo: `chatgpt` o `claude`.
+        case ia
 
         /// Fields added after the first firmware with a dashboard. Glasses that do not know one
         /// yet refuse it, and that is not an error.
         var isExtra: Bool {
             switch self {
-            case .agenda, .rain, .sun, .place, .live, .pause, .timers: true
+            case .agenda, .rain, .sun, .place, .live, .pause, .timers, .ia: true
             default: false
             }
         }
@@ -47,6 +49,7 @@ enum GlassesWire {
             case .navRoute: 256
             case .live: liveBytes + 16
             case .timers: timersBytes
+            case .ia: 8
             }
         }
     }

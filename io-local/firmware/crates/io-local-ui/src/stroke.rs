@@ -161,6 +161,9 @@ impl Glyph {
     ];
 }
 
+/// Un logo pieno, accanto ai segni fatti di linee, sembra grande uguale a questa parte della loro misura.
+pub(crate) const MARCHIO: f32 = 0.88;
+
 /// The side of the grid icons are drawn on.
 pub const GLYPH_GRID: f32 = 24.0;
 
@@ -345,6 +348,10 @@ pub fn draw_glyph<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, glyph: G
 
 /// [`draw_glyph`] with strokes of a chosen width.
 pub fn draw_glyph_stroked<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, glyph: Glyph, cx: f32, cy: f32, size: f32, stroke: f32, tone: u8) {
+    // Una risposta porta il logo di chi l'ha data.
+    if glyph == Glyph::Spark {
+        return crate::standby::marchio(painter, cx, cy, size * MARCHIO, tone, 255);
+    }
     let scale = size / GLYPH_GRID;
     let origin = (cx - size * 0.5, cy - size * 0.5);
     glyph_strokes(glyph, &mut |piece| draw_stroke(painter, piece, origin, scale, stroke, tone));

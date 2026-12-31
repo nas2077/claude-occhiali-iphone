@@ -90,13 +90,25 @@ final class PhoneMicrophone: GlassesVoice {
 
     func listen() async throws -> String {
         try agreed()
-        guard !busy, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
+        // Una domanda nuova prende il posto di quella che si stava ancora ascoltando.
+        if listening { ending = .cancelled }
+        for _ in 0..<10 where listening { try? await Task.sleep(for: .milliseconds(50)) }
+        guard !busy, !samplePreparing else { throw RNLink.Failure("Il microfono è già in uso.") }
+        // Col microfono chiuso si aspetterebbe una voce che non può arrivare.
+        if let stato = GlassesEars.shared.status, !stato.capturing, stato.why == "early" {
+            throw RNLink.Failure("Occhiali appena accesi. Riprova tra un minuto.")
+        }
         listening = true
         Sveglia.suona()
-        defer {
+        // Finito di ascoltare il microfono è libero, anche se le parole sono ancora da capire.
+        var finito = false
+        func libera() {
+            guard !finito else { return }
+            finito = true
             listening = false
             matchCards()
         }
+        defer { libera() }
         pauseCards()
         let microphone = microphone
         microphone.capture(true)
@@ -121,6 +133,7 @@ final class PhoneMicrophone: GlassesVoice {
             return ""
         }
         guard let brain = Brain.current else { throw RelayError.badURL }
+        libera()
         return try await brain.transcribe(audio, type: "audio/wav")
     }
 
@@ -193,7 +206,7 @@ final class PhoneMicrophone: GlassesVoice {
     func startTranslating(line: @escaping @Sendable (String, String) -> Void) async throws {
         try agreed()
         guard translation == nil else { return }
-        guard !listening, sampling == nil, !samplePreparing else { throw RNLink.Failure("Il telefono sta già ascoltando.") }
+        guard !listening, sampling == nil, !samplePreparing else { throw RNLink.Failure("Il microfono è già in uso.") }
         // Whatever could say no says it before the cards stop.
         guard Brain.current != nil else { throw RelayError.badURL }
         preparing = true

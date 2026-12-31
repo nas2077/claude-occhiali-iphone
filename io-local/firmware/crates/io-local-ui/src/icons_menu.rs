@@ -191,6 +191,10 @@ pub fn draw_menu_icon<B: RenderBackend>(
     luma: u8,
     alpha: u8,
 ) {
+    // «IA» porta il logo di chi risponde.
+    if icon == MenuIcon::Agents {
+        return crate::standby::marchio(p, cx, cy, size * crate::stroke::MARCHIO, luma, alpha);
+    }
     let k = size / 24.0;
     let w = if stroke_w < 2.0 { 2.0 } else { stroke_w };
     let at = |u: f32, v: f32| (cx + (u - 12.0) * k, cy + (v - 12.0) * k);

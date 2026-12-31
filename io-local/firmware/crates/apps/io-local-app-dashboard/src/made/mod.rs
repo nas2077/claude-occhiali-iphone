@@ -379,7 +379,7 @@ fn take(bytes: &[u8]) -> Option<(Op<'_>, &[u8])> {
 /// About how many words of the graphics chip's command list a thing takes; a test holds this
 /// against the real encoder. Never less than it does.
 fn cost(op: &Op<'_>) -> usize {
-    const ICONS: [u16; 17] = [746, 218, 808, 386, 626, 608, 370, 346, 684, 626, 160, 258, 604, 266, 480, 160, 160];
+    const ICONS: [u16; 17] = [746, 218, 808, 386, 626, 608, 370, 346, 684, 626, 160, 258, 604, 266, 540, 160, 160];
     match op {
         Op::Text { words, .. } => 22 + 24 * words.bytes().filter(|&byte| byte != b' ').count(),
         Op::Numerals { words, .. } => words

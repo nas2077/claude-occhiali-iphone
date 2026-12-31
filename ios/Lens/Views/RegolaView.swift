@@ -275,7 +275,7 @@ struct VoceView: View {
             Section {
                 Toggle("Ascolta la frase", isOn: Binding(get: { schede.on }, set: { acceso in if acceso { schede.switchOn() } else { schede.on = false } }))
                 Toggle("Manda solo se premo", isOn: Binding(get: { link.confirmBeforeSending }, set: { link.confirmBeforeSending = $0 }))
-            } footer: { Text(link.confirmBeforeSending ? "Quello che dici aspetta sulla lente finché non premi la rotella." : "Quello che dici parte dopo tre secondi. Gira la rotella per annullare.") }
+            } footer: { Text(link.confirmBeforeSending ? "Quello che dici aspetta sulla lente finché non premi la rotella." : "Quello che dici parte dopo un secondo. Gira la rotella per annullare.") }
             Section { NavigationLink { ListeningReadView() } label: { RowLabel(symbol: "ear", title: "Cosa fa l’ascolto") } }
         }
         .onBackdrop()

@@ -28,6 +28,9 @@ final class LiveMicrophone: @unchecked Sendable {
     /// louder than the quietest a voice could be. A fixed level does not work: a voice across a
     /// table is far quieter than the wearer's own.
     static let aboveRoom: Float = 9
+    /// In un posto rumoroso nessuno parla 9 decibel sopra al rumore: da una stanza forte (-48) in su ne bastano via via meno,
+    /// fino a 4 in un bar pieno (-40). Sono le stesse soglie degli occhiali.
+    static func above(_ room: Float) -> Float { min(max(aboveRoom - (room + 48) * 5 / 8, 4), aboveRoom) }
     static let faintest: Float = -62
     /// How loud the room is with nobody talking: drops at once to anything quieter, creeps up slowly.
     private var room: Float = 0
@@ -88,7 +91,7 @@ final class LiveMicrophone: @unchecked Sendable {
         }
         // About 25 pieces arrive a second, so the room's level rises half a decibel a second at most.
         room = level < room ? level : min(room + 0.02, level)
-        let speaking = level > max(room + Self.aboveRoom, Self.faintest)
+        let speaking = level > max(room + Self.above(room), Self.faintest)
         lastLevel = level
         keep(chunk, speaking: speaking, own: own)
     }

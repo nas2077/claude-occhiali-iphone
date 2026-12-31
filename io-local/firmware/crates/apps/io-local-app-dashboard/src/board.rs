@@ -433,6 +433,11 @@ impl Board {
             }
             FIELD_PAUSE => self.pause_until = text.parse::<u16>().ok().filter(|minute| *minute < 1440),
             FIELD_TIMERS => self.set_timers(text, uptime_ms()),
+            FIELD_IA => {
+                if !io_local_ui::standby::usa_chatgpt(text == "chatgpt") {
+                    return;
+                }
+            }
             FIELD_LIVE => {
                 if text.is_empty() {
                     self.live.clear();

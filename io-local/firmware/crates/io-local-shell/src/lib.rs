@@ -31,7 +31,7 @@ mod tests;
 use core::fmt::Write as _;
 
 use heapless::{String, Vec};
-use io_local_anim::DefaultAnimBank;
+use io_local_anim::{DefaultAnimBank, Spring1D, SpringPreset};
 use io_local_app_sdk::{
     AppId, AppInput, AppRegistry, DashboardView, SettingDelta, ShellCmd, ShellCmdQueue, SystemSnapshot,
 };
@@ -250,6 +250,8 @@ pub struct IoLocalShell {
     quick_panel: QuickPanel,
     toast: ToastOverlay,
     charge_ring: LongPressCharge,
+    /// Il clic che aspetta di sapere se ne arriva un altro: la pagina cede subito sotto il dito.
+    clic: Spring1D,
     /// Quando si è cominciato a tenere premuto c'era davanti la Home.
     tieni_da_casa: bool,
 
@@ -315,6 +317,7 @@ impl IoLocalShell {
             quick_panel: QuickPanel::new(),
             toast: ToastOverlay::new(),
             charge_ring: LongPressCharge::new(),
+            clic: Spring1D::new(0.0, SpringPreset::Snappy),
             tieni_da_casa: false,
             app_hits: HitTable::new(),
             walk: Walk::new(),
@@ -742,6 +745,11 @@ impl IoLocalShell {
             self.tieni_da_casa = self.a_casa(registry);
         }
 
+        // Girata mentre un clic aspetta: prima il clic, su quello che era scelto quando è stato premuto.
+        if matches!(input, ShellInput::CrownRotate(delta) if delta != 0) && self.pending_first_press() == Some(FirstPress::Waits) {
+            self.take_input(ShellInput::CrownPressSettled, registry);
+        }
+
         if self.gesto(input, registry) {
             return;
         }
@@ -1058,9 +1066,13 @@ impl IoLocalShell {
         let active = self.power_state == PowerState::Active;
         let panel = self.quick_panel.is_open();
         let banner = self.own_toast_presenting();
+        // Con la lente accesa si aspetta di sapere se ne arriva un'altra: il menu che si apre e subito si richiude davanti a
+        // Claude è peggio di un quarto di secondo. Se due clic non fanno niente, non c'è niente da aspettare.
         let waits = active
             && !banner
-            && if panel {
+            && if self.sys.gesti[2] != Azione::Niente {
+                true
+            } else if panel {
                 // The display off and Settings opened are more than a value to put back.
                 !self.quick_panel.selected().si_disfa()
             } else {
@@ -1307,6 +1319,13 @@ impl IoLocalShell {
             self.execute_long_press_action(registry);
         }
 
+        let giu = matches!(self.pending_first_press(), Some(FirstPress::Waits)) && self.sys.motion_mano() == MotionPolicy::Full;
+        self.clic.set_target(if giu { 1.0 } else { 0.0 });
+        self.clic.step(dt_s);
+        if self.clic.is_settled(Spring1D::DEFAULT_EPS) {
+            self.clic.snap(self.clic.target());
+        }
+
         // Under a banner, and while the display comes on or changes apps, apps that move with
         // the head hold still.
         self.sys.hold_still = self.toast.is_visible() || self.transitions.is_active() || self.wake_hold_s > 0.0;
@@ -1378,6 +1397,11 @@ impl IoLocalShell {
             || self.quick_panel.is_animating()
             || self.toast.is_animating()
             || self.charge_ring.is_animating()
+            || self.clic_si_muove()
+    }
+
+    fn clic_si_muove(&self) -> bool {
+        matches!(self.pending_first_press(), Some(FirstPress::Waits)) || !self.clic.is_settled(Spring1D::DEFAULT_EPS)
     }
 
     /// Power-saving render gate: returns `false` when the display is off OR when the UI
@@ -1589,7 +1613,7 @@ impl IoLocalShell {
         } else {
             1.0
         };
-        let charge_scale = self.charge_ring.screen_scale();
+        let charge_scale = self.charge_ring.screen_scale() * (1.0 - 0.05 * self.clic.value().clamp(0.0, 1.0));
         let root_props = if libm::fabsf(charge_scale - 1.0) > 1e-4 {
             VisualProps::scaled_around(VIEWPORT_CX, VIEWPORT_CY, charge_scale)
         } else {

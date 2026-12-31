@@ -57,6 +57,8 @@ enum OnPhoneSpeech {
     /// The words of one sentence already cut (`PhoneMind`). `SpeechChain` is quicker, as it listens
     /// while the sentence is still being said.
     static func hear(_ sentence: HeardSentence, by recogniser: any Recogniser, language: String, vocabulary: [String], within limit: Duration = .seconds(20)) async throws -> HeardLine {
+        // Senza suono il riconoscitore non finisce mai: resta ad aspettarlo, e chi aspetta lui con lui.
+        guard sentence.samples.count >= SilenceGate.rate / 5 else { return HeardLine(words: []) }
         let session = try await recogniser.session(language: language, vocabulary: vocabulary)
         session.feed(sentence.samples)
         session.end()
@@ -210,6 +212,7 @@ struct AppleRecogniser: Recogniser {
         private let analyzer: SpeechAnalyzer
         private let format: AVAudioFormat
         private let input: AsyncStream<AnalyzerInput>.Continuation
+        private let out: AsyncThrowingStream<Recognised, any Error>.Continuation
 
         init(_ analyzer: SpeechAnalyzer, _ module: Module, _ format: AVAudioFormat) async throws {
             self.analyzer = analyzer
@@ -218,6 +221,7 @@ struct AppleRecogniser: Recogniser {
             self.input = input
             let (results, out) = AsyncThrowingStream<Recognised, any Error>.makeStream()
             self.results = results
+            self.out = out
             do { try await analyzer.start(inputSequence: sound) } catch { throw Self.failure(error) }
             Task {
                 do {
@@ -243,6 +247,8 @@ struct AppleRecogniser: Recogniser {
 
         func cancel() {
             input.finish()
+            // Chi legge non aspetta che il riconoscitore si decida.
+            out.finish()
             Task { [analyzer] in await analyzer.cancelAndFinishNow() }
         }
 

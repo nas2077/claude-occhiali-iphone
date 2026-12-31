@@ -219,7 +219,7 @@ fn same(name: &str, got: &End, wanted: &End) {
 }
 
 #[test]
-fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
+fn a_press_waits_for_the_second_and_two_show_nothing_of_the_first() {
     let mut names = screens();
     for row in SettingRow::ALL {
         // Held as a pair with its row, for the closure takes nothing with it.
@@ -238,8 +238,8 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
             rig
         };
 
-        // The second press comes 40, 200 and 340 ms after the first ended.
-        for gap in [40, 200, 340] {
+        // The second press comes 40, 140 and 240 ms after the first ended.
+        for gap in [40, 140, 240] {
             let mut was = start();
             was.rest(gap);
             was.input(ShellInput::CrownDoubleClick);
@@ -256,10 +256,15 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
         // One press alone: what a whole press does, once, and at once where it can be.
         let mut before = start();
         let resting = before.state();
+        // Due clic chiamano Claude: con la lente accesa il primo aspetta, e nel frattempo non apre niente.
+        let at_once = at_once && name == "asleep";
         let mut whole = start();
+        if !at_once {
+            whole.rest(250);
+        }
         whole.input(ShellInput::CrownShortPress);
         let whole_now = (whole.shell.active_app(), whole.shell.power_state(), whole.apps.dashboard().view(), whole.shell.settings_sync());
-        whole.rest(1_000);
+        whole.rest(if at_once { 1_000 } else { 1_750 });
         let wanted = end(&mut whole);
         let mut single = start();
         single.input(ShellInput::CrownFirstPress);
@@ -270,9 +275,9 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
             assert_eq!(single.told(), [], "{name}: waits");
             assert_eq!(single.state().0, resting.0, "{name}: waits");
         }
-        single.rest(340);
+        single.rest(250);
         single.input(ShellInput::CrownPressSettled);
-        single.rest(660);
+        single.rest(if at_once { 750 } else { 1_750 });
         same(name, &end(&mut single), &wanted);
 
         // Pressed, then pressed and held: what holding alone does. (Off, a hold does nothing;
@@ -315,9 +320,18 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
     rig.input(ShellInput::CrownFirstPress);
     rig.rest(60);
     rig.input(ShellInput::TempleTap);
-    rig.rest(300);
-    assert_eq!(rig.shell.active_app(), AppId::Hub);
+    rig.rest(190);
+    assert_eq!(rig.shell.active_app(), AppId::Dashboard);
     rig.input(ShellInput::CrownPressSettled);
+    assert_eq!(rig.shell.active_app(), AppId::Hub);
+    // Girata prima che il clic sia deciso: prima il clic, poi lo scatto dentro il menu.
+    let mut svelta = Rig::new();
+    svelta.input(ShellInput::CrownFirstPress);
+    svelta.rest(100);
+    svelta.input(ShellInput::CrownRotate(1));
+    assert_eq!(svelta.shell.active_app(), AppId::Hub);
+    svelta.input(ShellInput::CrownPressSettled);
+    assert_eq!(svelta.shell.active_app(), AppId::Hub, "il clic non vale due volte");
     rig.input(ShellInput::TempleTap);
     assert_eq!(rig.shell.active_app(), AppId::Dashboard, "a real tap works as before");
 

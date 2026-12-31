@@ -21,8 +21,8 @@ pub const BUTTON_DEBOUNCE_MS: u64 = 10;
 pub const HALL_DEBOUNCE_MS: u64 = 30;
 /// Maximum hold duration (ms) classified as a short click (`< 600 ms`).
 pub const SHORT_PRESS_MAX_MS: u64 = 600;
-/// Maximum inter-click gap (ms) for recognizing a double click (`<= 350 ms`).
-pub const DOUBLE_CLICK_WINDOW_MS: u64 = 350;
+/// Maximum inter-click gap (ms) for recognizing a double click (`<= 250 ms`).
+pub const DOUBLE_CLICK_WINDOW_MS: u64 = 250;
 /// Held for this long (ms), the shell's charge ring appears. Let go before
 /// [`SHORT_PRESS_MAX_MS`] the press is still a click: the ring only goes back.
 pub const HOLD_RING_AFTER_MS: u64 = 400;
@@ -637,11 +637,11 @@ mod tests {
         );
         assert!(!btn.is_pressed());
 
-        // Single click resolves once double-click window elapses from release edge (200 + 350 = 550 ms).
+        // Single click resolves once double-click window elapses from release edge (200 + 250 = 450 ms).
         assert_eq!(btn.next_deadline_ms(), Some(200 + DOUBLE_CLICK_WINDOW_MS));
-        assert!(poll_at(&mut btn, false, false, 549).is_empty());
+        assert!(poll_at(&mut btn, false, false, 449).is_empty());
         assert_eq!(
-            poll_at(&mut btn, false, false, 550).as_slice(),
+            poll_at(&mut btn, false, false, 450).as_slice(),
             &[InputEvent::ButtonClick]
         );
         assert_eq!(btn.next_deadline_ms(), None);

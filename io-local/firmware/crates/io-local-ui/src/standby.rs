@@ -6,7 +6,7 @@
 //! - Ogni testo è grande quanto può restando intero: poche parole riempiono la lente, molte si stringono.
 //! - Niente righe, cornici o istruzioni: quello che si può fare è quello che si vede.
 
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use heapless::String;
 
@@ -43,6 +43,19 @@ pub fn cifre() -> Cifre {
 /// Dice se è cambiato: allora c'è da ridisegnare.
 pub fn usa_cifre(n: u8) -> bool {
     CIFRE.swap(n.min(2), Ordering::Relaxed) != n.min(2)
+}
+
+static CHATGPT: AtomicBool = AtomicBool::new(false);
+
+/// Chi risponde alle domande: ChatGPT, o Claude. Dice se è cambiato.
+pub fn usa_chatgpt(si: bool) -> bool {
+    CHATGPT.swap(si, Ordering::Relaxed) != si
+}
+
+/// Il logo vero di chi risponde, col centro in (`cx`, `cy`). Sta fra le lettere grandi (`tools/lettere-lenti/loghi.py`).
+pub fn marchio<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, cx: f32, cy: f32, lato: f32, luce: u8, alpha: u8) {
+    let logo = if CHATGPT.load(Ordering::Relaxed) { "\u{e001}" } else { "\u{e000}" };
+    painter.draw_big(logo, cx, cy + lato * 0.5, lato, Cifre::Alte, luce, alpha, TextAlign::Center);
 }
 
 /// Una scritta tagliata con i puntini perché stia in `max`.

@@ -4,6 +4,7 @@ import UIKit
 
 /// What thinks for Lens, as the glasses bridge needs it: the desktop relay, or this phone, which has no agents.
 struct RelayBackend: GlassesBackend {
+    var ia: String { get async { await ContiIA.shared.quale?.rawValue ?? "claude" } }
     private var brain: any LensBrain {
         get throws {
             guard let brain = Brain.current else { throw RelayError.badURL }
@@ -362,7 +363,7 @@ final class GlassesLink {
             let session = GlassesSession(transport: link, phone: phone)
             let bridge = GlassesBridge(
                 session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared,
-                sendAfter: confirmBeforeSending ? nil : .seconds(3)
+                sendAfter: confirmBeforeSending ? nil : .seconds(1)
             )
             self.bridge = bridge
             bridge.post(.nav(Navigator.shared.frame))

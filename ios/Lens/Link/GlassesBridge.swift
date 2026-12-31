@@ -101,6 +101,8 @@ struct AgentSummary: Sendable, Equatable {
 
 /// The desktop, as the glasses need it.
 protocol GlassesBackend: Sendable {
+    /// Chi risponde alle domande: `claude` o `chatgpt`.
+    var ia: String { get async }
     func glance() async throws -> GlanceFeed
     func agents() async throws -> [AgentInfo]
     func recent() async throws -> [RecentMeeting]
@@ -114,6 +116,10 @@ protocol GlassesBackend: Sendable {
     func agentOutput(pane: String) async throws -> String
     func agentPrompt(pane: String, text: String) async throws
     func ask(_ question: String) async throws -> String
+}
+
+extension GlassesBackend {
+    var ia: String { get async { "claude" } }
 }
 
 /// What is heard, as the glasses' apps need it: a prompt, a translation, a pause.
@@ -236,7 +242,7 @@ actor GlassesBridge {
 
     init(
         session: GlassesSession, backend: any GlassesBackend, voice: any GlassesVoice,
-        noteTime: Duration = .seconds(6), sendAfter: Duration? = .seconds(3), answerSettle: Duration = .seconds(2),
+        noteTime: Duration = .seconds(6), sendAfter: Duration? = .seconds(1), answerSettle: Duration = .seconds(2),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.session = session
@@ -540,6 +546,7 @@ actor GlassesBridge {
         }
         if let glance = snapshot.glance {
             let current = snapshot.agents ?? agents
+            try await put(.ia, await backend.ia, raw: true)
             try await put(.mode, mode(glance))
             try await put(.tally, tally(glance))
             try await put(.highlight, highlight(glance))

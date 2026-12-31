@@ -115,7 +115,10 @@ pub const FIELD_TIMERS: u8 = 37;
 pub const TIMERS_BYTES: usize = 48;
 pub const MAX_TIMERS: usize = 3;
 
-const NAMES: [(&str, u8); 37] = [
+/// Chi risponde quando si chiede qualcosa: `chatgpt`, o altro per Claude. Decide quale logo si disegna.
+pub const FIELD_IA: u8 = 38;
+
+const NAMES: [(&str, u8); 38] = [
     ("nextEvent", FIELD_NEXT_EVENT),
     ("weather", FIELD_WEATHER),
     ("nextReminder", FIELD_NEXT_REMINDER),
@@ -153,6 +156,7 @@ const NAMES: [(&str, u8); 37] = [
     ("pause", FIELD_PAUSE),
     ("agentNeeds", FIELD_AGENT_NEEDS),
     ("timers", FIELD_TIMERS),
+    ("ia", FIELD_IA),
 ];
 
 pub fn field_id(name: &str) -> Option<u8> {

@@ -348,7 +348,8 @@ impl Gita {
         }
         let dove = |occhio: &Occhio, testo: &str| {
             let mut trovate = occhio.scritte.iter().filter(|s| s.testo == testo);
-            let una = trovate.next().map(|s| ((s.y + s.base) * 0.5, s.base - s.y));
+            // Una riga quasi spenta sta entrando o uscendo dal bordo, e un'altra può dire lo stesso («No»).
+            let una = trovate.next().filter(|s| s.luce > 100).map(|s| ((s.y + s.base) * 0.5, s.base - s.y));
             if trovate.next().is_some() { None } else { una }
         };
         let mut salti = Vec::new();
@@ -428,10 +429,10 @@ impl Gita {
         }
     }
 
-    /// Una pressione come la danno gli occhiali: agisce subito, e dopo un po' è decisa.
+    /// Una pressione come la danno gli occhiali: la pagina cede subito, e dopo un quarto di secondo è decisa.
     fn clic(&mut self) {
         self.input(ShellInput::CrownFirstPress);
-        for _ in 0..22 {
+        for _ in 0..16 {
             self.fotogramma(16, true);
         }
         self.input(ShellInput::CrownPressSettled);

@@ -194,12 +194,13 @@ impl DashboardApp {
         let pagine = |quante: usize| (0..quante).map(move |n| (n, (n as f32 - elenco) * 220.0)).filter(|(_, y)| y.abs() < 219.5);
         match (self.stage(), self.view) {
             (Stage::Listening, _) => {
-                // Anche in silenzio si vede che ascolta: tre barre alte, che crescono con la voce.
+                // Chi ascolta, e sotto tre barre che crescono con la voce: anche in silenzio si vede che è acceso.
+                standby::marchio(painter, 66.0, 92.0, 78.0, PIENA, 255);
                 let mut bars = moves.bars.unwrap_or([0; 3]);
                 for (bar, ferma) in bars.iter_mut().zip([9, 15, 9]) {
                     *bar = (*bar).max(ferma);
                 }
-                painter.with_layer(io_local_ui::VisualProps::IDENTITY.with_offset(66.0, 110.0).with_scale(4.0), |painter| ListeningMark::draw(painter, bars, 0.0, 0.0, PIENA));
+                painter.with_layer(io_local_ui::VisualProps::IDENTITY.with_offset(66.0, 170.0).with_scale(2.6), |painter| ListeningMark::draw(painter, bars, 0.0, 0.0, PIENA));
                 painter.draw_big("Ti ascolto", 134.0, 152.0, 84.0, io_local_ui::grande::Cifre::Alte, PIENA, 255, TextAlign::Left);
             }
             (Stage::Thinking, _) => frase(painter, Segno::Glifo(Glyph::Spark), "Un attimo"),
