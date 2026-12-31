@@ -12,7 +12,7 @@ struct PublishedVersionsView: View {
     @State private var problem: String?
 
     var body: some View {
-        Form {
+        Modulo {
             Section {
                 ForEach([newest.version] + newest.earlier, id: \.self) { version in
                     Button {

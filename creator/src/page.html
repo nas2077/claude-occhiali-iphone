@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Dashboards for the glasses</title>
+<title>Schermate degli occhiali</title>
 <style>
 /*STYLE*/
 </style>
@@ -12,43 +12,43 @@
 <body>
 <div id="app">
   <header>
-    <button id="library" aria-label="My dashboards"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span id="title"></span></button>
-    <button id="undo" class="icon" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
-    <button id="redo" class="icon" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
-    <button id="save">Save</button>
-    <button id="send" class="main">Send</button>
+    <button id="library" aria-label="Le mie schermate"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span id="title"></span></button>
+    <button id="undo" class="icon" aria-label="Annulla"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
+    <button id="redo" class="icon" aria-label="Rifai"><svg viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
+    <button id="save">Salva</button>
+    <button id="send" class="main">Usa</button>
   </header>
   <div id="preview">
     <div class="bar">
-      <div class="seg" id="pages" role="tablist" aria-label="Page"></div>
-      <select id="day" aria-label="Sample day"></select>
-      <button id="room" class="icon" aria-pressed="false" aria-label="Show it over a bright room"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
+      <div class="seg" id="pages" role="tablist" aria-label="Pagina"></div>
+      <select id="day" aria-label="Giornata di prova"></select>
+      <button id="room" class="icon" aria-pressed="false" aria-label="Provala in una stanza chiara"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
     </div>
-    <div id="stage"><div id="screen"><canvas id="glass"></canvas><canvas id="over" tabindex="0" role="application" aria-label="Dashboard preview. Tab goes through the widgets, arrow keys move the chosen one."></canvas></div></div>
+    <div id="stage"><div id="screen"><canvas id="glass"></canvas><canvas id="over" tabindex="0" role="application" aria-label="La lente. Tab passa da un pezzo all’altro, le frecce spostano quello scelto."></canvas></div></div>
     <div class="bar" id="under">
-      <button id="up" class="icon" aria-label="Turn the crown up"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button><button id="down" class="icon" aria-label="Turn the crown down"><svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg></button><button id="press">Press</button>
+      <button id="up" class="icon" aria-label="Gira in su"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button><button id="down" class="icon" aria-label="Gira in giù"><svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg></button><button id="press">Clic</button>
       <span id="crown" role="status"></span>
-      <button id="snap" aria-pressed="true">Snap</button>
+      <button id="snap" aria-pressed="true">Aggancia</button>
     </div>
   </div>
-  <nav id="tabs" role="tablist" aria-label="Tools"></nav>
+  <nav id="tabs" role="tablist" aria-label="Strumenti"></nav>
   <main>
-    <section id="p-add" data-tab="add"><h2>Add</h2><div id="palette"></div></section>
+    <section id="p-add" data-tab="add"><div id="palette"></div></section>
     <section id="p-page" data-tab="page"><h2 id="ptitle"></h2><ul id="items"></ul></section>
     <section id="p-edit" data-tab="edit"><div id="inspector"></div></section>
-    <section id="p-checks" data-tab="checks"><h2>Checks</h2><ul id="checks"></ul><p class="note" id="stats"></p></section>
+    <section id="p-checks" data-tab="checks"><h2>Controlli</h2><ul id="checks"></ul><p class="note" id="stats"></p></section>
   </main>
 </div>
 <div id="loupe" hidden><canvas></canvas><span></span></div>
-<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<div id="toast" role="status" hidden><span></span><button>Annulla</button></div>
 <dialog id="dlg"><h2></h2><p></p><div class="body"></div><div class="ends"></div></dialog>
-<dialog id="shelf" aria-label="My dashboards">
-  <div class="top"><h2>My dashboards</h2><button id="shut">Done</button></div>
+<dialog id="shelf" aria-label="Le mie schermate">
+  <div class="top"><h2>Le mie schermate</h2><button id="shut">Fatto</button></div>
   <ul id="saved"></ul>
-  <div class="two"><button id="import">Open a file</button><button id="share">Share this one</button></div>
-  <h3>Start a new one from</h3>
+  <div class="two"><button id="import">Apri un file</button><button id="share">Condividi questa</button></div>
+  <h3>Fanne una nuova da</h3>
   <div id="starts"></div>
-  <p class="note">The glasses always keep their own home page as well. A file holds places and field names, and the words you typed. It never holds your calendar or to-dos.</p>
+  <p class="note">Quella di serie resta sempre sugli occhiali. Nel file ci sono solo i posti e le parole che hai scritto, mai i tuoi impegni.</p>
 </dialog>
 <input type="file" id="file" accept=".iodash,.json,application/json" hidden>
 <script>

@@ -49,7 +49,7 @@ struct RegolaView: View {
                         HStack(spacing: 16) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("RayNeo iO").font(.title2.weight(.semibold)).foregroundStyle(Theme.testo)
-                                Text(link.connected ? [link.firmware, link.battery.map { "\($0)%" }].compactMap { $0 }.joined(separator: ", ") : "Non collegati").font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.leading)
+                                Text(link.connected ? [nomeSistema(link.firmware), link.battery.map { "\($0)%" }].compactMap { $0 }.joined(separator: ", ") : "Non collegati").font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
                             Lato().frame(width: 132)
@@ -216,7 +216,7 @@ struct VoceView: View {
     @State private var schede = ProactiveCards.shared
 
     var body: some View {
-        Form {
+        Modulo {
             WakePhraseSection()
             Section {
                 Toggle("Ascolta la frase", isOn: Binding(get: { schede.on }, set: { acceso in if acceso { schede.switchOn() } else { schede.on = false } }))
@@ -255,7 +255,7 @@ struct OcchialiView: View {
             Panel {
                 dato("Modello", "RayNeo iO")
                 Rule()
-                dato("Sistema", link.connected ? link.firmware ?? "Lo leggo" : "Non collegati")
+                dato("Sistema", link.connected ? nomeSistema(link.firmware) ?? "Lo leggo" : "Non collegati")
                 Rule()
                 dato("Carica", link.battery.map { link.connected ? "\($0)%" : "" } ?? "")
                 Rule()
@@ -307,4 +307,9 @@ struct DatiView: View {
         }
         .navigationTitle("Cosa si vede").navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// Il nome del sistema come lo dice l'app: il nostro si chiama «Nostro».
+func nomeSistema(_ nome: String?) -> String? {
+    nome.map { $0.replacingOccurrences(of: "io-local", with: "Nostro").replacingOccurrences(of: "iOrange", with: "Nostro") }
 }

@@ -669,7 +669,7 @@ pub fn check(bytes: &[u8]) -> Result<Layout<'_>, Refused> {
     Ok(layout)
 }
 
-/// Letters from space to `~` without braces, and fields that there are.
+/// Letters from space to `~` without braces, U+00C0 to U+00FF as UTF-8, and fields that there are.
 fn good_text(text: &[u8]) -> bool {
     let mut at = 0;
     while at < text.len() {
@@ -682,6 +682,12 @@ fn good_text(text: &[u8]) -> bool {
             }
             b'{' | b'}' => return false,
             0x20..=0x7E => {}
+            0xC3 => {
+                at += 1;
+                if !text.get(at).is_some_and(|byte| (0x80..=0xBF).contains(byte)) {
+                    return false;
+                }
+            }
             _ => return false,
         }
         at += 1;

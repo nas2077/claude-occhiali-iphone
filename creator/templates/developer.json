@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Developer",
+ "name": "Agenti",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},
@@ -9,7 +9,7 @@
    {"kind":"text","box":[112,46,372,28],"text":"{agent.needs}","size":22,"press":"open:agents","when":"agent"},
    {"kind":"text","box":[112,76,372,20],"text":"{agent.what}","size":16,"when":"agent"},
    {"kind":"icon","box":[56,54,40,40],"icon":"todo","when":"noagent"},
-   {"kind":"text","box":[112,46,372,28],"text":"Nobody needs you","size":22,"when":"noagent"},
+   {"kind":"text","box":[112,46,372,28],"text":"Nessuno ti aspetta","size":22,"when":"noagent"},
    {"kind":"text","box":[112,76,372,20],"text":"{agents.line}","size":16,"when":"noagent"},
    {"kind":"line","box":[56,107,428,2]},
    {"kind":"list","box":[56,116,428,96],"from":"agents","rows":4,"press":"item"}],

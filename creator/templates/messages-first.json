@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Messages first",
+ "name": "Prima i messaggi",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},

@@ -34,7 +34,7 @@ enum StockVersion: Equatable, Sendable {
     var stop: String? {
         switch self {
         case .supported, .newer, .custom, .older(Self.fromSpare): nil
-        case .older(let name): "I tuoi occhiali hanno la versione \(name) di RayNeo. io-local è fatto per la 1.0.8.22, e nessuno l'ha provato partendo da una versione più vecchia. Non è cambiato niente."
+        case .older(let name): "I tuoi occhiali hanno la versione \(name) di RayNeo. Il nostro sistema è fatto per la 1.0.8.22, e nessuno l'ha provato partendo da una versione più vecchia. Non è cambiato niente."
         case .unknown(let name): "I tuoi occhiali dicono di avere \"\(name.prefix(60))\", che l'app non conosce. Non è cambiato niente."
         }
     }

@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Clock + next thing",
+ "name": "Ora e impegno",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,216,72]},

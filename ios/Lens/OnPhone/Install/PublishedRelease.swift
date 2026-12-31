@@ -50,11 +50,11 @@ struct PublishedRelease: Sendable, Equatable {
 
         var errorDescription: String? {
             switch self {
-            case .noKey: "Questa versione dell'app non ha ancora una chiave per controllare le versioni di io-local, quindi non ne scarica. Una versione più nuova l'avrà."
-            case .noRelease: "Non è ancora stata pubblicata nessuna versione di io-local."
-            case .badSignature: "La versione su GitHub non è firmata da chi ha fatto io-local, oppure è stata modificata. L'app non la usa."
+            case .noKey: "Questa versione dell'app non ha ancora una chiave per controllare le versioni del nostro sistema, quindi non ne scarica. Una versione più nuova l'avrà."
+            case .noRelease: "Non è ancora stata pubblicata nessuna versione del nostro sistema."
+            case .badSignature: "La versione su GitHub non è firmata da chi ha fatto il nostro sistema, oppure è stata modificata. L'app non la usa."
             case .unreadable: "La versione su GitHub è firmata, ma la sua descrizione non torna. L'app non la usa."
-            case .newerLens: "Questa versione di io-local richiede un'app più nuova. Prima aggiorna l'app."
+            case .newerLens: "Questa versione del nostro sistema richiede un'app più nuova. Prima aggiorna l'app."
             case .otherVersion: "GitHub ha mandato una versione diversa da quella chiesta."
             case .badPiece(let name): "\(name) da GitHub non è quello della versione firmata, oppure è arrivato danneggiato."
             }

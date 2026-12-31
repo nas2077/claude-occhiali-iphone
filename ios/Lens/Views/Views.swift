@@ -523,7 +523,7 @@ struct SettingsView: View {
     }()
 
     var body: some View {
-        Form {
+        Modulo {
             desktopSection
             if !alone {
                 meetingsSection

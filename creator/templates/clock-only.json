@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Just the clock",
+ "name": "Solo l'ora",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,216,72]},

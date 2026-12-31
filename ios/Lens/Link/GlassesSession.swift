@@ -615,7 +615,7 @@ actor GlassesSession {
             } else {
                 "Gli occhiali non accettano un aggiornamento di quelle dimensioni."
             }
-        case "not_mux": "Questi occhiali non sono stati preparati per far girare io-local accanto al firmware originale."
+        case "not_mux": "Questi occhiali non sono stati preparati per far girare il nostro sistema accanto al firmware originale."
         case "unsupported": "Il firmware degli occhiali non accetta aggiornamenti dall'app."
         case "sha256_mismatch", "crc32_mismatch", "begin_crc32_mismatch", "incomplete":
             "L'aggiornamento non è arrivato intero, quindi gli occhiali non l'hanno scritto. Riprova."

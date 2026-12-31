@@ -3,7 +3,7 @@
 //!
 //!     cargo run --offline --release -- <SourceHanSansCN_Regular.ttf> ../../src/font.mjs
 //!
-//! For each size and each character from space to `~`: width, height, left bearing and top
+//! For each size and each character from space to `~` and from U+00C0 to U+00FF: width, height, left bearing and top
 //! bearing (one byte each, the bearings signed), then width x height bytes of coverage.
 
 use io_local_font::{MAX_GLYPH_DIM, RasterScratch, TtfFont, rasterize_glyph};
@@ -27,16 +27,17 @@ fn main() {
     let file = std::fs::read(from).expect("the font file could not be read");
     let data: &[u8] = &file;
     let font = TtfFont::parse(data).expect("not a TrueType font");
-    let glyph = |ch: u8| font.glyph_id(data, ch as char).expect("a plain letter is missing");
-    let advances: Vec<String> = (32..127).map(|ch| font.hmetrics(data, glyph(ch)).0.to_string()).collect();
+    let letters = || (32..127u32).chain(0xC0..=0xFF).map(|ch| char::from_u32(ch).unwrap());
+    let glyph = |ch: char| font.glyph_id(data, ch).expect("a plain letter is missing");
+    let advances: Vec<String> = letters().map(|ch| font.hmetrics(data, glyph(ch)).0.to_string()).collect();
     let mut text = format!(
-        "// Made by creator/tools/glyphs from Source Han Sans CN Regular, the font of the glasses.\n// Copyright 2014-2021 Adobe, SIL Open Font License 1.1. Do not edit by hand.\nexport const FONT = {{\n  unitsPerEm: {}, ascent: {}, descent: {},\n  // The width of each character from space to ~, in font units.\n  advances: [{}],\n  // Width, height, left, top, then the coverage of each pixel, for the same characters.\n  glyphs: {{\n",
+        "// Made by creator/tools/glyphs from Source Han Sans CN Regular, the font of the glasses.\n// Copyright 2014-2021 Adobe, SIL Open Font License 1.1. Do not edit by hand.\nexport const FONT = {{\n  unitsPerEm: {}, ascent: {}, descent: {},\n  // The width of each character from space to ~ and U+00C0 to U+00FF, in font units.\n  advances: [{}],\n  // Width, height, left, top, then the coverage of each pixel, for the same characters.\n  glyphs: {{\n",
         font.units_per_em, font.ascent, font.descent, advances.join(",")
     );
     let mut scratch = Box::new(RasterScratch::new());
     for size in [16u8, 19, 22] {
         let mut bytes = Vec::new();
-        for ch in 32..127u8 {
+        for ch in letters() {
             let mut bitmap = [0u8; MAX_GLYPH_DIM * MAX_GLYPH_DIM];
             let m = rasterize_glyph(&font, data, glyph(ch), size as f32, MAX_GLYPH_DIM, MAX_GLYPH_DIM, &mut scratch, &mut bitmap, MAX_GLYPH_DIM);
             bytes.extend([m.width as u8, m.height as u8, m.bearing_x as i8 as u8, m.bearing_y as i8 as u8]);

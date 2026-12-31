@@ -16,7 +16,7 @@ struct PhoneSetupView: View {
     private var setup: PhoneSetup { PhoneBrain.shared.setup }
 
     var body: some View {
-        Form {
+        Modulo {
             speechSection
             Section {
                 Picker("Chi risponde", selection: who) {

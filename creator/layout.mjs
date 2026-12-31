@@ -101,32 +101,35 @@ export function heightOf(w) {
   return typeof h === "function" ? h(filled(w)) : h;
 }
 
-/// Other letters as plain ones, and what has no plain letter left out: the glasses take ASCII.
+/// Italian letters as they are, others as plain ones, and what has no plain letter left out.
 export function fold(text) {
-  return String(text).normalize("NFD").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...").replace(/[^ -~]/g, "");
+  const tidy = String(text).normalize("NFC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d\u00ab\u00bb]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...");
+  return [...tidy].map((c) => (/[ -~\u00c0-\u00ff]/.test(c) ? c : c.normalize("NFD").replace(/[^ -~]/g, ""))).join("");
 }
+/// A name is stored in plain letters only.
+export const foldName = (text) => fold(text).normalize("NFD").replace(/[^ -~]/g, "");
 
 // ---------------------------------------------------------------- templates and conditions
 
 /// The parts of a text: words as strings, fields as `{field}`. Throws where it is not one.
 export function parseTemplate(text) {
-  if (typeof text !== "string" || !text.trim()) throw Error("it has no words");
+  if (typeof text !== "string" || !text.trim()) throw Error("non ha parole");
   const parts = [];
   for (const m of text.matchAll(/\{([^{}]*)\}|([^{}]+)|[{}]/g)) {
     if (m[1] !== undefined) {
-      if (!own(FIELDS, m[1]) || !["text", "number", "time"].includes(FIELDS[m[1]][1])) throw Error(`there is no field "${m[1].slice(0, 24)}" for text`);
+      if (!own(FIELDS, m[1]) || !["text", "number", "time"].includes(FIELDS[m[1]][1])) throw Error(`non esiste il dato "${m[1].slice(0, 24)}"`);
       parts.push({ field: m[1] });
     } else if (m[2] !== undefined) {
-      if (/[^ -~]/.test(m[2])) throw Error("it has letters the glasses cannot show");
+      if (/[^ -~\u00c0-\u00ff]/.test(m[2])) throw Error("ha lettere che gli occhiali non sanno scrivere");
       parts.push(m[2]);
-    } else throw Error("a brace is not closed");
+    } else throw Error("manca una parentesi");
   }
   return parts;
 }
 const templateBytes = (text) => {
   const out = [];
-  for (const p of parseTemplate(text)) if (typeof p === "string") for (const ch of p) out.push(ch.charCodeAt(0)); else out.push(1, FIELDS[p.field][0]);
-  if (out.length > LIMITS.stringBytes) throw Error(`it is ${out.length} bytes, and ${LIMITS.stringBytes} is the most`);
+  for (const p of parseTemplate(text)) if (typeof p === "string") for (const ch of p) { const c = ch.charCodeAt(0); if (c < 128) out.push(c); else out.push(0xc3, c & 0x3f | 0x80); } else out.push(1, FIELDS[p.field][0]);
+  if (out.length > LIMITS.stringBytes) throw Error(`è troppo lungo: ${out.length} su ${LIMITS.stringBytes}`);
   return out;
 };
 
@@ -162,40 +165,40 @@ export function holds(text, get) {
 /// on its page. An empty list means it can be sent. Never throws, whatever it is given.
 export function validate(doc) {
   const errors = [], say = (code, message, page = null, index = null) => errors.push({ page, index, code, message });
-  if (!plain(doc)) return say("not-a-layout", "This is not a dashboard."), errors;
-  if (!Number.isInteger(doc.format) || doc.format < 1 || doc.format > VERSION) return say("version", Number.isInteger(doc.format) && doc.format > VERSION ? "This dashboard is from a newer version of Lens." : "This is not a dashboard."), errors;
+  if (!plain(doc)) return say("not-a-layout", "Questa non è una schermata."), errors;
+  if (!Number.isInteger(doc.format) || doc.format < 1 || doc.format > VERSION) return say("version", Number.isInteger(doc.format) && doc.format > VERSION ? "Questa schermata viene da una versione più nuova dell'app." : "Questa non è una schermata."), errors;
   for (const k of Object.keys(doc)) if (!["format", "name", "pages", "when"].includes(k)) say("unknown-key", `"${k.slice(0, 24)}" is not part of a dashboard.`);
-  if (typeof doc.name !== "string" || !doc.name.trim() || doc.name.length > LIMITS.name || /[^ -~]/.test(doc.name)) say("name", `The name must have 1 to ${LIMITS.name} plain letters.`);
+  if (typeof doc.name !== "string" || !doc.name.trim() || doc.name.length > LIMITS.name || /[^ -~]/.test(doc.name)) say("name", `Un nome ha da 1 a ${LIMITS.name} lettere semplici.`);
   const when = doc.when === undefined ? {} : doc.when, known = new Set();
   if (!plain(when)) say("condition", "The conditions are not a list of names.");
   else for (const [name, text] of Object.entries(when)) {
     try { parseCondition(text); known.add(name); } catch (e) { say("condition", `The condition "${name.slice(0, 24)}": ${e.message}.`); }
   }
-  if (!plain(doc.pages)) return say("pages", "The dashboard has no pages."), errors;
+  if (!plain(doc.pages)) return say("pages", "La schermata non ha pagine."), errors;
   for (const p of Object.keys(doc.pages)) if (!PAGE_NAMES.includes(p)) say("pages", `There is no page "${p.slice(0, 24)}".`);
   let total = 0;
   const strings = new Set(), conditions = new Set();
   for (const page of PAGE_NAMES) {
     const list = own(doc.pages, page) ? doc.pages[page] : undefined;
-    if (list === undefined) { if (page === "home") say("empty", "The home page is empty. Add something to it.", page); continue; }
+    if (list === undefined) { if (page === "home") say("empty", "La pagina centrale è vuota. Mettici qualcosa.", page); continue; }
     if (!Array.isArray(list)) { say("pages", "A page must be a list of widgets.", page); continue; }
-    if (!list.length && page === "home") say("empty", "The home page is empty. Add something to it.", page);
-    if (list.length > LIMITS.pageWidgets) { say("too-many", `A page holds ${LIMITS.pageWidgets} widgets.`, page); total += list.length; continue; }
+    if (!list.length && page === "home") say("empty", "La pagina centrale è vuota. Mettici qualcosa.", page);
+    if (list.length > LIMITS.pageWidgets) { say("too-many", `In una pagina stanno ${LIMITS.pageWidgets} pezzi.`, page); total += list.length; continue; }
     total += list.length;
     for (let index = 0; index < list.length; index++) checkWidget(list[index], (code, message) => say(code, message, page, index), { when, known, strings, conditions });
   }
-  if (total > LIMITS.widgets) say("too-many", `A dashboard holds ${LIMITS.widgets} widgets.`);
-  if (conditions.size > LIMITS.conditions) say("too-many", `A dashboard holds ${LIMITS.conditions} conditions.`);
-  if (strings.size > LIMITS.strings) say("too-many", `A dashboard holds ${LIMITS.strings} different texts.`);
+  if (total > LIMITS.widgets) say("too-many", `In una schermata stanno ${LIMITS.widgets} pezzi.`);
+  if (conditions.size > LIMITS.conditions) say("too-many", `In una schermata stanno ${LIMITS.conditions} condizioni.`);
+  if (strings.size > LIMITS.strings) say("too-many", `In una schermata stanno ${LIMITS.strings} testi diversi.`);
   if (!errors.length) {
     const bytes = encode(doc).length;
-    if (bytes > LIMITS.bytes) say("too-large", `The dashboard is ${bytes} bytes, and the glasses take ${LIMITS.bytes}. Use fewer widgets or shorter words.`);
+    if (bytes > LIMITS.bytes) say("too-large", `La schermata è troppo grande: ${bytes} su ${LIMITS.bytes}. Togli un pezzo o accorcia le parole.`);
   }
   return errors;
 }
 
 function checkWidget(w, say, { when, known, strings, conditions }) {
-  if (!plain(w) || !own(KINDS, w.kind)) return say("kind", "This kind of widget is not known.");
+  if (!plain(w) || !own(KINDS, w.kind)) return say("kind", "Questo pezzo non si conosce.");
   const kind = KINDS[w.kind];
   let sound = true;
   const bad = (code, message) => { sound = false; say(code, message); };
@@ -203,7 +206,7 @@ function checkWidget(w, say, { when, known, strings, conditions }) {
   for (const [k, p] of Object.entries(kind.props)) {
     const v = w[k];
     if (v === undefined) { if (p.needed) bad("missing", `A ${w.kind} needs "${k}".`); continue; }
-    if (p.template) { try { templateBytes(v); strings.add(v); } catch (e) { bad("text", `The words cannot be sent: ${e.message}.`); } }
+    if (p.template) { try { templateBytes(v); strings.add(v); } catch (e) { bad("text", `Le parole non si possono mandare: ${e.message}.`); } }
     else if (p.field) { if (!own(FIELDS, v) || !p.field.includes(FIELDS[v][1])) bad("field", `A ${w.kind} cannot show "${String(v).slice(0, 24)}".`); }
     else if (p.oneOf) { if (!p.oneOf.includes(v)) bad("value", `"${k}" cannot be "${String(v).slice(0, 24)}".`); }
     else if (p.int) { if (!Number.isInteger(v) || v < p.int[0] || v > p.int[1]) bad("value", `"${k}" must be ${p.int[0]} to ${p.int[1]}.`); }
@@ -213,11 +216,11 @@ function checkWidget(w, say, { when, known, strings, conditions }) {
     if (!own(when, w.when)) bad("condition", "It names a condition that is not in the file.");
     else if (known.has(w.when)) conditions.add(conditionText(parseCondition(when[w.when])));
   }
-  if (sound && w.press === "tick" && !["today", "todos"].includes(w.from)) bad("press", "Only to-dos can be ticked off.");
-  if (sound && w.style === "times" && !["today", "agenda"].includes(w.from)) bad("value", "Only events have a column of times.");
-  if (sound && w.skip_next && w.kind === "list" && !["today", "agenda"].includes(w.from)) bad("value", "Only events have a next one to leave out.");
+  if (sound && w.press === "tick" && !["today", "todos"].includes(w.from)) bad("press", "Si segnano fatte solo le cose da fare.");
+  if (sound && w.style === "times" && !["today", "agenda"].includes(w.from)) bad("value", "Solo gli impegni hanno gli orari in colonna.");
+  if (sound && w.skip_next && w.kind === "list" && !["today", "agenda"].includes(w.from)) bad("value", "Solo gli impegni hanno un prossimo da saltare.");
   const f = sound ? filled(w) : null;
-  if (f && f.tier === "quiet" && (f.size === 16 || w.kind === "live")) bad("quiet", "Small words cannot be quiet: they vanish in daylight.");
+  if (f && f.tier === "quiet" && (f.size === 16 || w.kind === "live")) bad("quiet", "Le parole piccole con poca luce non si leggono di giorno.");
   // The box: whole pixels, the height its rows need, inside the clear part, off the signs.
   const b = w.box;
   if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isInteger)) return say("box", "Its place must be four whole numbers.");
@@ -228,8 +231,8 @@ function checkWidget(w, say, { when, known, strings, conditions }) {
     if (Array.isArray(h) ? high < h[0] || high > h[1] : high !== h) say("height", Array.isArray(h) ? `Its height must be ${h[0]} to ${h[1]}.` : `Its height must be ${h}.`);
   }
   if (kind.square && wide !== high) say("height", "It must be as wide as it is high.");
-  if (x < SAFE.l || y < SAFE.t || x + wide > SAFE.r || y + high > SAFE.b) say("outside", "It is outside the clear part of the display.");
-  else if (inCorner(x, y, wide, high)) say("corner", "It covers the place of the microphone and battery signs.");
+  if (x < SAFE.l || y < SAFE.t || x + wide > SAFE.r || y + high > SAFE.b) say("outside", "È fuori dalla parte nitida della lente.");
+  else if (inCorner(x, y, wide, high)) say("corner", "Copre il posto dei segni di microfono e carica.");
 }
 export const inCorner = (x, y, w, h) => x + w > CORNER.l && x < CORNER.r && y < CORNER.b && y + h > CORNER.t;
 
@@ -268,13 +271,13 @@ export function fileText(doc) {
 /// rest is left out: `{doc, lost, moved}`, how many widgets were dropped and how many had to be
 /// changed. Throws, with words for the person, when it is no dashboard at all.
 export function openFile(text) {
-  if (typeof text !== "string" || new TextEncoder().encode(text).length > LIMITS.fileBytes) throw Error("The file is too large for a dashboard.");
+  if (typeof text !== "string" || new TextEncoder().encode(text).length > LIMITS.fileBytes) throw Error("Il file è troppo grande per una schermata.");
   let f;
-  try { f = JSON.parse(text); } catch { throw Error("This is not a dashboard file."); }
-  if (!plain(f) || !Number.isInteger(f.format) || !plain(f.pages)) throw Error("This is not a dashboard file.");
-  if (f.format > VERSION) throw Error("This file is from a newer version. Update Lens to open it.");
-  if (f.format < 1) throw Error("This is not a dashboard file.");
-  const when = plain(f.when) ? f.when : {}, out = { format: 1, name: fold(f.name ?? "").trim().slice(0, LIMITS.name).trim() || "My dashboard", pages: { home: [] }, when: {} };
+  try { f = JSON.parse(text); } catch { throw Error("Questo non è il file di una schermata."); }
+  if (!plain(f) || !Number.isInteger(f.format) || !plain(f.pages)) throw Error("Questo non è il file di una schermata.");
+  if (f.format > VERSION) throw Error("Il file viene da una versione più nuova: aggiorna l'app per aprirlo.");
+  if (f.format < 1) throw Error("Questo non è il file di una schermata.");
+  const when = plain(f.when) ? f.when : {}, out = { format: 1, name: foldName(f.name ?? "").trim().slice(0, LIMITS.name).trim() || "La mia schermata", pages: { home: [] }, when: {} };
   let lost = 0, moved = 0, total = 0;
   for (const page of PAGE_NAMES) {
     const list = own(f.pages, page) && Array.isArray(f.pages[page]) ? f.pages[page] : [], kept = [];
@@ -393,6 +396,7 @@ export function unpack(bytes) {
     for (let j = at + 1; j <= at + n; j++) {
       const c = bytes[j];
       if (c === 1) { const f = j < at + n ? FIELD_OF.get(bytes[++j]) : undefined; if (!f) no("a bad field in a string"); known(bytes[j]); t += `{${f}}`; }
+      else if (c === 0xc3) { const d = j < at + n ? bytes[++j] : 0; if (d < 0x80 || d > 0xbf) no("a bad letter in a string"); t += String.fromCharCode(0xc0 | d & 0x3f); }
       else if (c < 32 || c > 126 || c === 0x7b || c === 0x7d) no("a bad letter in a string");
       else t += String.fromCharCode(c);
     }

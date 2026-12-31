@@ -314,7 +314,8 @@ struct NamedSlider: View {
                 Spacer()
                 Text(shown).font(Theme.readout(.body)).foregroundStyle(Theme.signal)
             }
-            Slider(value: value, in: range, step: step) {
+            // Il passo si conta qui: con `step:` iOS disegna una fila di puntini sotto la barra.
+            Slider(value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(range.upperBound, max(range.lowerBound, ($0 / step).rounded() * step)) }), in: range) {
                 Text(title)
             } minimumValueLabel: {
                 Image(systemName: low).foregroundStyle(Theme.dim).accessibilityHidden(true)

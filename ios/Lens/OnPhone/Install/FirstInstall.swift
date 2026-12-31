@@ -76,9 +76,9 @@ final class FirstInstall {
     static let trialWord = "prova"
     /// Da scrivere per mettere la 1.0.8.22 originale di RayNeo.
     static let raiseWord = "originale"
-    static let firstWarning = "Non lasciare che l'app di RayNeo aggiorni gli occhiali prima di installare io-local. io-local è fatto per la versione 1.0.8.22 di RayNeo. Da una versione più nuova l'installazione è solo una prova."
+    static let firstWarning = "Non lasciare che l'app di RayNeo aggiorni gli occhiali prima di installare il nostro sistema. È fatto per la versione 1.0.8.22 di RayNeo. Da una versione più nuova l'installazione è solo una prova."
     static func trialWarning(_ version: String) -> String {
-        "I tuoi occhiali hanno la versione \(version) di RayNeo. Questo li riporta alla 1.0.8.22, con io-local accanto. Pochissimi hanno provato a tornare indietro da una versione più nuova. Gli occhiali possono rifiutare, e allora non cambia niente. Se va male potrebbero non accendersi più, e forse non si torna indietro. Fallo solo se puoi accettare di perderli."
+        "I tuoi occhiali hanno la versione \(version) di RayNeo. Questo li riporta alla 1.0.8.22, con il nostro sistema accanto. Pochissimi hanno provato a tornare indietro da una versione più nuova. Gli occhiali possono rifiutare, e allora non cambia niente. Se va male potrebbero non accendersi più, e forse non si torna indietro. Fallo solo se puoi accettare di perderli."
     }
     /// What the glasses are first asked to have room for; the real size is asked before the install.
     static let usualSize = 12_500_000

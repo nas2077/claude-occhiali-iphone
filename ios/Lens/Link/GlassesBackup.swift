@@ -173,7 +173,7 @@ enum GlassesBackup {
                 shown.waiting = false
                 report(shown)
             } catch is GlassesBackup.Silent {
-                throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna io-local e riprova.")
+                throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna il sistema e riprova.")
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

@@ -118,7 +118,7 @@ struct InstallBuilder: Sendable {
         }
         let (mux, payload) = try step(.pieces) {
             (try piece(self.mux, release.mux, most: layout.muxMost, "Il selettore di avvio"),
-             try piece(self.payload, release.payload, most: layout.payloadMost, "Il firmware io-local"))
+             try piece(self.payload, release.payload, most: layout.payloadMost, "Il nostro sistema"))
         }
         let stockCopy = folder.appendingPathComponent("stock.zip")
         let zip = try step(.stock) {

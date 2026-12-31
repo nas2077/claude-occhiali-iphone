@@ -70,7 +70,7 @@ test("hostile layouts are refused, each with its reason", () => {
 });
 test("hostile files: known parts taken and held to the limits, the rest left out", () => {
   const { doc, lost } = L.openFile(JSON.stringify({ format: 1, name: "<img src=x>", pages: { home: [{ kind: "constructor", box: [0, 0, 1, 1] }, { kind: "list", box: [-5, 9999, 1e9, 1], size: 7, rows: 99, from: "today", press: "toString" }, { kind: "text", box: [0, 0, 9, 9], text: "{nope}" }, { kind: "text", box: [0, 0, 9, 9], text: "x", when: "toString" }, { kind: "text", box: [1e99, "a", null, 9], text: "caf\u00e9" }] } }));
-  assert.equal(lost, 3); assert.deepEqual(L.validate(doc), []); assert.equal(doc.pages.home[1].text, "cafe"); assert.deepEqual(doc.pages.home[0], { kind: "list", box: [56, 20, 350, 192], from: "today", rows: 8 });
+  assert.equal(lost, 3); assert.deepEqual(L.validate(doc), []); assert.equal(doc.pages.home[1].text, "café"); assert.deepEqual(doc.pages.home[0], { kind: "list", box: [56, 20, 350, 192], from: "today", rows: 8 });
   for (const t of ["", "{", "[]", "null", "3", '{"format":1}', '{"format":0,"pages":{}}', '{"format":3,"pages":{}}', '{"format":"1","pages":{}}', " ".repeat(32769)]) assert.throws(() => L.openFile(t), /file/i, t.slice(0, 40));
   const many = L.openFile(JSON.stringify({ format: 1, pages: { home: Array.from({ length: 200 }, (_, i) => ({ kind: "text", box: [56, 60, 100, 24], text: `${i} `.padEnd(64, "x") })) } })); assert.deepEqual(L.validate(many.doc), []); assert.ok(many.lost > 168);
   assert.equal({}.polluted, undefined); L.openFile('{"format":1,"pages":{"home":[]},"when":{"__proto__":{"polluted":1}}}'); assert.equal({}.polluted, undefined);
@@ -111,8 +111,8 @@ test("fit: any place, any size, ends on whole pixels, inside, off the signs", ()
   assert.deepEqual(L.fit(w, -500, -500, 120, 40), [56, 12, 120, 40]); assert.deepEqual(L.fit(w, 900, 900, 120, 40), [364, 172, 120, 40]); assert.deepEqual(L.fit(w, 900, -500, 120, 40), [364, 44, 120, 40]);
 });
 test("the letter widths are the font's own", () => {
-  assert.equal(FONT.advances.length, 95); assert.equal(FONT.unitsPerEm, 1000);
-  for (const size of L.SIZES) { const b = Buffer.from(FONT.glyphs[size], "base64"); let at = 0; for (let i = 0; i < 95; i++) at += 4 + b[at] * b[at + 1]; assert.equal(at, b.length, `size ${size}`); }
+  assert.equal(FONT.advances.length, 159); assert.equal(FONT.unitsPerEm, 1000);
+  for (const size of L.SIZES) { const b = Buffer.from(FONT.glyphs[size], "base64"); let at = 0; for (let i = 0; i < 159; i++) at += 4 + b[at] * b[at + 1]; assert.equal(at, b.length, `size ${size}`); }
 });
 test("creator.html and the one in Lens are up to date, and ask nothing of a network", () => {
   const page = build(); for (const f of RESULTS) assert.ok(readFileSync(f, "utf8") === page, `run node creator/build.mjs (${f.pathname})`);

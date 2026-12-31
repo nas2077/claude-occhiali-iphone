@@ -87,6 +87,7 @@ struct LensApp: App {
     private var app: some View {
             RootView()
                 .tint(Theme.signal)
+                .toggleStyle(Interruttore())
                 .conAspetto()
                 .environment(MeetingRecorder.shared)
                 .environment(DashboardFeed.shared)

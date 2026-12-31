@@ -60,7 +60,7 @@ struct RelayPromptView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Modulo {
                 Section {
                     Text("Serve l'indirizzo del tuo computer.").font(Theme.heading)
                     Text("È il programma sul tuo computer con cui parla l'app; tiene la tua chiave IA e i tuoi dati.")

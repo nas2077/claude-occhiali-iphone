@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Focus + list",
+ "name": "Impegno e lista",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},

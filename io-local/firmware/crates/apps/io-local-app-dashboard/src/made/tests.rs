@@ -381,3 +381,14 @@ fn the_phone_is_asked_for_music_only_while_a_dashboard_shows_it_and_the_built_in
     choose(None).unwrap();
     assert_eq!(wants_music(), (false, false));
 }
+
+#[test]
+fn italian_letters_are_cut_and_wrapped_whole() {
+    let mut out = String::<240>::new();
+    super::facts::fold("Perch\u{e9} la citt\u{e0} \u{e8} l\u{ec}, pi\u{f9} in l\u{e0}: \u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}", &mut out);
+    assert_eq!(out.as_str(), "Perch\u{e9} la citt\u{e0} \u{e8} l\u{ec}, pi\u{f9} in l\u{e0}: \u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}\u{e8}");
+    let measure = |words: &str, size: u8| words.chars().count() as f32 * size as f32 / 2.0;
+    for width in 1..400 {
+        let _ = super::lay::cut(&measure, &out, 16, width as f32);
+    }
+}

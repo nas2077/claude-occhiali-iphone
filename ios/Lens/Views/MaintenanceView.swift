@@ -37,7 +37,7 @@ struct MaintenanceView: View {
     }
 
     var body: some View {
-        Form {
+        Modulo {
             Section {
                 if link.connected, let version = link.firmware {
                     LabeledContent("Sugli occhiali", value: version)
@@ -80,7 +80,7 @@ struct MaintenanceView: View {
                 case .restarting:
                     Text("Il display resta spento fino a un minuto. L’app ritrova gli occhiali da sola.")
                 default:
-                    Text(Relay.current == nil ? "L’app scarica io-local dalla pagina del progetto su GitHub e ne controlla la firma. Non serve il Roll Back."
+                    Text(Relay.current == nil ? "L’app scarica il nostro sistema dalla pagina del progetto su GitHub e ne controlla la firma. Non serve il Roll Back."
                         : "La versione sul tuo computer va dritta agli occhiali. Non serve il Roll Back.")
                 }
             }

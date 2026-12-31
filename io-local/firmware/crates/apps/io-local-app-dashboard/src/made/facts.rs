@@ -15,15 +15,16 @@ use crate::home;
 /// The most of any field's words: a card.
 pub(crate) const WORDS: usize = 240;
 
-/// `text` in the letters the glasses' small font has: accents dropped, other letters left out.
+/// `text` in the letters the dashboards have: Italian with its accents, the rest of Europe
+/// without them, and other letters left out.
 pub(crate) fn fold<const N: usize>(text: &str, out: &mut String<N>) {
     /// Plain letters for U+00C0 to U+017F, in order. A space is a letter with none.
     const PLAIN: &[u8; 192] = b"AAAAAA CEEEEIIIIDNOOOOO OUUUUY  aaaaaa ceeeeiiiidnooooo ouuuuy yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGg\
 GgGgHhHhIiIiIiIiIi  JjKk LlLlLl  LlNnNnNn   OoOoOo  RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZz ";
     for c in text.chars() {
         let c = match c {
-            ' '..='~' => c,
-            '\u{c0}'..='\u{17f}' => match PLAIN[c as usize - 0xC0] {
+            ' '..='~' | '\u{c0}'..='\u{ff}' => c,
+            '\u{100}'..='\u{17f}' => match PLAIN[c as usize - 0xC0] {
                 b' ' => continue,
                 plain => plain as char,
             },
@@ -499,6 +500,6 @@ mod tests {
     fn letters_with_accents_become_plain_ones() {
         let mut out = String::<80>::new();
         fold("Caf\u{e9} \u{c5}ngstr\u{f6}m \u{160}koda \u{17b}\u{f3}\u{142}\u{107} \u{201c}ok\u{201d} \u{2013} it\u{2019}s\u{2026} \u{1f600}\u{4f60}", &mut out);
-        assert_eq!(out, "Cafe Angstrom Skoda Zolc \"ok\" - it's... ");
+        assert_eq!(out, "Caf\u{e9} \u{c5}ngstr\u{f6}m Skoda Z\u{f3}lc \"ok\" - it's... ");
     }
 }

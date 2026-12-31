@@ -13,7 +13,7 @@ struct FirstInstallView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        Modulo {
             InstallWarningSection()
             if let look = flow.look {
                 Section {
@@ -62,7 +62,7 @@ struct FirstInstallView: View {
             }
         case .custom:
             Section {
-                Text("Gli occhiali hanno già io-local. Torna indietro e usa \"Aggiorna gli occhiali\".")
+                Text("Gli occhiali hanno già il nostro sistema. Torna indietro e usa \"Aggiorna gli occhiali\".")
                 Button("Torna indietro") { dismiss() }
             }
         case .notReady(let problems):
@@ -135,7 +135,7 @@ struct FirstInstallView: View {
                 }
                 if flow.raising { Button("Si sono riaccesi: vai al secondo passo") { run { await flow.beginAgain() } } }
             } footer: {
-                Text(flow.raising ? "Lasciali in carica finché non si riaccendono con la 1.0.8.22 di RayNeo, poi controlla: il passo dopo è il nostro sistema." : "Lasciali in carica. Si riavviano prima nel firmware di RayNeo e poi fanno partire io-local. Non riavviarli tu nel primo minuto dopo. Se restano nel firmware di RayNeo, puoi installare di nuovo da qui.")
+                Text(flow.raising ? "Lasciali in carica finché non si riaccendono con la 1.0.8.22 di RayNeo, poi controlla: il passo dopo è il nostro sistema." : "Lasciali in carica. Si riavviano prima nel firmware di RayNeo e poi fanno partire il nostro sistema. Non riavviarli tu nel primo minuto dopo. Se restano nel firmware di RayNeo, puoi installare di nuovo da qui.")
             }
         case .failed(let why):
             Section {
@@ -147,11 +147,11 @@ struct FirstInstallView: View {
     private var consent: some View {
         Section {
             if let host = flow.stock.host {
-                Text("io-local si installa accanto al firmware 1.0.8.22 di RayNeo. Questo progetto non ti dà quel file. Questo iPhone lo scarica dal server di RayNeo (\(host)), una volta sola, circa 11,5 MB. RayNeo vede il tuo indirizzo internet e che il file è stato scaricato. L'app non manda nient'altro.")
+                Text("Il nostro sistema si installa accanto al firmware 1.0.8.22 di RayNeo. Questo progetto non ti dà quel file. Questo iPhone lo scarica dal server di RayNeo (\(host)), una volta sola, circa 11,5 MB. RayNeo vede il tuo indirizzo internet e che il file è stato scaricato. L'app non manda nient'altro.")
                 Toggle("Consenti i dati mobili", isOn: $mobileData)
                 Button("Scarica da RayNeo") { run { await flow.agree(.download(mobileData: mobileData)) } }
             } else {
-                Text("io-local si installa accanto al firmware 1.0.8.22 di RayNeo. Questo progetto non ti dà quel file, e questa versione dell'app non sa dove RayNeo lo tiene. Se hai il file di aggiornamento originale della 1.0.8.22, uno zip di circa 11,5 MB, sceglilo.")
+                Text("Il nostro sistema si installa accanto al firmware 1.0.8.22 di RayNeo. Questo progetto non ti dà quel file, e questa versione dell'app non sa dove RayNeo lo tiene. Se hai il file di aggiornamento originale della 1.0.8.22, uno zip di circa 11,5 MB, sceglilo.")
             }
             Button("Scegli il file") { choosing = true }
             Button("Non ora") { decline() }

@@ -12,7 +12,7 @@ struct HostedSetupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Modulo {
                 if let problem { Section { Text(problem).foregroundStyle(Theme.alarm) } }
                 ForEach(app.package.fields) { field in
                     Section {

@@ -5,7 +5,7 @@ struct InstallProblem: LocalizedError, Equatable {
     enum Step: String, Sendable, CaseIterable {
         case release = "Leggo la descrizione della versione"
         case space = "Controllo lo spazio libero"
-        case pieces = "Controllo i file di io-local"
+        case pieces = "Controllo i file del nostro sistema"
         case stock = "Controllo il file di RayNeo"
         case image = "Costruisco il firmware"
         case list = "Scrivo l'elenco dei file"

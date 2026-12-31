@@ -37,7 +37,7 @@ struct TraduciView: View {
         }
         .navigationTitle("Traduci").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            BarraVoce(parole: detto.attiva ? "Traduco dal \(PhoneMind.name(codice).lowercased())" : link.connected ? "Pronto" : "Collega gli occhiali: ascoltano loro", acceso: detto.attiva, spento: !link.connected, nome: detto.attiva ? "Ferma" : "Traduci") {
+            BarraVoce(parole: detto.attiva ? "Ascolto e traduco: \(PhoneMind.name(codice).lowercased())" : link.connected ? "Pronto" : "Collega gli occhiali: ascoltano loro", acceso: detto.attiva, spento: !link.connected, nome: detto.attiva ? "Ferma" : "Traduci") {
                 link.post(.traduci(!detto.attiva))
             }
         }

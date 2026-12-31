@@ -78,7 +78,7 @@ fn the_golden_layouts_are_taken_and_read() {
     }
     let (_, _, bytes) = all.iter().find(|(name, ..)| name == "focus-list").unwrap();
     let layout = check(bytes).unwrap();
-    assert_eq!(layout.name(), "Focus + list");
+    assert_eq!(layout.name(), "Impegno e lista");
     let home = layout.page(0).unwrap();
     assert_eq!((home.first, home.count), (0, 6));
     let list = layout.widget(5).unwrap();
@@ -276,7 +276,7 @@ fn takes_and_refuses_exactly_what_the_reference_does() {
     let tried: Vec<Vec<u8>> = (0..40_000).map(|_| damaged(&mut dice, &all)).collect();
     let script = format!(
         "import * as L from {:?}; import {{ readFileSync }} from 'node:fs'; process.stdout.write(readFileSync(0, 'utf8').trimEnd().split('\\n').map((h) => {{ try {{ L.unpack(Uint8Array.from(Buffer.from(h.slice(1), 'hex'))); return '1'; }} catch (e) {{ return '0'; }} }}).join(''));",
-        std::fs::canonicalize(format!("{CREATOR}/layout.mjs")).unwrap()
+        format!("file:///{}", std::fs::canonicalize(format!("{CREATOR}/layout.mjs")).unwrap().to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/").trim_start_matches('/'))
     );
     let Ok(mut node) = Command::new("node").args(["--input-type=module", "-e", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else {
         std::eprintln!("skipped: there is no node here");

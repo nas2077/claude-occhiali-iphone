@@ -11,7 +11,7 @@ struct FirstChoiceView: View {
         switch step {
         case .choice:
             NavigationStack {
-                Form {
+                Modulo {
                     Section {
                         Text("Chi deve pensare per l'app?").font(Theme.heading)
                         Text("L'app trasforma quello che sentono gli occhiali in risposte, traduzioni e promemoria. Si può fare in due posti. Puoi cambiare più tardi nelle Impostazioni, e non si perde niente.")
@@ -73,7 +73,7 @@ struct BrainModeView: View {
     private var mode: BrainMode { stored == BrainMode.phone.rawValue ? .phone : .relay }
 
     var body: some View {
-        Form {
+        Modulo {
             Section {
                 row(.relay, "desktopcomputer", "Il mio computer", relayAddress.isEmpty ? "Un programma sul tuo computer. Non ha ancora un indirizzo." : "Il programma sul tuo computer.")
                 row(.phone, "iphone", "Su questo telefono", PhoneBrain.possible ? "Con la tua chiave IA, o gratis con il modello di Apple." : "Serve iOS 26 o successivo.")

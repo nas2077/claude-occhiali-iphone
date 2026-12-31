@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Meeting day",
+ "name": "Giornata piena",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},

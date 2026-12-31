@@ -17,7 +17,7 @@ struct OnPhoneSpeechTrial: View {
         let trial = SpeechTrial.shared
         let _ = looked
         let state = languages?.first { $0.id == language }?.state
-        Form {
+        Modulo {
             Section {
                 Text("Questo iPhone riesce a trasformare da solo in testo quello che sentono gli occhiali, anche da bloccato? Qui lo scopri.")
                 step(1, "Indossa gli occhiali, collegati, con l'ascolto attivo.")

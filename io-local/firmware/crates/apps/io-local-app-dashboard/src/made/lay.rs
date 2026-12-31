@@ -67,14 +67,14 @@ fn tenths(px: f32) -> i16 {
 }
 
 /// `words` as they fit `width`, and whether "..." has to follow them.
-fn cut<'t>(measure: Measure<'_>, words: &'t str, size: u8, width: f32) -> (&'t str, bool) {
+pub(crate) fn cut<'t>(measure: Measure<'_>, words: &'t str, size: u8, width: f32) -> (&'t str, bool) {
     let dots = measure("...", size);
     let (mut wide, mut fits) = (0.0, 0);
-    for (at, _) in words.char_indices() {
+    for (at, letter) in words.char_indices() {
         if wide + dots <= width {
             fits = at;
         }
-        wide += measure(&words[at..at + 1], size);
+        wide += measure(&words[at..at + letter.len_utf8()], size);
     }
     if wide <= width { (words, false) } else { (words[..fits].trim_end(), true) }
 }
@@ -497,7 +497,7 @@ fn wrap(pen: &mut Pen<'_, '_>, words: &str, size: u8, width: f32, w: &Widget, si
                 if letter == ' ' && (wide <= width || fits.is_none()) {
                     fits = Some(at);
                 }
-                wide += pen.wide(&rest[at..at + 1], size);
+                wide += pen.wide(&rest[at..at + letter.len_utf8()], size);
             }
             if wide > width {
                 end = fits.unwrap_or(rest.len());
@@ -614,7 +614,7 @@ fn day_line(pen: &mut Pen<'_, '_>, facts: &Facts<'_>, x0: i16, y0: u8, wide: i16
         let x = at(hour * 60);
         pen.bar(x - 1, y + 5, 2, 4, if hour * 60 > facts.now { tier::QUIET } else { tier::TRACE });
         let mut words = String::<4>::new();
-        let _ = write!(words, "{}", (hour + 11) % 12 + 1);
+        let _ = write!(words, "{}", hour);
         pen.text(&words, x as f32, y0 + 23, 16, tier::TEXT, Align::Center);
     }
     for event in home::events(facts.board) {

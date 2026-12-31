@@ -1,6 +1,6 @@
 {
  "format": 1,
- "name": "Agenda",
+ "name": "Impegni",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},

@@ -17,10 +17,10 @@ enum GlassesStorage {
         let got = try await session.storage([GlassesBackup.Ask(k: kind, j: json)])
         guard let answer = got.first(where: { $0.kind == kind }),
               let object = try? JSONSerialization.jsonObject(with: answer.json) as? [String: Any] else {
-            throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna io-local e riprova.")
+            throw RNLink.Failure("Gli occhiali non hanno risposto. Aggiorna il sistema e riprova.")
         }
         guard (object["ok"] as? Int) == 1 else {
-            throw RNLink.Failure("Gli occhiali non sanno ancora farlo. Aggiorna io-local e riprova.")
+            throw RNLink.Failure("Gli occhiali non sanno ancora farlo. Aggiorna il sistema e riprova.")
         }
         return object
     }

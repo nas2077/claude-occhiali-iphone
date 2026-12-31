@@ -14,7 +14,7 @@ private struct DesktopInstallView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
+        Modulo {
             InstallWarningSection()
             Section {
                 if let info = updater.info {
@@ -70,7 +70,7 @@ private struct DesktopInstallView: View {
                     }
                     .disabled(typed.lowercased() != updater.confirmation)
                 } footer: {
-                    Text("Questo scrive il firmware degli occhiali. Tienili accesi, in carica e vicino a questo telefono, e lascia l'app aperta su questa schermata finché non si riavviano. Ci vuole un po'. Si riavviano prima nel firmware di RayNeo e poi fanno partire io-local.")
+                    Text("Questo scrive il firmware degli occhiali. Tienili accesi, in carica e vicino a questo telefono, e lascia l'app aperta su questa schermata finché non si riavviano. Ci vuole un po'. Si riavviano prima nel firmware di RayNeo e poi fanno partire il nostro sistema.")
                 }
             }
 

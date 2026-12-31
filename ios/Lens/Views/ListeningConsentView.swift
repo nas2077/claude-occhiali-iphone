@@ -80,7 +80,7 @@ struct ListeningConsentView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Modulo {
                 Section { Text("L'app può ascoltare attraverso gli occhiali?").font(Theme.heading) }
                 ListeningWords()
                 Section {
@@ -109,7 +109,7 @@ struct ListeningConsentView: View {
 /// The same words under Settings, with nothing to press.
 struct ListeningReadView: View {
     var body: some View {
-        Form { ListeningWords() }
+        Modulo { ListeningWords() }
             .onBackdrop()
             .navigationTitle("Cosa fa l'ascolto")
             .navigationBarTitleDisplayMode(.inline)

@@ -6,7 +6,7 @@ struct NotificationsView: View {
     @State private var choice = GlassesLink.shared.notifications
 
     var body: some View {
-        Form {
+        Modulo {
             Section {
                 Toggle("Mostra le notifiche del telefono", isOn: $choice.on)
             } footer: {
@@ -34,7 +34,7 @@ struct NotificationsView: View {
             }
         }
         .onBackdrop()
-        .navigationTitle("Notifiche")
+        .navigationTitle("Avvisi").navigationBarTitleDisplayMode(.inline)
         .onChange(of: choice) { _, new in link.notifications = new }
     }
 }

@@ -12,7 +12,7 @@ struct HostedAppsView: View {
     @State private var filling: HostedApps.App?
 
     var body: some View {
-        Form {
+        Modulo {
             if let message = store.message {
                 Section { Text(message) }
             }
@@ -34,7 +34,7 @@ struct HostedAppsView: View {
             ForEach(store.apps) { app in section(app) }
         }
         .onBackdrop()
-        .navigationTitle("App")
+        .navigationTitle("Le mie app").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [HostedApps.fileType, .zip]) { result in
             switch result {
             case .success(let url): store.open(url)

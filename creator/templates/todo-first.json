@@ -1,13 +1,13 @@
 {
  "format": 1,
- "name": "To-do first",
+ "name": "Prima le cose",
  "pages": {
   "home": [
    {"kind":"clock","box":[56,14,188,24],"date":true},
    {"kind":"weather","box":[246,14,160,24],"words":true,"align":"right"},
    {"kind":"text","box":[56,48,340,24],"text":"{next.title}","icon":"calendar","press":"open:agenda","when":"event"},
    {"kind":"text","box":[404,51,80,20],"text":"{next.due}","size":16,"align":"right","when":"event"},
-   {"kind":"text","box":[56,48,340,24],"text":"Nothing more today","when":"noevent"},
+   {"kind":"text","box":[56,48,340,24],"text":"Per oggi basta","when":"noevent"},
    {"kind":"line","box":[56,79,428,2]},
    {"kind":"list","box":[56,88,428,120],"from":"todos","rows":5,"press":"tick"}],
   "left": [

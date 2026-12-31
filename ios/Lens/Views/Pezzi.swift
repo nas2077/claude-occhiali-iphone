@@ -104,20 +104,56 @@ struct Tessera: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: segno)
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(Theme.testo)
+            quadro
                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                .background {
-                    let forma = RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    if vuota { forma.strokeBorder(Theme.tacca, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])) } else {
-                        forma.fill(Theme.surface).shadow(color: .black.opacity(0.05), radius: 12, y: 5)
-                    }
-                }
+                .overlay { Image(systemName: segno).font(.system(size: 25, weight: .medium)).foregroundStyle(Theme.testo) }
             Text(nome).font(.footnote.weight(.medium)).foregroundStyle(Theme.testo).lineLimit(1).minimumScaleFactor(0.8)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var quadro: some View {
+        let forma = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        if vuota { forma.strokeBorder(Theme.tacca, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])) } else {
+            forma.fill(Theme.surface).shadow(color: .black.opacity(0.05), radius: 12, y: 5)
+        }
+    }
+}
+
+/// Un modulo di iOS con le righe del colore delle nostre schede.
+struct Modulo<Righe: View>: View {
+    @ViewBuilder var righe: Righe
+    var body: some View {
+        Form { Group { righe }.listRowBackground(Theme.surface) }
+    }
+}
+
+/// L'interruttore nostro: nero acceso nel chiaro, bianco acceso nello scuro.
+struct Interruttore: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { Corpo(voce: configuration) }
+
+    private struct Corpo: View {
+        let voce: ToggleStyleConfiguration
+        @Environment(\.isEnabled) private var attivo
+
+        var body: some View {
+            Button { withAnimation(.spring(duration: 0.3, bounce: 0.25)) { voce.isOn.toggle() } } label: {
+                HStack(spacing: 14) {
+                    voce.label.frame(maxWidth: .infinity, alignment: .leading)
+                    Capsule().fill(voce.isOn ? Theme.signal : Theme.tacca)
+                        .frame(width: 54, height: 32)
+                        .overlay(alignment: voce.isOn ? .trailing : .leading) {
+                            Circle().fill(voce.isOn ? Theme.sopra : Color.white).shadow(color: .black.opacity(0.18), radius: 2, y: 1).padding(3)
+                        }
+                }
+                .opacity(attivo ? 1 : 0.45)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.selection, trigger: voce.isOn)
+            .accessibilityRepresentation { Toggle(isOn: voce.$isOn) { voce.label }.toggleStyle(.switch) }
+        }
     }
 }
 
