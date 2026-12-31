@@ -52,7 +52,7 @@ targets:
         CFBundleLocalizations: [it]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Sfondo }
         UIBackgroundModes: [bluetooth-central, location]
         NSBluetoothAlwaysUsageDescription: Serve per parlare con i tuoi occhiali - schermate, strada, notifiche e il suono del loro microfono.
         NSCalendarsFullAccessUsageDescription: Mostra i tuoi prossimi impegni sugli occhiali.

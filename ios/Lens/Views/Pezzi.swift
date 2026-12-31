@@ -182,6 +182,9 @@ struct RigaScelta<Valore: Hashable>: View {
         .accessibilityLabel(titolo)
         .accessibilityValue(voci.first { $0.valore == scelta }?.nome ?? "")
         .sheet(isPresented: $aperta) { foglio }
+        #if targetEnvironment(simulator)
+        .task { if UserDefaults.standard.string(forKey: "foglio") == titolo { aperta = true } }
+        #endif
     }
 
     private var foglio: some View {
@@ -252,7 +255,7 @@ struct Linguette<Valore: Hashable>: View {
                     Text(voce.nome).font(.subheadline.weight(presa ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(presa ? Theme.testo : Theme.dim)
                         .frame(maxWidth: .infinity, minHeight: 42)
-                        .background { if presa { Capsule().fill(Theme.surface).shadow(color: .black.opacity(0.12), radius: 5, y: 2).matchedGeometryEffect(id: "presa", in: spazio) } }
+                        .background { if presa { Capsule().fill(Theme.rilievo).shadow(color: .black.opacity(0.12), radius: 5, y: 2).matchedGeometryEffect(id: "presa", in: spazio) } }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

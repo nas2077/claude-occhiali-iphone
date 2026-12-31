@@ -24,6 +24,8 @@ enum Theme {
     static let dim = due(0x6A6A70, 0xA3A2AA)
     static let tacca = due(0xC9C7C6, 0x4A4B52)
     static let deep = surface
+    /// La linguetta presa, sopra il suo solco.
+    static let rilievo = due(0xF8F7F6, 0x55565E)
     /// Il verde della lente.
     static let lente = Color(red: 0.385, green: 1, blue: 0.65)
 

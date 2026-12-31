@@ -240,7 +240,7 @@ struct FilaView: View {
     private var fuori: [VoceMenu] { VoceMenu.allCases.filter { !$0.ferma && !fila.contains($0) } }
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 ferma(.home)
                 ForEach(mosse) { voce in
@@ -267,8 +267,7 @@ struct FilaView: View {
                 }
             }
             if let problema { Section { ProblemBanner(text: problema) } }
-        }
-        .listRowBackground(Theme.surface)
+        }.listRowBackground(Theme.surface) }
         .onBackdrop()
         .environment(\.editMode, .constant(.active))
         .disabled(link.filaApp == nil)
