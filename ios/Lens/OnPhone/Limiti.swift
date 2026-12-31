@@ -8,6 +8,12 @@ struct Limiti: Codable, Sendable, Equatable {
     var impegni = true
     /// ChatGPT può sapere in che città si è.
     var luogo = true
+    /// L'IA può comandare gli occhiali (`OrdiniIA`). nil, com'è in quelli salvati prima che ci fosse: sì.
+    var ordini: Bool?
+    var comanda: Bool {
+        get { ordini ?? true }
+        set { ordini = newValue }
+    }
     private(set) var fatte = 0
     private(set) var giorno = ""
 

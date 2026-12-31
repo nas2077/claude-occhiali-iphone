@@ -29,7 +29,7 @@ const STRADE = ['0' + hex([20, 126], [90, 129], [128, 130], [192, 130], [250, 13
 
 // --- una strada di prova: parte subito e si muove ---
 function parti(meta, mezzo) {
-  const passi = [[450, 'Gira a destra in via Carducci', 'right'], [320, 'Gira a sinistra in corso Magenta', 'left'], [600, 'Prosegui dritto', 'straight'], [0, `Sei arrivato: ${meta}`, 'arrive']]
+  const passi = [[450, 'Via Carducci', 'right'], [320, 'Corso Magenta', 'left'], [600, 'Sempre dritto', 'straight'], [0, 'Sei arrivato', 'arrive']]
   viaggio = { meta, passi, i: 0, resta: passi[0][0], passo: mezzo === 'piedi' ? 14 : mezzo === 'auto' ? 60 : 32, mezzo }
   campo(C.percorso, hex(...GIRO)); lista(C.via, STRADE)
   avanza()
@@ -38,7 +38,7 @@ function avanza() {
   if (!viaggio) return
   const v = viaggio, [, dire, verso] = v.passi[v.i], poi = v.passi[v.i + 1], tutto = v.resta + v.passi.slice(v.i + 1).reduce((s, p) => s + p[0], 0)
   const durata = Math.max(1, Math.ceil(tutto / (v.mezzo === 'piedi' ? 78 : v.mezzo === 'auto' ? 420 : 230)))
-  campo(C.strada, [v.resta ? `${v.resta} m` : 'Arrivo', dire, tutto ? `${(tutto / 1000).toFixed(1).replace('.', ',')} km · ${durata} min · ${orario(minuti() + durata)}` : '', poi ? poi[1] : '', v.meta, verso, ...(v.mezzo === 'piedi' ? ['0'] : [])].join('\x1f'))
+  campo(C.strada, [v.resta ? `${v.resta} m` : 'Arrivo', dire, tutto ? `${orario(minuti() + durata)} · ${durata} min` : '', poi ? poi[1] : '', v.meta, verso, ...(v.mezzo === 'piedi' ? ['0'] : [])].join('\x1f'))
   const n = Math.min(v.i, 2), [[x, y], [X, Y]] = [GIRO[n], GIRO[n + 1]], f = v.i > 2 ? 1 : 1 - v.resta / v.passi[v.i][0]
   campo(C.posa, hex([x + (X - x) * f, y + (Y - y) * f, n === 1 ? 0 : 127, n === 1 ? 127 : 0]))
   if (!v.resta) { if (v.i === v.passi.length - 1) { if (!v.fine) v.fine = setTimeout(basta, 6000); return } v.i++; v.resta = v.passi[v.i][0]; return }
@@ -127,6 +127,9 @@ $('claude').onclick = () => { o.tasto(2, 0); $('testo').focus({ preventScroll: t
 $('casa').onclick = casa
 const MESSAGGI = [['WhatsApp', 'Filippo', 'Ci vediamo alle otto davanti al cinema?'], ['Messaggi', 'Mamma', 'Hai mangiato? Chiamami quando puoi'], ['WhatsApp', 'Marco', 'Porta il gelato, il resto lo faccio io']]
 let quale = 0; $('avviso').onclick = () => avvisa(...MESSAGGI[quale++ % 3])
+const BRANO = 'Buonasera a tutti. Oggi vi racconto come è nato questo progetto, e perché è durato tre anni.\nTutto comincia da una domanda semplice: si può leggere un discorso senza abbassare mai gli occhi? La risposta è sì, se le parole stanno dove guardi.\nGira la rotella per andare avanti e indietro, toccala per fermarti.'
+$('leggi').onclick = () => { const a = byte.encode('Discorso'), b = byte.encode(BRANO), m = new Uint8Array(o.memory.buffer, o.parole(), 4096); m.set(a); m.set(b, a.length); o.leggio(a.length, b.length, 140, 22) }
+let cifre = 0; $('cifre').onclick = () => { cifre = (cifre + 1) % 3; o.cifre(cifre); $('cifre').textContent = `Numeri: ${['alti', 'pieni', 'tondi'][cifre]}` }
 $('domanda').onsubmit = (e) => { e.preventDefault(); invia() }
 
 // --- la strada fuori fuoco dietro le lenti ---

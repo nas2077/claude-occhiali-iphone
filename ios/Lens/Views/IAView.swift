@@ -223,6 +223,8 @@ private struct SicurePannello: View {
         GroupName("Limiti")
         Panel {
             RigaScelta(titolo: "Domande al giorno", sotto: limiti.alGiorno == nil ? "" : "Oggi \(limiti.fatteOggi())", scelta: $limiti.alGiorno, voci: [(nil, "Senza limite", nil), (20, "20", nil), (50, "50", nil), (100, "100", nil)])
+            Rule()
+            Toggle(isOn: $limiti.comanda) { Text("Può comandare gli occhiali").fontWeight(.medium) }
             if conti.quale == .chatgpt {
                 Rule()
                 Toggle(isOn: $limiti.impegni) { Text("Può vedere i tuoi impegni").fontWeight(.medium) }

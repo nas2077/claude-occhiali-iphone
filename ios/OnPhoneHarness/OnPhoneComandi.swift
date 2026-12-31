@@ -47,6 +47,36 @@ import Foundation
         try same(vecchio.limiti, nil)
     }
 
+    await test("ordini: l'IA li scrive fra parentesi, e sulla lente non si vedono") {
+        let casi: [(String, String, [String])] = [
+            ("Fatto, è più bassa. [occhiali: luminosità al 40]", "Fatto, è più bassa.", ["luminosità al 40"]),
+            ("La più vicina è Da Michele [occhiali: portami in Via Roma 3, Milano], a 400 metri.", "La più vicina è Da Michele, a 400 metri.", ["portami in Via Roma 3, Milano"]),
+            ("[[Occhiali: rispondi a voce]]", "", ["rispondi a voce"]),
+            ("Ecco.\n[occhiali: timer di 10 minuti", "Ecco.", ["timer di 10 minuti"]),
+            ("Gli occhiali [quelli nuovi] sono leggeri.", "Gli occhiali [quelli nuovi] sono leggeri.", []),
+            ("a [occhiali: uno] b [occhiali: due] c [occhiali: tre] d [occhiali: quattro]", "a b c d", ["uno", "due", "tre"]),
+        ]
+        for (risposta, parole, ordini) in casi {
+            let r = OrdiniIA.separa(risposta)
+            try same(r.parole, parole, risposta); try same(r.ordini, ordini, risposta)
+        }
+    }
+
+    await test("ordini: ognuno di quelli insegnati all'IA è un comando vero") {
+        let insegnati = OrdiniIA.nota.components(separatedBy: "[occhiali: ").dropFirst().compactMap { $0.components(separatedBy: "]").first }
+        try same(insegnati.count, 10)
+        // Il timer e la strada li capiscono le regole comuni (prompts.json), gli altri `Comando`.
+        for ordine in insegnati where !ordine.hasPrefix("timer") && !ordine.hasPrefix("portami") && !ordine.hasPrefix("ferma") {
+            try expect(Comando(ordine) != nil, "«\(ordine)» non è un comando")
+        }
+    }
+
+    await test("limiti: comandare gli occhiali è di serie, anche in quelli salvati prima") {
+        try expect(Limiti().comanda, "di serie")
+        let prima = try JSONDecoder().decode(Limiti.self, from: Data(#"{"impegni":true,"luogo":false,"fatte":3,"giorno":"2026-12-30"}"#.utf8))
+        try expect(prima.comanda && !prima.luogo, "letti male")
+    }
+
     await test("comandi: una chat riaperta si racconta a Claude con la prossima domanda") {
         try same(PhoneMind.conPrima([], "E domani?"), "E domani?")
         let intera = PhoneMind.conPrima([Battuta(domanda: "Che tempo fa?", risposta: "Piove.")], "E domani?")

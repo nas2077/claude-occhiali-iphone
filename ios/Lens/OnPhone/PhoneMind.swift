@@ -184,10 +184,10 @@ actor PhoneMind {
         case unsorted
     }
 
-    /// relay/server.mjs, `answer`: { answer, from, captured?, timer? }.
-    func answer(_ question: String) async throws -> JSONValue {
-        let now = parts.now()
-        let timed = rules("timerSaid", .string(question))
+    /// Quello che il telefono fa da solo e subito, senza IA e anche senza rete: un timer, un viaggio, un comando per gli occhiali.
+    /// Lo chiede Anas a voce, o l'IA con un ordine. nil se non è niente di questo.
+    private func subito(_ detto: String, _ now: Date) async -> JSONValue? {
+        let timed = rules("timerSaid", .string(detto))
         if !timed.isNothing {
             var made: [String: JSONValue] = ["answer": timed["answer"] ?? "", "from": "timer"]
             if var timer = timed["timer"]?.object {
@@ -197,13 +197,20 @@ actor PhoneMind {
             return .object(made)
         }
         // Parte subito, senza chiedere conferma.
-        let detto = rules("viaggioDetto", .string(question))
-        if let viaggio: Viaggio = detto["ferma"]?.bool == true ? .ferma : detto["meta"]?.string.map({ .vai($0, mezzo: detto["mezzo"]?.string) }) {
+        let via = rules("viaggioDetto", .string(detto))
+        if let viaggio: Viaggio = via["ferma"]?.bool == true ? .ferma : via["meta"]?.string.map({ .vai($0, mezzo: via["mezzo"]?.string) }) {
             return ["answer": .string(fit(await parts.viaggio(viaggio))), "from": "viaggio"]
         }
-        if let comando = Comando(question), let detto = await parts.comando(comando) {
-            return ["answer": .string(fit(detto)), "from": "comando"]
+        if let comando = Comando(detto), let com = await parts.comando(comando) {
+            return ["answer": .string(fit(com)), "from": "comando"]
         }
+        return nil
+    }
+
+    /// relay/server.mjs, `answer`: { answer, from, captured?, timer? }.
+    func answer(_ question: String) async throws -> JSONValue {
+        let now = parts.now()
+        if let fatto = await subito(question, now) { return fatto }
         let limiti = parts.limiti()
         if let basta = limiti.basta(now) { return ["answer": .string(basta), "from": "limite"] }
         if Giornata.chiedeIlPassato(question), let words = await parts.passato(question).map(fit), !words.isEmpty {
@@ -214,11 +221,23 @@ actor PhoneMind {
         if let claude = parts.claude(), claude is ClaudeMio || rules("isCapture", .string(question)).bool != true {
             let prima = riprese
             riprese = []
-            let intera = claude is ClaudeMio ? Self.conPrima(prima, question) : await conContesto(question, now, limiti)
-            let words = fit(try await claude.chiedi(intera))
+            var intera = claude is ClaudeMio ? Self.conPrima(prima, question) : await conContesto(question, now, limiti)
+            if limiti.comanda { intera += OrdiniIA.nota }
+            let (parole, ordini) = OrdiniIA.separa(try await claude.chiedi(intera))
+            var made: [String: JSONValue] = ["from": "general"], fatto: [String] = []
+            if limiti.comanda {
+                for ordine in ordini {
+                    guard let uno = await subito(ordine, now) else { continue }
+                    if let timer = uno["timer"] { made["timer"] = timer }
+                    if let detto = uno["answer"]?.string, !detto.isEmpty { fatto.append(detto) }
+                }
+            }
+            // Senza parole sue, si dice com'è andato l'ordine.
+            let words = fit(parole.isEmpty ? (fatto.isEmpty ? prompts.failed : fatto.joined(separator: ". ")) : parole)
             last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
-            OnPhoneLog.note("ask: claude, \(words.utf8.count) bytes")
-            return ["answer": .string(words), "from": "general"]
+            OnPhoneLog.note("ask: claude, \(words.utf8.count) bytes, \(fatto.count) orders")
+            made["answer"] = .string(words)
+            return .object(made)
         }
         let ai = parts.ai()
         let day = await parts.day()
