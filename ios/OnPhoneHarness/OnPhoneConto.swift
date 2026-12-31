@@ -31,7 +31,9 @@ import Security
     func banco(_ ora: Ora = Ora()) -> (setup: PhoneSetup, conto: ContoChatGPT, defaults: UserDefaults) {
         let web = AITransport.plain
         web.protocolClasses = [Stub.self]
-        let defaults = UserDefaults(suiteName: "lens-onphone-\(UUID().uuidString)")!, keys = KeysInMemory([:])
+        // UserDefaults si può usare da ogni filo, ma il compilatore non lo sa.
+        nonisolated(unsafe) let defaults = UserDefaults(suiteName: "lens-onphone-\(UUID().uuidString)")!
+        let keys = KeysInMemory([:])
         let setup = PhoneSetup(defaults: defaults, keys: keys, meter: freshMeter(), phone: nil, transport: web)
         return (setup, ContoChatGPT(keys: keys, defaults: defaults, transport: web, adesso: { ora.adesso }), defaults)
     }
@@ -102,7 +104,9 @@ import Security
         Stub.lay(.json(["access_token": "accesso-2", "refresh_token": "rinnovo-2", "expires_in": 3600]))
         let tutte = try await withThrowingTaskGroup(of: String.self) { g in
             for _ in 0..<6 { g.addTask { try await conto.chiave().value } }
-            return try await g.reduce(into: Set<String>()) { $0.insert($1) }
+            var viste = Set<String>()
+            for try await una in g { viste.insert(una) }
+            return viste
         }
         try same(tutte, ["accesso-2"])
         try same(Stub.asked.count, 1)
