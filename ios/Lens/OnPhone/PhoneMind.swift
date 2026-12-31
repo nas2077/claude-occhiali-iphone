@@ -25,8 +25,10 @@ actor PhoneMind {
         var settings: @Sendable () -> Settings
         var day: @Sendable () async -> PhoneDay
         var now: @Sendable () -> Date = { Date() }
-        /// Il Claude di Anas, quando è lui che risponde.
-        var claude: @Sendable () -> ClaudeMio? = { nil }
+        /// L'IA collegata col conto di Anas, quando è lei che risponde.
+        var claude: @Sendable () -> (any MenteMia)? = { nil }
+        /// Gli impegni dei prossimi giorni, per chi non ha un calendario suo: chiesti solo quando la domanda parla di impegni.
+        var impegni: @Sendable () async -> [String] = { [] }
         /// Parte verso un posto, o si ferma: quello che c'è da dire sulle lenti.
         var viaggio: @Sendable (Viaggio) async -> String = { _ in "Qui la navigazione non c'è." }
         /// Quello che si è detto in questi giorni, se il life log è acceso: la risposta, o nil se non lo sa lui.
@@ -195,8 +197,9 @@ actor PhoneMind {
             last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
             return ["answer": .string(words), "from": "memory"]
         }
-        if let claude = parts.claude() {
-            let words = fit(try await claude.chiedi(question))
+        // Claude ha i suoi strumenti; con ChatGPT le cose da ricordare le segna l'app.
+        if let claude = parts.claude(), claude is ClaudeMio || rules("isCapture", .string(question)).bool != true {
+            let words = fit(try await claude.chiedi(claude is ClaudeMio ? question : await conContesto(question, now)))
             last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
             OnPhoneLog.note("ask: claude, \(words.utf8.count) bytes")
             return ["answer": .string(words), "from": "general"]
@@ -240,6 +243,18 @@ actor PhoneMind {
         last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
         OnPhoneLog.note("ask: \(made["from"]?.string ?? "general"), \(words.utf8.count) bytes")
         return made
+    }
+
+    /// Quello che ChatGPT non può sapere da solo: che ora è, dove si è, e gli impegni se è di quelli che si parla.
+    private func conContesto(_ question: String, _ now: Date) async -> String {
+        let place = await parts.day().place(now, rules)
+        var sa = ["Adesso: \(now.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Locale(identifier: "it_IT"))))."]
+        if !place.isEmpty { sa.append(place) }
+        if question.range(of: "impegn|appuntament|calendario|agenda|riunion|(cosa|che) (ho|devo|c.è)|sono liber|giornata", options: [.regularExpression, .caseInsensitive]) != nil {
+            let impegni = await parts.impegni()
+            sa.append(impegni.isEmpty ? "Nel calendario non c'è niente nei prossimi sette giorni." : "Calendario, prossimi sette giorni:\n" + impegni.joined(separator: "\n"))
+        }
+        return sa.joined(separator: "\n") + "\n\nDomanda: " + question
     }
 
     private func fit(_ text: String) -> String { rules.text("fitAnswer", .string(text)) }

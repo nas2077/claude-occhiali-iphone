@@ -9,14 +9,16 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
     private let settings: AISettings
     private let keys: any KeyStore
     private let transport: AITransport
+    private let conto: ContoChatGPT?
     private let lock = NSLock()
     /// What each model has refused, so it is found out once and not at every request.
     private var gaps: [String: Set<Gap>] = [:]
 
     private enum Gap: String { case web, effort, schema, json, tools }
 
-    init(_ settings: AISettings, keys: any KeyStore, meter: UsageMeter, transport configuration: URLSessionConfiguration = AITransport.plain) {
+    init(_ settings: AISettings, keys: any KeyStore, meter: UsageMeter, transport configuration: URLSessionConfiguration = AITransport.plain, conto: ContoChatGPT? = nil) {
         self.settings = settings
+        self.conto = conto
         self.keys = keys
         transport = AITransport(configuration, meter: meter)
     }
@@ -59,12 +61,13 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
     /// The names of the models this key may use, from the provider itself. It costs nothing. Asked only when the wearer wants the list.
     func models() async throws -> [String] {
         guard !settings.base.isEmpty else { throw AIError(kind: .settings, message: settings.problem ?? "") }
+        if settings.provider == .chatgpt { return try await conto?.modelli().map(\.id) ?? [] }
         let key = try keys.key(settings.keyName)
         if key == nil, settings.provider != .compatible { throw Self.noKey(settings) }
         let (path, headers): (String, [String: String]) = switch settings.provider {
         case .anthropic: ("/models?limit=1000", ["anthropic-version": ClaudeWire.version].merging(key.map { ["x-api-key": $0.value] } ?? [:]) { $1 })
         case .gemini: ("/models?pageSize=1000", key.map { ["x-goog-api-key": $0.value] } ?? [:])
-        case .openai, .compatible: ("/models", key.map { ["authorization": "Bearer \($0.value)"] } ?? [:])
+        case .openai, .compatible, .chatgpt: ("/models", key.map { ["authorization": "Bearer \($0.value)"] } ?? [:])
         }
         do {
             let made = try await transport.get(settings.base + path, headers, label: settings.provider.label)
@@ -106,6 +109,7 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
 
     private func answer(_ asked: AIRequest, stream: Bool, _ told: @escaping @Sendable (String) -> Void) async throws -> AIReply {
         if let problem = settings.problem { throw AIError(kind: .settings, message: problem) }
+        if settings.provider == .chatgpt { return try await colConto(asked, stream, told) }
         let key = try keys.key(settings.keyName)
         if key == nil, settings.provider != .compatible {
             throw Self.noKey(settings)
@@ -118,6 +122,26 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
         case .gemini: InteractionsWire(base: settings.base, key: key)
         default: CompletionsWire(base: settings.base, key: key)
         }
+        return try await formed(asked, wire, stream, told)
+    }
+
+    /// Col conto ChatGPT: la chiave dura un'ora e la rinnova il conto. Rifiutata, si rinnova una volta e si riprova.
+    private func colConto(_ asked: AIRequest, _ stream: Bool, _ told: @escaping @Sendable (String) -> Void) async throws -> AIReply {
+        guard let conto else { throw Self.noKey(settings) }
+        let key = try await conto.chiave()
+        do {
+            return try await formed(asked, ResponsesWire(base: settings.base, key: key, label: settings.provider.label, conto: true), stream, told)
+        } catch let failure as WireFailure where failure.error.kind == .key {
+            let nuova = try await conto.chiave(invece: key)
+            do {
+                return try await formed(asked, ResponsesWire(base: settings.base, key: nuova, label: settings.provider.label, conto: true), stream, told)
+            } catch let failure as WireFailure where failure.error.kind == .key {
+                throw ContoChatGPT.scaduto
+            }
+        }
+    }
+
+    private func formed(_ asked: AIRequest, _ wire: any AIWire, _ stream: Bool, _ told: @escaping @Sendable (String) -> Void) async throws -> AIReply {
         let made = try await other(asked, wire, stream, told)
         guard let schema = asked.schema, made.stop == .end else { return made }
         let (data, wrong) = JSONForm.object(in: made.text, fitting: schema)
@@ -162,8 +186,10 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
             OnPhoneLog.note("ai: \(user.count - settings.maxInput) characters left out")
             user = "\(user.prefix(head))\n[... some of it left out ...]\n\(user.suffix(settings.maxInput - head))"
         }
+        let conto = settings.provider == .chatgpt
         while true {
-            let without = missing(model)
+            // Gli strumenti dell'app, col conto ChatGPT, si chiedono a parole.
+            let without = missing(model).union(conto ? [.tools] : [])
             let inWords = !asked.tools.isEmpty && without.contains(.tools)
             let strict = asked.schema != nil && !without.contains(.schema)
             let loose = ((asked.schema != nil && !strict) || inWords) && !without.contains(.json)
@@ -179,11 +205,11 @@ final class ProviderClient: AIProvider, @unchecked Sendable {
             }
             if inWords { system += Self.toolsInWords(asked.tools) }
             let one = WireAsk(
-                model: model, system: system, user: user,
+                model: model, system: system, user: user, prima: asked.prima,
                 // What a model thinks before it answers counts towards the most it may write, so there is room for that too.
                 limit: min(asked.maxTokens + (asked.quickly ? 4000 : 25_000), settings.mostOutput),
                 effort: effort, tools: inWords ? [] : asked.tools, searches: asked.webSearches, schema: strict ? asked.schema : nil, json: loose,
-                stream: asked.tools.isEmpty && asked.webSearches == 0 && ((stream && asked.schema == nil) || asked.maxTokens >= 4000)
+                stream: conto || asked.tools.isEmpty && asked.webSearches == 0 && ((stream && asked.schema == nil) || asked.maxTokens >= 4000)
             )
             do {
                 let aloud = stream && asked.schema == nil

@@ -38,14 +38,14 @@ struct ListeningWords: View {
             point("eyeglasses", "L'app ascolta dal microfono degli occhiali. Non usa mai il microfono di questo iPhone, quindi iOS non mostra il segnale del microfono.")
             point("person.2", "Sente te e le persone intorno a te. Avvisale, o chiedi il permesso, dove la legge lo richiede.")
             if alone {
-                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. L'audio non si conserva mai. Il testo resta su questo iPhone solo se accendi Giornata o premi Trascrivi, e Claude ne scrive il riassunto.")
+                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. L'audio non si conserva mai. Il testo resta su questo iPhone solo se accendi Giornata o premi Trascrivi, e la tua IA ne scrive il riassunto.")
                 point("arrow.up.forward", "Dove va il testo: \(PhoneBrain.shared.setup.goes) \(alonePart)")
             } else {
             point("desktopcomputer", "L'audio va al tuo computer, al tuo programma. Lì diventa testo e non viene conservato. Il testo resta lì.")
             point("arrow.up.forward", provider)
             }
             point("hand.raised", "Chi ha fatto l'app non riceve niente e non conserva niente.")
-            point("pause.circle", "Va avanti, anche col telefono bloccato, finché non premi Pausa. Pausa è nella scheda Claude e sugli occhiali. L'interruttore nella scheda Claude lo spegne.")
+            point("pause.circle", "Va avanti, anche col telefono bloccato, finché non premi Pausa. Pausa è nella scheda IA e sugli occhiali. L'interruttore nella scheda IA lo spegne.")
         }
         .task(id: relayAddress) {
             await WakePhrase.shared.learnName()
@@ -81,10 +81,10 @@ struct ListeningConsentView: View {
     var body: some View {
         NavigationStack {
             Modulo {
-                Section { Text("L'app può ascoltare attraverso gli occhiali?").font(Theme.heading) }
+                Text("L’app può ascoltare attraverso gli occhiali?").font(.title.weight(.semibold)).padding(.horizontal, 6).padding(.bottom, 4)
                 ListeningWords()
                 Section {
-                    NavigationLink("Informativa sulla privacy") { PrivacyView() }
+                    NavigationLink { PrivacyView() } label: { RowLabel(symbol: "doc.text", title: "Informativa sulla privacy") }
                 }
             }
             .onBackdrop()
@@ -95,7 +95,7 @@ struct ListeningConsentView: View {
                 VStack(spacing: 10) {
                     Button("Inizia ad ascoltare") { ListeningAsk.shared.agree() }.buttonStyle(SignalButton())
                     Button("Non ora") { dismiss() }.buttonStyle(QuietButton())
-                    Text("Non si ascolta niente finché non accetti. Puoi avviarlo più tardi nella scheda Claude.")
+                    Text("Non si ascolta niente finché non accetti. Puoi avviarlo più tardi nella scheda IA.")
                         .font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 18).padding(.vertical, 12)

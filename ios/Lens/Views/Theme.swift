@@ -160,7 +160,7 @@ struct RowLabel: View {
     var body: some View {
         HStack(spacing: 14) {
             if let symbol {
-                Image(systemName: symbol)
+                Segno(symbol)
                     .font(.body.weight(.medium))
                     .foregroundStyle(Theme.signal)
                     .frame(width: 26)
@@ -193,8 +193,7 @@ struct SignalButton: ButtonStyle {
             .foregroundStyle(Theme.sopra)
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(colour.opacity(enabled ? 1 : 0.35), in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .modifier(SottoIlDito(preso: configuration.isPressed, stringe: true))
     }
 }
 
@@ -210,8 +209,7 @@ struct QuietButton: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.line))
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .modifier(SottoIlDito(preso: configuration.isPressed, stringe: true))
     }
 }
 

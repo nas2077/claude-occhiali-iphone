@@ -524,8 +524,9 @@ struct SettingsView: View {
 
     var body: some View {
         Modulo {
-            desktopSection
-            if !alone {
+            if alone {
+                Section { NavigationLink { PhoneSetupView() } label: { RowLabel(symbol: "globe", title: "Lingue e voce", detail: "Traduzione, parlato e schede") } }
+            } else {
                 meetingsSection
                 dashboardSection
                 broughtSection
@@ -534,6 +535,7 @@ struct SettingsView: View {
             termsSection
             shortcutsSection
             privacySection
+            desktopSection
         }
         .onBackdrop()
         .navigationTitle("Avanzate").navigationBarTitleDisplayMode(.inline)
@@ -547,10 +549,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var desktopSection: some View {
         Section {
-            NavigationLink { BrainModeView() } label: { LabeledContent("Chi pensa per Occhiali", value: alone ? "Questo telefono" : "Il mio computer") }
-            if alone { NavigationLink("Questo telefono") { PhoneSetupView() } }
-        } footer: {
-            if alone { Text("La tua chiave IA, le lingue, le schede e i costi sono in Questo telefono.") }
+            NavigationLink { BrainModeView() } label: { RowLabel(symbol: "iphone", title: "Dove lavora l’app", detail: alone ? "Su questo telefono" : "Sul tuo computer") }
         }
         if !alone { relaySection }
     }
@@ -601,7 +600,7 @@ struct SettingsView: View {
         } header: {
             Text("Schermata")
         } footer: {
-            Text(alone ? "Calendario, promemoria e meteo vanno da questo telefono agli occhiali. Il nome della tua città e il meteo accompagnano le domande al tuo fornitore di IA, se ne hai impostato uno. Calendario e promemoria no. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe. Si aggiorna mentre l’app è aperta o collegata agli occhiali." : "L’app manda al tuo computer i prossimi impegni, i promemoria, il meteo col nome della tua città e la batteria di questo telefono, così gli occhiali possono mostrarli. Il tuo computer può usarli quando chiede qualcosa per te al tuo fornitore di IA. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe, e durante un percorso anche al tuo computer per le strade intorno a te. Si aggiorna mentre l’app è aperta o sta registrando.")
+            Text(alone ? "Calendario, promemoria e meteo vanno da questo telefono agli occhiali. Il nome della tua città e il meteo accompagnano le domande alla tua IA. Calendario e promemoria no. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe. Si aggiorna mentre l’app è aperta o collegata agli occhiali." : "L’app manda al tuo computer i prossimi impegni, i promemoria, il meteo col nome della tua città e la batteria di questo telefono, così gli occhiali possono mostrarli. Il tuo computer può usarli quando chiede qualcosa per te al tuo fornitore di IA. La tua posizione va a Open-Meteo, arrotondata al chilometro, e ad Apple Mappe, e durante un percorso anche al tuo computer per le strade intorno a te. Si aggiorna mentre l’app è aperta o sta registrando.")
         }
     }
 
@@ -644,22 +643,21 @@ struct SettingsView: View {
     @ViewBuilder
     private var termsSection: some View {
         Section {
-            TextEditor(text: $terms)
-                .frame(minHeight: 110)
+            TextField("Un nome per riga", text: $terms, axis: .vertical).lineLimit(2...10)
                 .autocorrectionDisabled()
             Button("Salva nomi e termini") { Task { await saveTerms() } }
             if !termsStatus.isEmpty { Text(termsStatus).font(.callout) }
         } header: {
             Text("Nomi e termini")
         } footer: {
-            Text(alone ? "Uno per riga: persone, prodotti, nomi di progetti. La trascrizione vocale ci fa attenzione. Vengono inviati quando il tuo fornitore di IA traduce qualcosa o prepara una scheda." : "Uno per riga: persone, prodotti, nomi di progetti. La trascrizione e il riassunto usano questa lista per scriverli giusti.")
+            Text(alone ? "Persone, posti, progetti: così la voce li scrive giusti." : "Uno per riga: persone, prodotti, nomi di progetti. La trascrizione e il riassunto usano questa lista per scriverli giusti.")
         }
     }
 
     @ViewBuilder
     private var shortcutsSection: some View {
         Section("Comandi rapidi") {
-            Text("“Avvia appunti riunione”, “Ferma appunti riunione”, “Guida verso” e “Chiedi a Occhiali” sono nell’app Comandi. Assegnane uno al tasto Azione in Impostazioni > Tasto Azione > Comando rapido.")
+            Text("«Guida verso» e «Chiedi a Occhiali» sono nell’app Comandi. Puoi metterne uno sul tasto Azione dell’iPhone.")
                 .font(.callout)
         }
     }
@@ -667,8 +665,8 @@ struct SettingsView: View {
     @ViewBuilder
     private var privacySection: some View {
         Section("Privacy") {
-            NavigationLink("Cosa fa l’ascolto") { ListeningReadView() }
-            NavigationLink("Privacy") { PrivacyView() }
+            NavigationLink { ListeningReadView() } label: { RowLabel(symbol: "ear", title: "Cosa fa l’ascolto") }
+            NavigationLink { PrivacyView() } label: { RowLabel(symbol: "hand.raised", title: "Informativa completa") }
         }
     }
 

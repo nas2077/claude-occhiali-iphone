@@ -7,8 +7,9 @@ import subprocess,re,sys
 R=subprocess.run(["git","rev-parse","--show-toplevel"],capture_output=True,text=True).stdout.strip()
 def run(*a): return subprocess.run(['git','-C',R,*a],capture_output=True).stdout
 for q,c in (('base','a8f6dfe'),('nostro',None)):
-    nomi=run('ls-tree','-r','--name-only',c or 'HEAD','ios/Lens').decode().split('\n'); out=[]
+    nomi=run(*(['ls-tree','-r','--name-only',c,'ios/Lens'] if c else ['ls-files','ios/Lens'])).decode().split('\n'); out=[]
     for f in nomi:
+        if not c and not __import__('os').path.exists(R+'/'+f): continue
         if not f.endswith('.swift') or not re.search(sys.argv[1],f): continue
         t=(run('show',c+':'+f).decode('utf8') if c else open(R+'/'+f,encoding='utf8').read()).replace('\r\n','\n')
         t=re.sub(r'^import Foundation$','import Foundation; import FoundationNetworking; import Observation',t,count=1,flags=re.M)

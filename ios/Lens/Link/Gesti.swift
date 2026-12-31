@@ -13,7 +13,7 @@ enum Azione: UInt8, CaseIterable, Sendable, Identifiable {
     func nome(per gesto: Gesto) -> String {
         switch self {
         case .solito: gesto.solito
-        case .claude: "Chiama Claude"
+        case .claude: "Chiama l’IA"
         case .ora: "Schermata dell’ora"
         case .app: "Fila delle app"
         case .strada: "Strada"
@@ -32,7 +32,7 @@ enum Azione: UInt8, CaseIterable, Sendable, Identifiable {
     var segno: String {
         switch self {
         case .solito: "circle.dashed"
-        case .claude: "sparkle"
+        case .claude: "claude"
         case .ora: "clock"
         case .app: "square.grid.2x2"
         case .strada: "location.north.fill"
@@ -118,7 +118,7 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .testi: "Testi"
         case .app: "Le mie app"
         case .impostazioni: "Impostazioni"
-        case .claude: "Claude"
+        case .claude: "IA"
         case .traduci: "Traduci"
         }
     }
@@ -134,7 +134,7 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .testi: "text.alignleft"
         case .app: "square.grid.2x2"
         case .impostazioni: "gearshape"
-        case .claude: "sparkle"
+        case .claude: "claude"
         case .traduci: "bubble.left.and.bubble.right"
         }
     }

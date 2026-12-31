@@ -4,7 +4,13 @@ import UIKit
 // Misura i movimenti di iOS mentre iOS li fa: apre pagine, fogli e interruttori veri e legge le molle che il sistema
 // mette sui livelli (solo proprietà pubbliche di Core Animation), più la posizione vista a ogni fotogramma.
 
-@main final class Misura: UIResponder, UIApplicationDelegate {
+@main final class Avvio: UIResponder, UIApplicationDelegate {
+    func application(_ app: UIApplication, configurationForConnecting una: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: una.role); c.delegateClass = Misura.self; return c
+    }
+}
+
+@MainActor final class Misura: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var righe: [[String: Any]] = []
     private var viste = Set<String>()
@@ -14,13 +20,26 @@ import UIKit
     private weak var seguita: UIView?
     private var strada: [[Double]] = []
 
-    func application(_ app: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        let w = UIWindow(frame: UIScreen.main.bounds)
+    func scene(_ scena: UIScene, willConnectTo una: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scena = scena as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: scena)
         w.rootViewController = UIViewController()
         w.makeKeyAndVisible()
         window = w
         Task { @MainActor in await tutto() }
-        return true
+    }
+
+    /// Si salva dopo ogni prova; i numeri senza fine non stanno in un JSON.
+    private func salva(_ fine: Bool = false) {
+        func pulita(_ v: Any) -> Any {
+            if let d = v as? Double { return d.isFinite ? d : -1.0 }
+            if let g = v as? CGFloat { return g.isFinite ? Double(g) : -1.0 }
+            return v
+        }
+        let dove = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let tutte = righe.map { $0.mapValues(pulita) }
+        if let dati = try? JSONSerialization.data(withJSONObject: tutte, options: [.prettyPrinted, .sortedKeys]) { try? dati.write(to: dove.appendingPathComponent("misure.json")) }
+        if fine { try? Data().write(to: dove.appendingPathComponent("fine")) }
     }
 
     @objc private func passo(_ link: CADisplayLink) {
@@ -62,7 +81,8 @@ import UIKit
         inizio = CACurrentMediaTime()
         fai()
         try? await Task.sleep(for: .seconds(secondi))
-        if !strada.isEmpty { righe.append(["prova": nome, "strada": strada]) }
+        if !strada.isEmpty { righe.append(["prova": nome, "strada": strada.map { $0.map { $0.isFinite ? $0 : -1 } }]) }
+        salva()
     }
 
     private func pagina(_ c: UIColor, _ t: String) -> UIViewController {
@@ -123,8 +143,6 @@ import UIKit
         }
         for (n, d, b) in [("interactiveSpring", 0.15, 0.14), ("spring()", 0.5, 0.0)] { righe.append(["prova": "SwiftUI \(n)", "durata": d, "rimbalzo": b]) }
 
-        let dove = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("misure.json")
-        try? JSONSerialization.data(withJSONObject: righe, options: [.prettyPrinted, .sortedKeys]).write(to: dove)
-        print("MISURE PRONTE \(righe.count)")
+        salva(true)
     }
 }

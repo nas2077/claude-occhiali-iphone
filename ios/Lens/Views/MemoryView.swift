@@ -410,7 +410,7 @@ struct MemoryView: View {
         Panel {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Niente di registrato").font(Theme.label).foregroundStyle(Theme.testo)
-                Text("Registra una riunione, o accendi l’ascolto di tutto il giorno nella scheda Claude. Il riassunto del giorno compare qui: di cosa si è parlato, cosa hai detto di fare, cosa hanno detto di fare gli altri e chi c’era. I giorni col puntino hanno qualcosa.")
+                Text("Registra una riunione, o accendi l’ascolto di tutto il giorno nella scheda IA. Il riassunto del giorno compare qui: di cosa si è parlato, cosa hai detto di fare, cosa hanno detto di fare gli altri e chi c’era. I giorni col puntino hanno qualcosa.")
                     .font(.footnote).foregroundStyle(Theme.dim)
             }
         }

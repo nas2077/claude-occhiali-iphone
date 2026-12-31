@@ -7,6 +7,8 @@ struct AISettings: Codable, Sendable, Equatable {
         case anthropic, openai, gemini
         /// Any server that speaks OpenAI's Chat Completions: Ollama, LM Studio, llama.cpp, many hosted ones.
         case compatible
+        /// ChatGPT col conto di Anas: si entra col suo abbonamento (`ContoChatGPT`), senza chiavi.
+        case chatgpt
 
         var label: String {
             switch self {
@@ -14,6 +16,7 @@ struct AISettings: Codable, Sendable, Equatable {
             case .openai: "OpenAI"
             case .gemini: "Gemini"
             case .compatible: "Il server IA"
+            case .chatgpt: "ChatGPT"
             }
         }
     }
@@ -49,7 +52,7 @@ struct AISettings: Codable, Sendable, Equatable {
     }
 
     var canSearch: Bool { provider == .anthropic || (search && provider != .compatible) }
-    var leastEffort: String { quickEffort.nonEmpty ?? [.openai: "low", .gemini: "minimal"][provider] ?? "" }
+    var leastEffort: String { quickEffort.nonEmpty ?? [.openai: "low", .chatgpt: "low", .gemini: "minimal"][provider] ?? "" }
     /// The least time a request is given: a server of one's own can need longer than a caller would wait for Claude.
     var leastSeconds: Double { Double(quickSeconds ?? (provider == .compatible ? 20 : 0)) }
     var mostOutput: Int { maxOutput ?? (provider == .compatible ? 8192 : 32_000) }
@@ -57,7 +60,7 @@ struct AISettings: Codable, Sendable, Equatable {
     var base: String {
         switch provider {
         case .anthropic: "https://api.anthropic.com/v1"
-        case .openai: "https://api.openai.com/v1"
+        case .openai, .chatgpt: "https://api.openai.com/v1"
         case .gemini: "https://generativelanguage.googleapis.com/v1beta"
         case .compatible: Self.address(baseURL) ?? ""
         }

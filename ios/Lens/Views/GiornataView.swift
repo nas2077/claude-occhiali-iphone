@@ -26,7 +26,7 @@ struct GiornataView: View {
                 if let problema = viva.problema { Text(problema).font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6) }
                 daRicordare(momenti)
                 if mostrati.isEmpty {
-                    Text(momenti.isEmpty ? (viva.attiva ? "Ancora niente." : "Accendi l’ascolto e quello che dici\ndiventa la tua giornata.") : "Niente con queste parole.\nPremi la freccia per chiederlo a Claude.")
+                    Text(momenti.isEmpty ? (viva.attiva ? "Ancora niente." : "Accendi l’ascolto e quello che dici\ndiventa la tua giornata.") : "Niente con queste parole.\nPremi la freccia per chiederlo a \(ContiIA.shared.nome).")
                         .multilineTextAlignment(.center).foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 36)
                 } else {
                     GroupName("Momenti")
@@ -113,7 +113,7 @@ struct GiornataView: View {
         HStack(spacing: 8) {
             TextField("Cerca o chiedi", text: $scritto).focused($scrive).submitLabel(.send).onSubmit(manda)
             Button(action: manda) { Image(systemName: "arrow.up").font(.headline).foregroundStyle(Theme.sopra).frame(width: 44, height: 44).background(Theme.signal, in: Circle()) }
-                .accessibilityLabel("Chiedi a Claude")
+                .accessibilityLabel("Chiedi a \(ContiIA.shared.nome)")
         }
         .padding(.leading, 20).padding(5)
         .background(Theme.surface, in: Capsule())

@@ -32,6 +32,8 @@ struct AIRequest: Sendable {
     var tier: Tier
     var system: String
     var user: String
+    /// Quello che ci si è detti prima, dal più vecchio (solo ChatGPT: Claude se lo ricorda da sé).
+    var prima: [Battuta] = []
     var maxTokens: Int
     /// Answer straight away, thinking not at all or as little as it can.
     var quickly = false
@@ -45,6 +47,12 @@ struct AIRequest: Sendable {
     /// For each try, from the first byte sent to the last one read.
     var timeout: Duration = .seconds(8)
     var retries = 0
+}
+
+/// Una domanda con la sua risposta.
+struct Battuta: Sendable, Equatable {
+    var domanda: String
+    var risposta: String
 }
 
 struct AIUsage: Sendable, Equatable, Codable {

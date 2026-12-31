@@ -18,7 +18,7 @@ struct FirstChoiceView: View {
                             .foregroundStyle(Theme.dim)
                     }
                     Section {
-                        choice("iphone", "Su questo telefono", "Non serve altro. Usa la tua chiave IA, o gratis il modello di Apple su questo iPhone.") {
+                        choice("iphone", "Su questo telefono", "Non serve altro. Usa l’IA che colleghi, o gratis il modello di Apple.") {
                             Task {
                                 problem = await BrainSwitch.to(.phone)
                                 if problem == nil { step = .phone }
@@ -76,19 +76,19 @@ struct BrainModeView: View {
         Modulo {
             Section {
                 row(.relay, "desktopcomputer", "Il mio computer", relayAddress.isEmpty ? "Un programma sul tuo computer. Non ha ancora un indirizzo." : "Il programma sul tuo computer.")
-                row(.phone, "iphone", "Su questo telefono", PhoneBrain.possible ? "Con la tua chiave IA, o gratis con il modello di Apple." : "Serve iOS 26 o successivo.")
+                row(.phone, "iphone", "Su questo telefono", PhoneBrain.possible ? "Con l’IA che hai collegato." : "Serve iOS 26 o successivo.")
                     .disabled(!PhoneBrain.possible)
                 if working { ProgressView() }
                 if let problem { Text(problem).font(.callout) }
             } footer: {
-                Text("Cambiando non si perde niente. Il tuo computer tiene quello che ha, l'app si ricorda l'indirizzo, e la chiave IA con le sue impostazioni resta su questo telefono.")
+                Text("Cambiando non si perde niente. Il tuo computer tiene quello che ha, l'app si ricorda l'indirizzo, e l’IA collegata resta su questo telefono.")
             }
             if mode == .phone {
-                Section { NavigationLink("Configura questo telefono") { PhoneSetupView() } }
+                Section { NavigationLink { PhoneSetupView() } label: { RowLabel(symbol: "globe", title: "Lingue e voce") } }
             }
             Section("Su questo telefono") {
                 can("Hey Claude o la tua frase, con la risposta sugli occhiali")
-                can("Domande scritte o fatte dagli occhiali, con un'occhiata al web se il tuo fornitore di IA lo permette")
+                can("Domande scritte o fatte dagli occhiali, anche cercando sul web")
                 can("Timer, e cose da fare in Promemoria di Apple")
                 can("Traduzione dalle lingue che scegli, e come rispondere")
                 can("La schermata con meteo, calendario e Promemoria")

@@ -106,7 +106,7 @@ struct Tessera: View {
         VStack(spacing: 8) {
             quadro
                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                .overlay { Image(systemName: segno).font(.system(size: 25, weight: .medium)).foregroundStyle(Theme.testo) }
+                .overlay { Segno(segno, lato: 27).font(.system(size: 25, weight: .medium)).foregroundStyle(Theme.testo) }
             Text(nome).font(.footnote.weight(.medium)).foregroundStyle(Theme.testo).lineLimit(1).minimumScaleFactor(0.8)
         }
         .contentShape(Rectangle())
@@ -121,11 +121,75 @@ struct Tessera: View {
     }
 }
 
-/// Un modulo di iOS con le righe del colore delle nostre schede.
+/// Un segno per nome: quelli di Apple, o il logo vero di un'IA.
+struct Segno: View {
+    let nome: String
+    var lato: CGFloat
+    init(_ nome: String, lato: CGFloat = 20) { (self.nome, self.lato) = (nome, lato) }
+    var body: some View {
+        if IA(rawValue: nome) != nil { Image(nome).resizable().scaledToFit().frame(width: lato, height: lato) } else { Image(systemName: nome) }
+    }
+}
+
+/// Le stesse `Section` di un modulo di iOS, disegnate con le nostre schede: così ogni pagina è uguale alle altre.
 struct Modulo<Righe: View>: View {
     @ViewBuilder var righe: Righe
     var body: some View {
-        Form { Group { righe }.listRowBackground(Theme.surface) }
+        if #available(iOS 18, *) {
+            Screen { ForEach(sections: righe) { Sezione(una: $0) } }.buttonStyle(RigaTasto())
+        } else {
+            Form { Group { righe }.listRowBackground(Theme.surface) }
+        }
+    }
+
+    @available(iOS 18, *)
+    private struct Sezione: View {
+        let una: SectionConfiguration
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                if !una.header.isEmpty { una.header.font(Theme.label).foregroundStyle(Theme.testo).padding(.top, 10).padding(.leading, 6).accessibilityAddTraits(.isHeader) }
+                if !una.content.isEmpty {
+                    Panel {
+                        ForEach(una.content) { riga in
+                            if riga.id != una.content.first?.id { Rule() }
+                            riga.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                if !una.footer.isEmpty { una.footer.font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6).padding(.bottom, 4) }
+            }
+        }
+    }
+}
+
+/// Un tasto dentro una scheda: tutta la riga si preme.
+private struct RigaTasto: ButtonStyle {
+    @Environment(\.isEnabled) private var attivo
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.fontWeight(.medium)
+            .foregroundStyle(configuration.role == .destructive ? Theme.alarm : Theme.testo)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+            .opacity(attivo ? 1 : 0.4)
+            .modifier(SottoIlDito(preso: configuration.isPressed))
+    }
+}
+
+/// Una riga o una tessera che si preme: si scurisce subito e torna con la molla di Apple.
+struct Premuto: ButtonStyle {
+    var stringe = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(SottoIlDito(preso: configuration.isPressed, stringe: stringe))
+    }
+}
+
+struct SottoIlDito: ViewModifier {
+    let preso: Bool
+    var stringe = false
+    @Environment(\.accessibilityReduceMotion) private var fermo
+    func body(content: Content) -> some View {
+        content.opacity(preso ? 0.55 : 1).scaleEffect(preso && stringe && !fermo ? 0.94 : 1)
+            // Al tocco è immediato; al rilascio torna piano, come nei tasti di sistema.
+            .animation(preso ? .snappy(duration: 0.12) : .smooth(duration: 0.35), value: preso)
     }
 }
 
@@ -138,7 +202,7 @@ struct Interruttore: ToggleStyle {
         @Environment(\.isEnabled) private var attivo
 
         var body: some View {
-            Button { withAnimation(.spring(duration: 0.3, bounce: 0.25)) { voce.isOn.toggle() } } label: {
+            Button { withAnimation(.snappy) { voce.isOn.toggle() } } label: {
                 HStack(spacing: 14) {
                     voce.label.frame(maxWidth: .infinity, alignment: .leading)
                     Capsule().fill(voce.isOn ? Theme.signal : Theme.tacca)
@@ -220,7 +284,7 @@ private struct FoglioScelta<Valore: Hashable>: View {
                             let presa = voce.valore == scelta
                             Button { scelta = voce.valore; chiudi() } label: {
                                 HStack(spacing: 14) {
-                                    if let segno = voce.segno { Image(systemName: segno).frame(width: 26) }
+                                    if let segno = voce.segno { Segno(segno).frame(width: 26) }
                                     Text(voce.nome).fontWeight(presa ? .semibold : .regular)
                                     Spacer(minLength: 8)
                                     if presa { Image(systemName: "checkmark").fontWeight(.semibold) }
@@ -251,7 +315,7 @@ struct Linguette<Valore: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(voci, id: \.valore) { voce in
                 let presa = voce.valore == scelta
-                Button { withAnimation(.spring(duration: 0.35, bounce: 0.2)) { scelta = voce.valore } } label: {
+                Button { withAnimation(.snappy) { scelta = voce.valore } } label: {
                     Text(voce.nome).font(.subheadline.weight(presa ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(presa ? Theme.testo : Theme.dim)
                         .frame(maxWidth: .infinity, minHeight: 42)

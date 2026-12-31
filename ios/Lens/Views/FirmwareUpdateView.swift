@@ -75,7 +75,7 @@ private struct DesktopInstallView: View {
             }
 
             Section {
-                NavigationLink("Installa senza il tuo computer") { FirstInstallView() }
+                NavigationLink { FirstInstallView() } label: { RowLabel(title: "Installa senza il tuo computer") }
             } footer: {
                 Text("Crea il pacchetto su questo telefono, dalla versione pubblicata e dal file di RayNeo.")
             }

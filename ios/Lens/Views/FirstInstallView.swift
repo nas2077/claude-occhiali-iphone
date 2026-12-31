@@ -183,7 +183,10 @@ struct FirstInstallView: View {
 struct InstallWarningSection: View {
     var body: some View {
         Section {
-            Label(FirstInstall.firstWarning, systemImage: "exclamationmark.triangle.fill").font(.callout.weight(.semibold)).foregroundStyle(Theme.alarm)
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm).frame(width: 26).accessibilityHidden(true)
+                Text(FirstInstall.firstWarning)
+            }
         }
     }
 }

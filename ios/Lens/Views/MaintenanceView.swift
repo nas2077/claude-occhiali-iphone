@@ -67,7 +67,7 @@ struct MaintenanceView: View {
                     ProblemBanner(text: why) { Task { await check() } }
                 }
                 if let published {
-                    NavigationLink("Altre versioni") { PublishedVersionsView(newest: published) }
+                    NavigationLink { PublishedVersionsView(newest: published) } label: { RowLabel(title: "Altre versioni") }
                 }
             } header: {
                 Text("Firmware")

@@ -10,6 +10,7 @@ struct HostedAppsView: View {
     @State private var desktopSays: String?
     @State private var asking = false
     @State private var filling: HostedApps.App?
+    @AppStorage(BrainMode.key) private var brain = ""
 
     var body: some View {
         Modulo {
@@ -21,14 +22,14 @@ struct HostedAppsView: View {
             }
 
             Section {
-                Button("Scegli un file su questo telefono", systemImage: "folder") { choosing = true }
-                Button("Cerca sul mio computer", systemImage: "desktopcomputer") { Task { await look() } }.disabled(asking)
+                Button { choosing = true } label: { RowLabel(symbol: "folder", title: "Apri un file .rpk", detail: "Il formato delle app di questi occhiali") }
+                if brain != BrainMode.phone.rawValue { Button("Cerca sul mio computer", systemImage: "desktopcomputer") { Task { await look() } }.disabled(asking) }
                 if let desktopSays { Text(desktopSays).font(.footnote).foregroundStyle(Theme.dim) }
                 ForEach(desktop ?? [], id: \.name) { app in
                     Button("Aggiungi \(app.name)", systemImage: "plus") { Task { await store.fetch(app) } }
                 }
             } header: { Text("Aggiungi un'app") } footer: {
-                Text("Un'app è un file .rpk. Il suo codice gira qui sul telefono, e gli occhiali disegnano solo quello che manda. Non ha rete, a meno che tu non consenta un indirizzo qui sotto. Non può mai usare microfono, contatti, foto o posizione. Gli indirizzi in Cina e quelli di RayNeo o TCL sono sempre rifiutati.")
+                Text("Gira chiusa dentro questo telefono: niente microfono, contatti, foto o posizione, e niente rete finché non lo permetti tu.")
             }
 
             ForEach(store.apps) { app in section(app) }

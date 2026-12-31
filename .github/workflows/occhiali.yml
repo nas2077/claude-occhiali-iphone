@@ -85,7 +85,7 @@ jobs:
           plutil -insert UILaunchScreen -dictionary Misura.app/Info.plist; plutil -insert UIDeviceFamily -json '[1]' Misura.app/Info.plist; plutil -insert CADisableMinimumFrameDurationOnPhone -bool YES Misura.app/Info.plist
           codesign -s - Misura.app; wait
           xcrun simctl install "$D" Misura.app; xcrun simctl launch "$D" it.anas.misura
-          for i in $(seq 60); do sleep 2; C=$(xcrun simctl get_app_container "$D" it.anas.misura data); [ -f "$C/Documents/misure.json" ] && break; done
+          for i in $(seq 40); do sleep 2; C=$(xcrun simctl get_app_container "$D" it.anas.misura data); [ -f "$C/Documents/fine" ] && break; done; ls -R "$C/Documents"; for f in ~/Library/Logs/DiagnosticReports/Misura*; do [ -f "$f" ] && head -c 6000 "$f"; done
           cp "$C/Documents/misure.json" . && head -c 3000 misure.json
       - uses: actions/upload-artifact@v4
         with: { name: misure, path: misure.json, retention-days: 14 }
@@ -119,7 +119,7 @@ jobs:
           P
           swift build > ../swift.log 2>&1 || { grep 'error:' ../swift.log | sort -u | head -40; exit 1; }
           cp shared/* .build/debug/; .build/debug/OnPhoneHarness 2> ../prove.log || true
-          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
+          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (conto|giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "prove-${{ matrix.cosa }}", path: prove.log, if-no-files-found: ignore, retention-days: 14 }

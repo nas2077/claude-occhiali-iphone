@@ -60,7 +60,7 @@ struct RegolaView: View {
                 .buttonStyle(.plain)
                 gruppo([(.schermo, "Luce, altezza, distanza, alza la testa"), (.gesti, "Cosa fanno rotella e tempia"), (.voce, "Come lo chiami e cosa ascolta")])
                 gruppo([(.dati, "Calendario, meteo, promemoria"), (.avvisi, "Le notifiche del telefono"), (.aspetto, nil)])
-                gruppo([(.avanzate, "Claude, lingue, nomi, privacy")])
+                gruppo([(.avanzate, "Lingue, nomi, privacy")])
             }
             .navigationTitle("Regola")
             .conPagine()
@@ -227,7 +227,7 @@ struct VoceView: View {
                 Toggle("Ascolta la frase", isOn: Binding(get: { schede.on }, set: { acceso in if acceso { schede.switchOn() } else { schede.on = false } }))
                 Toggle("Manda solo se premo", isOn: Binding(get: { link.confirmBeforeSending }, set: { link.confirmBeforeSending = $0 }))
             } footer: { Text(link.confirmBeforeSending ? "Quello che dici aspetta sulla lente finché non premi la rotella." : "Quello che dici parte dopo tre secondi. Gira la rotella per annullare.") }
-            Section { NavigationLink("Cosa fa l’ascolto") { ListeningReadView() } }
+            Section { NavigationLink { ListeningReadView() } label: { RowLabel(symbol: "ear", title: "Cosa fa l’ascolto") } }
         }
         .onBackdrop()
         .navigationTitle("Voce").navigationBarTitleDisplayMode(.inline)

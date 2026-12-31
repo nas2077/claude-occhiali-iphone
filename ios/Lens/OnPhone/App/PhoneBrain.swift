@@ -32,10 +32,23 @@ final class PhoneBrain: LensBrain {
             ai: { setup.ai() }, translation: PhoneTranslation(),
             settings: { setup.mind(phrase: AssistantName.typedPhrase()) },
             day: { await DashboardFeed.shared.phoneDay() },
-            claude: { setup.claude },
+            claude: { setup.mente },
+            impegni: { Self.impegni() },
             viaggio: { await Navigator.shared.viaggia($0) },
             passato: { await GiornataViva.shared.perVoce($0) }
         ))
+    }
+
+    /// I prossimi sette giorni del calendario, se l'app può leggerlo.
+    private static func impegni() -> [String] {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        let store = EKEventStore(), adesso = Date()
+        let presi = store.events(matching: store.predicateForEvents(withStart: adesso, end: adesso.addingTimeInterval(7 * 86_400), calendars: nil))
+        let stile = Date.FormatStyle(locale: Locale(identifier: "it_IT")).weekday(.wide).day().month(.wide)
+        return presi.prefix(40).map { uno in
+            let quando = uno.startDate.formatted(stile) + (uno.isAllDay ? "" : " alle " + uno.startDate.formatted(Date.FormatStyle(locale: Locale(identifier: "it_IT")).hour().minute()))
+            return "- \(quando): \(uno.title ?? "impegno")" + ((uno.location?.isEmpty ?? true) ? "" : ", \(uno.location!.prefix(60))")
+        }
     }
 
     // MARK: Leave to turn speech into text

@@ -27,6 +27,7 @@ final class Stub: URLProtocol, @unchecked Sendable {
         var url: String
         var headers: [String: String]
         var body: JSONValue
+        var testo = ""
         var at = Date()
     }
 
@@ -55,7 +56,7 @@ final class Stub: URLProtocol, @unchecked Sendable {
         }
         let headers = (request.allHTTPHeaderFields ?? [:]).reduce(into: [:]) { $0[$1.key.lowercased()] = $1.value }
         let answer = Self.lock.withLock {
-            Self.kept.append(Asked(url: request.url?.absoluteString ?? "", headers: headers, body: JSONValue(body) ?? .null))
+            Self.kept.append(Asked(url: request.url?.absoluteString ?? "", headers: headers, body: JSONValue(body) ?? .null, testo: String(decoding: body, as: UTF8.self)))
             if let player = Self.player { return player(JSONValue(body) ?? .null) }
             return Self.ready.isEmpty ? Answer(status: 599) : Self.ready.removeFirst()
         }

@@ -176,7 +176,7 @@ final class GiornataViva {
 
     /// Fa i riassunti che mancano, degli ultimi giorni e di oggi. Se Claude non risponde riprova dopo cinque minuti.
     private func riassumi() {
-        guard scrive == nil, Date() >= riprova, let claude = PhoneBrain.shared.setup.claude else { return }
+        guard scrive == nil, Date() >= riprova, let mente = PhoneBrain.shared.setup.mente else { return }
         let passati = giorni.filter { $0 != giorno }.prefix(3).flatMap { cassetto.leggi($0) }
         let mancano = (passati + oggi).filter { $0.fermo && !$0.riassunto && !$0.righe.isEmpty }
         guard !mancano.isEmpty else { return }
@@ -191,14 +191,14 @@ final class GiornataViva {
                     continue
                 }
                 do {
-                    let scritto = try await claude.chiedi(Giornata.daRiassumere(m), sistema: Giornata.comeRiassumere)
+                    let scritto = try await mente.chiedi(Giornata.daRiassumere(m), sistema: Giornata.comeRiassumere)
                     // Intanto può essere stato cancellato o cambiato: si scrive su quello che c'è adesso.
                     guard var adesso = momento(m.id, Giornata.giorno(m.da)) else { continue }
-                    guard Giornata.riassumi(&adesso, con: scritto) else { throw AIError(kind: .garbled, message: "Claude ha scritto un riassunto che non si legge.") }
+                    guard Giornata.riassumi(&adesso, con: scritto) else { throw AIError(kind: .garbled, message: "\(mente.nome) ha scritto un riassunto che non si legge.") }
                     rimetti(adesso)
                     problema = nil
                 } catch {
-                    problema = "I riassunti arrivano appena Claude risponde. \(error.localizedDescription)"
+                    problema = "I riassunti arrivano appena \(mente.nome) risponde. \(error.localizedDescription)"
                     riprova = Date().addingTimeInterval(300)
                     LinkJournal.note("day: no summary, \((error as? AIError)?.kind.rawValue ?? "failed")")
                     return
@@ -209,10 +209,10 @@ final class GiornataViva {
 
     /// Una domanda su quello che si è detto nelle ultime due settimane.
     func chiedi(_ domanda: String) async throws -> String {
-        guard let claude = PhoneBrain.shared.setup.claude else { throw AIError(kind: .settings, message: "Claude non è collegato all'app.") }
+        guard let mente = PhoneBrain.shared.setup.mente else { throw AIError(kind: .settings, message: "Collega prima Claude o ChatGPT nella scheda IA.") }
         let tutti = giorni.filter { $0 != giorno }.prefix(14).reversed().flatMap { cassetto.leggi($0) } + oggi
         guard !tutti.isEmpty else { return "Non ho ancora sentito niente." }
-        return try await claude.chiedi(Giornata.perDomanda(tutti, domanda, adesso: Date()), sistema: Giornata.comeRispondere)
+        return try await mente.chiedi(Giornata.perDomanda(tutti, domanda, adesso: Date()), sistema: Giornata.comeRispondere)
     }
 
     /// La stessa, chiesta a voce. Nil se il life log è spento e non c'è niente: allora risponde Claude come sempre.

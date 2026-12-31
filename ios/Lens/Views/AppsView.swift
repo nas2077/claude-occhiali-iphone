@@ -4,6 +4,7 @@ import SwiftUI
 struct AppsView: View {
     @State private var vai = Vai.shared
     @State private var mie = HostedApps.shared
+    @State private var conti = ContiIA.shared
     @State private var sopra: Vai.Pagina?
     @AppStorage(BrainMode.key) private var brain = ""
     private let colonne = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 4)
@@ -43,7 +44,7 @@ struct AppsView: View {
                     .padding(.top, 4)
                 } else {
                     Button { vai.apri(.nuova) } label: {
-                        Panel { RowLabel(symbol: "sparkle", title: "Aggiungi un’app", detail: "Falla scrivere a Claude o apri un file .rpk") }
+                        Panel { RowLabel(symbol: "plus", title: "Aggiungi un’app", detail: "La scrive \(conti.nome), o apri un file .rpk") }
                     }
                     .buttonStyle(.plain).padding(.top, 10)
                 }
@@ -121,7 +122,7 @@ struct NuovaAppView: View {
                 .padding(.horizontal, -18).contentMargins(.horizontal, 18, for: .scrollContent)
             }
             Button { scrive == nil ? comincia() : ferma() } label: {
-                if scrive != nil { HStack(spacing: 10) { ProgressView().tint(Theme.sopra); Text(dice) } } else { Text("Falla scrivere a Claude") }
+                if scrive != nil { HStack(spacing: 10) { ProgressView().tint(Theme.sopra); Text(dice) } } else { Text("Falla scrivere a \(ContiIA.shared.nome)") }
             }
             .buttonStyle(SignalButton()).disabled(idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let problema { Panel { ProblemBanner(text: problema) } }
@@ -145,7 +146,7 @@ struct NuovaAppView: View {
     }
 
     private func comincia() {
-        (punta, problema, dice) = (false, nil, "Claude la scrive")
+        (punta, problema, dice) = (false, nil, "\(ContiIA.shared.nome) la scrive")
         let voglio = idea.trimmingCharacters(in: .whitespacesAndNewlines)
         scrive = Task {
             do {
@@ -160,8 +161,8 @@ struct NuovaAppView: View {
 
     /// Scritta, provata e messa fra le app. Torna il suo nome interno.
     @MainActor static func falla(_ voglio: String, da vecchia: AppFatta? = nil) async throws -> String {
-        guard let claude = PhoneBrain.shared.setup.claude else { throw AIError(kind: .noKey, message: "Per scrivere un’app serve Claude: collegalo in Regola, Avanzate.") }
-        let fatta = try await AppFatta.scrivi(voglio, da: vecchia) { testo, regole in try await claude.chiedi(testo, sistema: regole) }
+        guard let mente = PhoneBrain.shared.setup.mente else { throw AIError(kind: .noKey, message: "Per scrivere un’app collega prima Claude o ChatGPT nella scheda IA.") }
+        let fatta = try await AppFatta.scrivi(voglio, da: vecchia) { testo, regole in try await mente.chiedi(testo, sistema: regole) }
         try Task.checkCancellation()
         try HostedApps.shared.add(fatta.rpk())
         HostedApps.shared.message = nil
@@ -192,7 +193,7 @@ struct MiaAppView: View {
                         TextField("Cosa le cambio?", text: $cambio, axis: .vertical).font(.title3.weight(.medium)).lineLimit(1...5)
                     }
                     Button { cambia(una) } label: {
-                        if scrive { HStack(spacing: 10) { ProgressView().tint(Theme.sopra); Text("Claude la cambia") } } else { Text("Cambiala") }
+                        if scrive { HStack(spacing: 10) { ProgressView().tint(Theme.sopra); Text("\(ContiIA.shared.nome) la cambia") } } else { Text("Cambiala") }
                     }
                     .buttonStyle(SignalButton()).disabled(scrive || cambio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -220,8 +221,8 @@ struct MiaAppView: View {
         Task {
             do {
                 // Col nome di prima, così prende il suo posto.
-                guard let claude = PhoneBrain.shared.setup.claude else { throw AIError(kind: .noKey, message: "Per cambiarla serve Claude.") }
-                var nuova = try await AppFatta.scrivi(voglio, da: AppFatta(nome: una.package.name, codice: una.package.script)) { testo, regole in try await claude.chiedi(testo, sistema: regole) }
+                guard let mente = PhoneBrain.shared.setup.mente else { throw AIError(kind: .noKey, message: "Per cambiarla collega prima Claude o ChatGPT nella scheda IA.") }
+                var nuova = try await AppFatta.scrivi(voglio, da: AppFatta(nome: una.package.name, codice: una.package.script)) { testo, regole in try await mente.chiedi(testo, sistema: regole) }
                 nuova.nome = una.package.name
                 try mie.add(nuova.rpk())
                 (cambio, mie.message) = ("", nil)
@@ -268,6 +269,7 @@ struct FilaView: View {
             }
             if let problema { Section { ProblemBanner(text: problema) } }
         }.listRowBackground(Theme.surface) }
+        .contentMargins(.top, 10, for: .scrollContent).listSectionSpacing(14)
         .onBackdrop()
         .environment(\.editMode, .constant(.active))
         .disabled(link.filaApp == nil)
@@ -281,7 +283,7 @@ struct FilaView: View {
     }
 
     private func nome(_ voce: VoceMenu) -> some View {
-        HStack(spacing: 14) { Image(systemName: voce.segno).frame(width: 26); Text(voce.nome).fontWeight(.medium) }.foregroundStyle(Theme.testo)
+        HStack(spacing: 14) { Segno(voce.segno).frame(width: 26); Text(voce.nome).fontWeight(.medium) }.foregroundStyle(Theme.testo)
     }
 
     private func ferma(_ voce: VoceMenu) -> some View {

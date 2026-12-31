@@ -1,9 +1,21 @@
 import Foundation
 
+/// L'IA collegata col conto di Anas: Claude o ChatGPT, quella che ha scelto.
+protocol MenteMia: Sendable {
+    var nome: String { get }
+    /// La risposta intera; `intanto` riceve i pezzi appena arrivano. Con un `sistema` è una funzione dell'app che scrive, non Anas che parla.
+    func chiedi(_ domanda: String, sistema: String?, _ intanto: @escaping @Sendable (ClaudeMio.Pezzo) -> Void) async throws -> String
+}
+
+extension MenteMia {
+    func chiedi(_ domanda: String, sistema: String? = nil) async throws -> String { try await chiedi(domanda, sistema: sistema) { _ in } }
+}
+
 /// Il Claude di Anas: lo stesso che risponde dappertutto, col suo abbonamento, i suoi connettori, la memoria e il web.
 /// Vive dietro la porta su Cloudflare (`claude-occhiali/nuvola`), che parla come OpenAI più qualche evento in più.
 /// La conversazione resta aperta finché si continua a parlare: dopo cinque minuti di silenzio ne comincia una nuova.
-struct ClaudeMio: Sendable {
+struct ClaudeMio: MenteMia {
+    var nome: String { "Claude" }
     var base: String
     var key: SecretKey
     var transport: URLSessionConfiguration = AITransport.plain
@@ -19,7 +31,7 @@ struct ClaudeMio: Sendable {
 
     /// La risposta intera. `intanto` riceve i pezzi appena arrivano.
     /// Con un `sistema` è una funzione dell'app che scrive e non Anas che parla: Claude risponde senza strumenti, senza memoria e fuori dalla conversazione.
-    func chiedi(_ domanda: String, sistema: String? = nil, _ intanto: @Sendable (Pezzo) -> Void = { _ in }) async throws -> String {
+    func chiedi(_ domanda: String, sistema: String?, _ intanto: @escaping @Sendable (Pezzo) -> Void) async throws -> String {
         guard let url = URL(string: base + "/chat/completions") else { throw AIError(kind: .settings, message: "L'indirizzo di Claude non va bene.") }
         var http = URLRequest(url: url, timeoutInterval: 90)
         http.httpMethod = "POST"
@@ -93,6 +105,8 @@ struct ClaudeMio: Sendable {
 struct Porta: Decodable, Sendable {
     var indirizzo: String
     var chiave: String
+    /// La pagina dove si entra col conto di Claude: ci pensa Claude Code vero, dall'altra parte. L'app non vede né password né codici.
+    var accesso: String?
 
     static func nelPacco(_ bundle: Bundle = .main) -> Porta? {
         guard let url = bundle.url(forResource: "porta", withExtension: "json"), let dati = try? Data(contentsOf: url) else { return nil }
@@ -137,10 +151,50 @@ extension PhoneSetup {
         if nuovo.mio == true, (try? keys.key(nome)) != chiave { try? keys.keep(chiave, as: nome) }
     }
 
+    /// Quella scelta. Nil se non ce n'è una collegata.
+    var quale: IA? {
+        let kept = kept
+        guard kept.account else { return nil }
+        return kept.mio == true ? .claude : kept.ai.provider == .chatgpt ? .chatgpt : nil
+    }
+
+    /// Risponde questa, da adesso.
+    func scegli(_ ia: IA, porta: Porta? = .nelPacco(), modello: String? = nil) {
+        var nuovo = kept
+        nuovo.account = true
+        nuovo.mio = ia == .claude
+        switch ia {
+        case .claude:
+            guard let porta else { return }
+            nuovo.ai = AISettings(provider: .compatible, models: ["smart": "claude"], baseURL: porta.indirizzo)
+        case .chatgpt:
+            guard let nome = modello ?? conto.modello else { return }
+            nuovo.ai = AISettings(provider: .chatgpt, models: ["smart": nome], search: true)
+        }
+        kept = nuovo
+        if let porta { apri(porta) }
+    }
+
+    /// Chi risponde alle domande e scrive riassunti e app.
+    var mente: (any MenteMia)? {
+        switch quale {
+        case .claude: claude
+        case .chatgpt: usesAccount ? ChatGPTMio(client: client(kept.ai), filo: filo) : nil
+        case nil: nil
+        }
+    }
+
     /// Il Claude di Anas, se è quello scelto.
     var claude: ClaudeMio? {
         let kept = kept
         guard kept.account, kept.mio == true, kept.ai.problem == nil, let key = try? keys.key(kept.ai.keyName) else { return nil }
         return ClaudeMio(base: kept.ai.base, key: key)
     }
+}
+
+/// Le IA che si collegano con un tocco.
+enum IA: String, CaseIterable, Identifiable, Sendable {
+    case claude, chatgpt
+    var id: String { rawValue }
+    var nome: String { self == .claude ? "Claude" : "ChatGPT" }
 }

@@ -19,6 +19,10 @@ final class PhoneSetup: @unchecked Sendable {
     let meter: UsageMeter
     let keys: any KeyStore
     let phone: (any OnPhoneModel)?
+    /// Il conto ChatGPT, collegato o no.
+    let conto: ContoChatGPT
+    /// La conversazione con ChatGPT.
+    let filo = Filo()
     private let defaults: UserDefaults
     private let transport: URLSessionConfiguration
     private let lock = NSLock()
@@ -28,6 +32,7 @@ final class PhoneSetup: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard, keys: any KeyStore = KeychainKeyStore(), meter: UsageMeter, phone: (any OnPhoneModel)?, transport: URLSessionConfiguration = AITransport.plain) {
         (self.defaults, self.keys, self.meter, self.phone, self.transport) = (defaults, keys, meter, phone, transport)
+        conto = ContoChatGPT(keys: keys, defaults: defaults, transport: transport)
         now = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } ?? Kept()
     }
 
@@ -55,7 +60,7 @@ final class PhoneSetup: @unchecked Sendable {
     func client(_ ai: AISettings) -> ProviderClient {
         lock.withLock {
             if let made, made.ai == ai { return made.client }
-            let client = ProviderClient(ai, keys: keys, meter: meter, transport: transport)
+            let client = ProviderClient(ai, keys: keys, meter: meter, transport: transport, conto: conto)
             made = (ai, client)
             return client
         }
@@ -64,7 +69,10 @@ final class PhoneSetup: @unchecked Sendable {
     func ai() -> PhoneFirst { PhoneFirst(phone: phone, account: usesAccount ? client(kept.ai) : nil) }
 
     /// What it is called: Claude only where Claude answers.
-    var name: String { usesAccount && (kept.ai.provider == .anthropic || kept.mio == true) ? "Claude" : "Assistant" }
+    var name: String {
+        guard usesAccount else { return "Assistant" }
+        return kept.ai.provider == .anthropic || kept.mio == true ? "Claude" : kept.ai.provider == .chatgpt ? "ChatGPT" : "Assistant"
+    }
 
     /// Whether anything can answer at all.
     var answers: Bool { usesAccount || (phone != nil && phone?.missing == nil) }
@@ -79,6 +87,7 @@ final class PhoneSetup: @unchecked Sendable {
         case .anthropic: "A Claude, di Anthropic, con la tua chiave."
         case .openai: "A OpenAI, con la tua chiave."
         case .gemini: "A Gemini, di Google, con la tua chiave."
+        case .chatgpt: "A ChatGPT, di OpenAI, col tuo abbonamento."
         case .compatible: "Al tuo server IA, \(URL(string: kept.ai.base)?.host() ?? "")."
         }
     }

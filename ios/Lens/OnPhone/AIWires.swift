@@ -14,6 +14,7 @@ struct WireAsk: Sendable {
     var model: String
     var system: String
     var user: String
+    var prima: [Battuta] = []
     var limit: Int
     /// The provider's own word for how hard to think; empty to say nothing of it.
     var effort = ""
@@ -69,6 +70,14 @@ struct WireFailure: Error {
         let about = "\(param) \(code) \(message)"
         func made(_ kind: AIError.Kind, _ words: String) -> WireFailure { WireFailure(error: AIError(kind: kind, message: words), about: about) }
 
+        // Il conto ChatGPT ha i suoi errori (developers.openai.com/siwc).
+        switch code {
+        case "subscription_sharing_user_not_eligible": return made(.credit, "Per usare ChatGPT qui serve l’abbonamento Plus o Pro.")
+        case "subscription_sharing_usage_limit_exceeded": return made(.credit, "Hai finito l’uso di ChatGPT per adesso. Riprova più tardi.")
+        case "subscription_sharing_usage_unavailable": return made(.server, "ChatGPT non riesce a controllare il tuo abbonamento. Riprova tra poco.")
+        case "subscription_sharing_unsupported_capability": return made(.request, "\(label) non ha accettato la richiesta.")
+        default: break
+        }
         if fits(code, blocked) { return made(.blocked, "\(label) ha rifiutato la richiesta.") }
         if status == 402 || fits(code, noCredit) || fits(type, noCredit) || (status == 400 && fits(message, "credit balance")) {
             return made(.credit, "\(label): il tuo account ha finito il credito o ha raggiunto il limite.")
@@ -215,8 +224,27 @@ struct ResponsesWire: AIWire {
     var base: String
     var key: SecretKey?
     var label = AISettings.Provider.openai.label
+    /// Col conto ChatGPT si può mandare meno: sempre a pezzi, senza limiti di lunghezza, e la conversazione tutta intera ogni volta.
+    var conto = false
+
+    private func colConto(_ asked: WireAsk) -> WireCall {
+        func detto(_ chi: String, _ testo: String) -> JSONValue { ["role": .string(chi), "content": .string(testo)] }
+        var body: [String: JSONValue] = [
+            "model": .string(asked.model), "instructions": .string(asked.system), "store": false, "stream": true,
+            "input": .array(asked.prima.flatMap { [detto("user", $0.domanda), detto("assistant", $0.risposta)] } + [detto("user", asked.user)]),
+        ]
+        if !asked.effort.isEmpty { body["reasoning"] = ["effort": .string(asked.effort)] }
+        if asked.searches > 0 { body["tools"] = [["type": "web_search"]] }
+        if let schema = asked.schema {
+            body["text"] = ["format": ["type": "json_schema", "name": "reply", "schema": schema, "strict": true]]
+        } else if asked.json {
+            body["text"] = ["format": ["type": "json_object"]]
+        }
+        return WireCall(url: base + "/responses", headers: bearer(key), body: .object(body))
+    }
 
     func build(_ asked: WireAsk) -> WireCall {
+        if conto { return colConto(asked) }
         var body: [String: JSONValue] = [
             "model": .string(asked.model), "instructions": .string(asked.system), "input": .string(asked.user), "max_output_tokens": .int(asked.limit),
             // Otherwise OpenAI keeps each answer for a month.
