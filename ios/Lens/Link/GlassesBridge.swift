@@ -259,8 +259,29 @@ actor GlassesBridge {
 
     /// Sign in, set the glasses up, then serve them until the link drops. Throws why it ended.
     /// `ready` is called once the glasses have accepted the sign-in.
-    func run(battery: Int = 100, charging: Bool = false, ready: @Sendable () async -> Void = {}) async throws {
+    /// `altro`: gli occhiali hanno il sistema di RayNeo o di un altro, e non sanno rispondere al resto. Si resta
+    /// collegati senza chiedere altro che nome e carica, finché non se ne vanno. `nostri`: l'ultima volta avevano il nostro.
+    func run(
+        battery: Int = 100, charging: Bool = false, nostri: Bool = true, ogni: Duration = .seconds(60),
+        altro: (@Sendable (GlassesSession.Status?) async -> Void)? = nil, ready: @Sendable () async -> Void = {}
+    ) async throws {
         try await session.signIn()
+        if let altro {
+            let stato = try? await session.status()
+            if !(stato?.firmware.map { StockVersion($0) == .custom } ?? nostri) {
+                await altro(stato)
+                let session = session
+                let giro = Task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: ogni)
+                        if !Task.isCancelled, let stato = try? await session.status() { await altro(stato) }
+                    }
+                }
+                defer { giro.cancel() }
+                for await _ in session.actions {}
+                throw RNLink.Failure("Gli occhiali si sono scollegati.")
+            }
+        }
         try await session.setClock(now())
         try await session.setPhoneState(battery: battery, charging: charging)
         try await greet()

@@ -73,6 +73,7 @@ struct GiornataView: View {
     private var stato: String {
         if !viva.attiva { return "Spento" }
         if pausa.isPaused { return "In pausa" }
+        if link.connected, link.altroSistema { return "Serve il nostro sistema" }
         return link.connected ? "In ascolto dagli occhiali" : "Aspetto gli occhiali"
     }
 
@@ -81,7 +82,7 @@ struct GiornataView: View {
         if oggi {
             Toggle(isOn: Binding(get: { viva.attiva }, set: { viva.attiva = $0 })) {
                 HStack(spacing: 8) {
-                    if viva.attiva, link.connected, !pausa.isPaused { Circle().fill(Theme.ok).frame(width: 8, height: 8).accessibilityHidden(true) }
+                    if viva.attiva, link.connected, !link.altroSistema, !pausa.isPaused { Circle().fill(Theme.ok).frame(width: 8, height: 8).accessibilityHidden(true) }
                     Text(stato).foregroundStyle(Theme.dim)
                 }
             }
@@ -290,7 +291,7 @@ struct TrascriviView: View {
                         Text(viva.finisce ? "Ultime parole…" : String(format: "%d:%02d", s / 60, s % 60)).font(Theme.readout(.title3, weight: .medium))
                     }
                 } else {
-                    Text(link.connected ? "Pronto" : "Collega gli occhiali").foregroundStyle(Theme.dim)
+                    Text(!link.connected ? "Collega gli occhiali" : link.altroSistema ? "Serve il nostro sistema" : "Pronto").foregroundStyle(Theme.dim)
                 }
                 Spacer()
                 Button {
@@ -299,7 +300,7 @@ struct TrascriviView: View {
                     RoundedRectangle(cornerRadius: corrente == nil ? 13 : 6).fill(Theme.alarm).frame(width: corrente == nil ? 26 : 22, height: corrente == nil ? 26 : 22)
                         .frame(width: 64, height: 64).background(Theme.signal, in: Circle())
                 }
-                .disabled(viva.finisce || (corrente == nil && !link.connected))
+                .disabled(viva.finisce || (corrente == nil && (!link.connected || link.altroSistema)))
                 .accessibilityLabel(corrente == nil ? "Trascrivi" : "Ferma")
             }
             .padding(.leading, 22).padding(12)

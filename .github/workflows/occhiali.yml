@@ -108,7 +108,7 @@ jobs:
           wait
           mkfifo tubo; export JSC_useJIT=0
           perl -e 'alarm 420; exec @ARGV' ios/.build/debug/LinkHarness < tubo 2> prove.log | io-local/firmware/target/aarch64-apple-darwin/debug/rnlink_stdio > tubo || true
-          grep -A6 '^FAIL' prove.log || true; tail -3 prove.log; grep -q ' passed' prove.log && ! grep -qE '^FAIL (i gesti|la fila|un testo|a new build|settings change|what the glasses|glasses say)' prove.log
+          grep -A6 '^FAIL' prove.log || true; tail -3 prove.log; grep -q ' passed' prove.log && ! grep -qE '^FAIL (altro sistema|i gesti|la fila|un testo|a new build|settings change|what the glasses|glasses say)' prove.log
       - name: Quello che pensa il telefono, da solo
         if: matrix.cosa == 'telefono'
         run: |

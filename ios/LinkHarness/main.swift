@@ -1115,6 +1115,8 @@ actor StockGlasses: LinkTransport {
     private(set) var told: String?
     func set(firmware: String, piece: Int = 1000, oddity: Oddity = .none) { (self.firmware, self.piece, self.oddity) = (firmware, piece, oddity) }
     nonisolated func notifications() -> AsyncStream<Data> { stream }
+    /// Il collegamento cade.
+    func via() { sink.finish() }
     func pairingInfo() async throws -> Data { Self.address + Data(count: 14) }
 
     private func reply(_ business: RNLink.Business, _ payload: Data) {
@@ -1271,6 +1273,38 @@ await test("a whole firmware update is served to glasses that pull it, and they 
     try expect(await glasses.received == files, "the glasses hold different bytes")
     try expect(steps.all.last == .installing, "last step \(String(describing: steps.all.last))")
     try expect(steps.all.contains(.sending(file: "nuttx_bth.bin", sent: 6300)), "progress never reached the end")
+}
+
+await test("altro sistema: il collegamento resta su, si leggono nome e carica, e non si chiede altro") {
+    final class Detti: @unchecked Sendable {
+        private let lock = NSLock()
+        private var tutti: [GlassesSession.Status?] = []
+        func add(_ uno: GlassesSession.Status?) { lock.withLock { tutti.append(uno) } }
+        var visti: [GlassesSession.Status?] { lock.withLock { tutti } }
+    }
+    for muti in [false, true] {
+        let glasses = StockGlasses(phone: phone)
+        await glasses.set(firmware: "Strix OS 1.0.8.13", oddity: muti ? .silent : .none)
+        let link = GlassesSession(transport: glasses, phone: phone, timeout: .milliseconds(400))
+        let ponte = GlassesBridge(session: link, backend: FakeDesktop(), voice: FakeMicrophone())
+        let detti = Detti(), pronti = Detti()
+        let giro = Task { try await ponte.run(nostri: false, ogni: .milliseconds(300), altro: { detti.add($0) }) { pronti.add(nil) } }
+        // Molto più del tempo dopo cui prima mollava.
+        try await Task.sleep(for: .seconds(2))
+        try expect(pronti.visti.isEmpty, "presi per nostri")
+        if muti {
+            try expect(detti.visti.count == 1 && detti.visti[0] == nil, "muti: \(detti.visti)")
+        } else {
+            try expect(detti.visti.count >= 3 && detti.visti.allSatisfy { $0 == .init(firmware: "Strix OS 1.0.8.13", battery: 80) }, "\(detti.visti)")
+        }
+        await glasses.via()
+        do {
+            try await giro.value
+            throw Failed(message: "non si è accorto che se ne sono andati")
+        } catch let fine as RNLink.Failure {
+            try expect(fine.message == "Gli occhiali si sono scollegati.", fine.message)
+        }
+    }
 }
 
 await test("an update is not started on glasses with a low battery") {

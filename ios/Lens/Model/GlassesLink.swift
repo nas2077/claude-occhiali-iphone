@@ -58,6 +58,7 @@ final class GlassesLink {
 
     private static let enabledKey = "glassesDirectLink"
     private static let knownKey = "glassesPeripheral"
+    nonisolated private static let nostriKey = "glassesNostri"
     private static let settingsKey = "glassesSettings"
     private static let phoneKey = "glassesPhoneID"
     private static let confirmKey = "glassesConfirmBeforeSending"
@@ -75,6 +76,8 @@ final class GlassesLink {
         state == .connected || droppedAt.map { Date().timeIntervalSince($0) < 120 } ?? false
     }
     private(set) var firmware: String?
+    /// Collegati, ma col sistema di RayNeo o di un altro: si leggono nome e carica, il resto aspetta il nostro.
+    private(set) var altroSistema = false
     private(set) var battery: Int?
     private var session: GlassesSession?
     private var bridge: GlassesBridge?
@@ -327,6 +330,9 @@ final class GlassesLink {
             let found = try await link.open()
             UserDefaults.standard.set(found.uuidString, forKey: Self.knownKey)
             Crumbs.mark("glasses: found, signing in")
+            let nostri = UserDefaults.standard.bool(forKey: Self.nostriKey)
+            // Il sistema originale vuole un momento dopo il collegamento, prima di rispondere.
+            if !nostri { try await Task.sleep(for: .seconds(3)) }
             let session = GlassesSession(transport: link, phone: phone)
             let bridge = GlassesBridge(
                 session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared,
@@ -354,7 +360,14 @@ final class GlassesLink {
             }
             let level = UIDevice.current.batteryLevel
             let charging = [.charging, .full].contains(UIDevice.current.batteryState)
-            try await bridge.run(battery: level < 0 ? 100 : Int(level * 100), charging: charging) { [weak self] in
+            try await bridge.run(battery: level < 0 ? 100 : Int(level * 100), charging: charging, nostri: nostri, altro: { [weak self] stato in
+                // Ci hanno messo un po' a dirlo, ma è il nostro: si ricomincia da capo, come si deve.
+                if let nome = stato?.firmware, StockVersion(nome) == .custom {
+                    UserDefaults.standard.set(true, forKey: Self.nostriKey)
+                    return link.close()
+                }
+                await self?.altri(stato)
+            }) { [weak self] in
                 Crumbs.mark("glasses: connected")
                 await self?.ready(session)
             }
@@ -367,7 +380,22 @@ final class GlassesLink {
         return readyAt.map { Date().timeIntervalSince($0) > 10 } ?? false
     }
 
+    private func altri(_ stato: GlassesSession.Status?) {
+        if state != .connected {
+            readyAt = Date()
+            (firmware, battery) = (nil, nil)
+            LinkJournal.note("the glasses run another system (\(stato?.firmware ?? "no name given"))")
+        }
+        if let stato {
+            UserDefaults.standard.set(false, forKey: Self.nostriKey)
+            (firmware, battery) = (stato.firmware, stato.battery)
+        }
+        altroSistema = true
+        state = .connected
+    }
+
     private func ready(_ session: GlassesSession) async {
+        altroSistema = false
         self.session = session
         own.connected()
         (gesti, filaApp) = (nil, nil)
@@ -377,6 +405,7 @@ final class GlassesLink {
         if let status = try? await session.status() {
             firmware = status.firmware
             battery = status.battery
+            UserDefaults.standard.set(StockVersion(status.firmware ?? "") == .custom, forKey: Self.nostriKey)
         }
         // io-local starts with its own defaults every time. Put back what was last saved from Lens.
         if let saved = UserDefaults.standard.data(forKey: Self.settingsKey),

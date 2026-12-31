@@ -112,7 +112,7 @@ struct SchermoView: View {
                 }
                 testa
             } else {
-                Text(link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
+                Text(link.altroSistema && link.connected ? "Per regolare lo schermo serve il nostro sistema: Regola, Occhiali." : link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
                 if !link.connected { testa.opacity(0.4).allowsHitTesting(false) }
             }
         }
