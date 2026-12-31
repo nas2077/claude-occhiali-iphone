@@ -25,7 +25,7 @@ struct LenteViva: View {
             Canvas { tela, spazio in
                 let k = spazio.width / Self.forma.width
                 tela.scaleBy(x: k, y: k)
-                let ora = adesso.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().locale(Self.qui))
+                let ora = adesso.date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits).locale(Self.qui))
                 // Come nel firmware: alta 176, meno se con queste cifre non ci starebbe.
                 let largaUno = tela.resolve(Text(ora).font(.lente(100, cifre))).measure(in: Self.immenso).width / 100
                 let h = min(176, 358 / max(largaUno, 0.01)), colonna = max(h, 132)

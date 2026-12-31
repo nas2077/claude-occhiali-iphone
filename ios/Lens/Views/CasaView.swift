@@ -61,7 +61,7 @@ struct CasaView: View {
         return switch giro.passo {
         case .pronto: ("Aggiorna gli occhiali", "C’è una versione nuova")
         case .invio(let parte): ("Aggiornamento", "\(Int(parte * 100))%")
-        case .guaio: ("Aggiornamento non riuscito", "Guarda cosa è successo")
+        case .guaio where giro.fallito: ("Aggiornamento non riuscito", "Guarda cosa è successo")
         default: nil
         }
     }

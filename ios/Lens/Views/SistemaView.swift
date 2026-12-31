@@ -12,6 +12,8 @@ final class Aggiornamento {
     }
 
     private(set) var passo = Passo.cerca
+    /// Il guaio è di un aggiornamento partito, e non del solo guardare che versione c'è.
+    private(set) var fallito = false
     private(set) var offerta: Relay.IoLocalUpdate?
     /// La versione che sta dentro l'app, quando non c'è un computer a dare la sua.
     private(set) var pubblicata: PublishedRelease?
@@ -43,7 +45,7 @@ final class Aggiornamento {
     }
 
     func riprova() async {
-        (offerta, pubblicata, passo) = (nil, nil, .cerca)
+        (offerta, pubblicata, passo, fallito) = (nil, nil, .cerca, false)
         await guarda()
     }
 
@@ -63,7 +65,7 @@ final class Aggiornamento {
 
     func manda() {
         guard let offerta, !alLavoro else { return }
-        passo = .invio(0)
+        (passo, fallito) = (.invio(0), false)
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
             defer { UIApplication.shared.isIdleTimerDisabled = false }
@@ -74,9 +76,9 @@ final class Aggiornamento {
                 passo = .riavvio
                 try? await Task.sleep(for: .seconds(180))
                 if passo == .riavvio {
-                    passo = .guaio("Gli occhiali non sono tornati con la versione nuova. Hanno ancora quella di prima, intera: puoi riprovare.")
+                    (passo, fallito) = (.guaio("Gli occhiali non sono tornati con la versione nuova. Hanno ancora quella di prima, intera: puoi riprovare."), true)
                 }
-            } catch { passo = .guaio(RelayCall.words(error)) }
+            } catch { (passo, fallito) = (.guaio(RelayCall.words(error)), true) }
         }
     }
 
@@ -117,7 +119,7 @@ struct Passaggio: View {
     var body: some View {
         Panel(padding: 22) {
             Lato().frame(width: 190).frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 26)
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: gira ? .center : .firstTextBaseline, spacing: 12) {
                 Text(titolo).font(.title2.weight(.semibold)).foregroundStyle(guaio ? Theme.alarm : Theme.testo)
                 Spacer(minLength: 0)
                 if let parte { Text("\(Int(parte * 100))%").font(.title2.weight(.light).monospacedDigit()).contentTransition(.numericText()) } else if gira { ProgressView() }
