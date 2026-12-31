@@ -522,6 +522,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "io-local-disegno"
+version = "0.1.0"
+dependencies = [
+ "heapless",
+ "io-local-anim",
+ "io-local-app-dashboard",
+ "io-local-app-hosted",
+ "io-local-app-hub",
+ "io-local-app-nav",
+ "io-local-app-reader",
+ "io-local-app-sdk",
+ "io-local-app-settings",
+ "io-local-font",
+ "io-local-gpu",
+ "io-local-gpu-backend",
+ "io-local-protocol",
+ "io-local-shell",
+ "io-local-ui",
+]
+
+[[package]]
 name = "io-local-display"
 version = "0.1.0"
 dependencies = [
@@ -549,13 +570,13 @@ dependencies = [
  "io-local-app-dashboard",
  "io-local-app-hosted",
  "io-local-app-hub",
- "io-local-app-music",
  "io-local-app-nav",
  "io-local-app-reader",
  "io-local-app-sdk",
  "io-local-app-settings",
  "io-local-boot",
  "io-local-bt",
+ "io-local-disegno",
  "io-local-display",
  "io-local-font",
  "io-local-gpu",

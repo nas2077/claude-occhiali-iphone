@@ -1,7 +1,6 @@
 #![no_std]
 #![no_main]
 
-mod app_set;
 mod battery_care;
 mod black_box;
 mod charge_feed;
@@ -52,7 +51,6 @@ use io_local_font::TtfFont;
 use io_local_bt::black_box::What;
 use io_local_display::ripresa::{self, Ripresa};
 use io_local_gpu::{DitherMode, Gpu25DCanvas, GpuError, GpuFrameStats};
-use io_local_gpu_backend::Gc265Backend;
 use io_local_hal::i2c::I2cBus;
 use io_local_hal::log_println;
 use io_local_hal::uart::Places;
@@ -68,11 +66,10 @@ use io_local_protocol::system::SystemMessage;
 use io_local_hal::trial::{self, Standing, Verdict};
 use io_local_sensors::{HoldClickSuppressor, InputEvent, SensorHub, is_button_pressed};
 use io_local_shell::{HardwareSetting, IoLocalShell, PowerState, ShellInput, ShellOutbound};
-use io_local_ui::StereoPainter;
 use io_local_ui::timing::{First, Of, Parts, Timing};
 use io_local_ui::warm::{self, WarmUp};
 
-use crate::app_set::IoLocalAppSet;
+use io_local_disegno::IoLocalAppSet;
 use crate::events::{
     BLE_OUTBOUND_CH, BleOutbound, CROWN_LEVEL_ATOMIC, FAST_OTA_ACTIVE, IMU_NEED_MOTION_ATOMIC, IMU_WHO_AM_I,
     OS_EVENT_CH, OsEvent, SCREEN_ACTIVE_ATOMIC, TAP_SENS_ATOMIC, TEMPLE_OPEN_ATOMIC,
@@ -2437,7 +2434,8 @@ fn apply_os_event_shell(
         OsEvent::NotifyMsg(msg) => shell.on_notify_message(msg),
         OsEvent::AppMsg(payload) => shell.on_app_payload(&payload, apps),
         // It does not wake the display: only what is shown already is drawn again.
-        OsEvent::NowPlaying => apps.music.now_playing(io_local_app_dashboard::playing(), io_local_hal::time::now_ms() as u32),
+        // Quello che suona interessa solo le schermate fatte, che lo leggono dalla bacheca.
+        OsEvent::NowPlaying => {}
         OsEvent::TelemetryUpdate {
             rtc,
             bat_l,
@@ -2736,20 +2734,16 @@ fn record_eye_commands(
     let (gen_before, pronte) = (gfx.atlas.dirty_generation(), gfx.lettere.stato().0);
     dash::drawing();
     let had_overflow = gpu.record(|rec| {
-        let mut backend = Gc265Backend::new(
-            rec,
-            gfx.atlas,
-            gfx.atlas_bus_addr,
-            gfx.radial_mask_src,
-            gfx.edge_fade_src,
-        )
-        .with_icon_scratch(gfx.icon_scratch)
-        .with_lettere(gfx.lettere, gfx.lettere_bus_addr)
-        .with_semplice(SEMPLICE.load(Ordering::Relaxed))
-        .with_optional_font(font_ref, font_data);
-        let mut painter = StereoPainter::new(&mut backend);
-        shell.render_eye(&mut painter, eye_sign, apps);
-        backend.had_overflow()
+        let pronte = io_local_disegno::Pronte {
+            atlas: &mut *gfx.atlas,
+            atlas_bus_addr: gfx.atlas_bus_addr,
+            lettere: &mut *gfx.lettere,
+            lettere_bus_addr: gfx.lettere_bus_addr,
+            radial_mask_src: gfx.radial_mask_src,
+            edge_fade_src: gfx.edge_fade_src,
+            icon_scratch: &mut *gfx.icon_scratch,
+        };
+        io_local_disegno::occhio(rec, pronte, SEMPLICE.load(Ordering::Relaxed), font_ref, font_data, shell, apps, eye_sign)
     });
     dash::drawn();
     if gfx.atlas.dirty_generation() != gen_before || gfx.lettere.stato().0 != pronte {

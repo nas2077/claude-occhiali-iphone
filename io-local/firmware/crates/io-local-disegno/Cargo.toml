@@ -1,0 +1,22 @@
+[package]
+name = "io-local-disegno"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+heapless.workspace = true
+io-local-anim.workspace = true
+io-local-app-dashboard.workspace = true
+io-local-app-hosted = { workspace = true }
+io-local-app-hub.workspace = true
+io-local-app-nav.workspace = true
+io-local-app-reader.workspace = true
+io-local-app-sdk.workspace = true
+io-local-app-settings.workspace = true
+io-local-font.workspace = true
+io-local-gpu = { workspace = true }
+io-local-gpu-backend.workspace = true
+io-local-protocol.workspace = true
+io-local-shell.workspace = true
+io-local-ui.workspace = true

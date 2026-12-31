@@ -24,10 +24,10 @@ io-local-ui.workspace = true
 io-local-app-sdk.workspace = true
 io-local-shell.workspace = true
 io-local-gpu-backend.workspace = true
+io-local-disegno.workspace = true
 io-local-app-hub.workspace = true
 io-local-app-nav.workspace = true
 io-local-app-reader.workspace = true
-io-local-app-music.workspace = true
 io-local-app-settings.workspace = true
 io-local-app-dashboard.workspace = true
 io-local-app-hosted = { workspace = true }

@@ -353,39 +353,7 @@ impl FontData for NandFontSource {
     }
 }
 
-/// Concrete firmware [`FontData`] source (single monomorphization for [`Gc265Backend`]).
-#[allow(clippy::large_enum_variant)]
-pub enum FirmwareFontData {
-    /// Full TTF file cached in uncached AP PSRAM (`0x3A10_0000..`) for zero-latency access.
-    Psram(&'static [u8]),
-    /// Direct streaming over SPI NAND LittleFS when PSRAM is unavailable or font > 18 MiB.
-    Nand(NandFontSource),
-}
-
-impl FirmwareFontData {
-    /// Read at no cost: letters need not be got ready, nor new ones rationed so strictly.
-    pub const fn in_ram(&self) -> bool {
-        matches!(self, Self::Psram(_))
-    }
-}
-
-impl FontData for FirmwareFontData {
-    #[inline]
-    fn len(&self) -> usize {
-        match self {
-            Self::Psram(s) => s.len(),
-            Self::Nand(src) => src.len(),
-        }
-    }
-
-    #[inline]
-    fn read_at(&self, offset: usize, out: &mut [u8]) -> usize {
-        match self {
-            Self::Psram(s) => s.read_at(offset, out),
-            Self::Nand(src) => src.read_at(offset, out),
-        }
-    }
-}
+pub use io_local_disegno::Caratteri as FirmwareFontData;
 
 // Static `.bss` holders so neither `NandBbt` (~1.8 KiB) nor `NandFontSource` nor discovered
 // filenames ever bloat the 32 KiB Cortex-M55 stack or duplicate inside Embassy task arenas.
@@ -397,11 +365,15 @@ unsafe impl Sync for StaticBbt {}
 struct StaticFontData(UnsafeCell<MaybeUninit<FirmwareFontData>>);
 unsafe impl Sync for StaticFontData {}
 
+struct StaticNand(UnsafeCell<MaybeUninit<NandFontSource>>);
+unsafe impl Sync for StaticNand {}
+
 struct StaticFontName(UnsafeCell<[u8; MAX_FONT_NAME_BYTES]>);
 unsafe impl Sync for StaticFontName {}
 
 static NAND_BBT_SLOT: StaticBbt = StaticBbt(UnsafeCell::new(MaybeUninit::uninit()));
 static FONT_DATA_SLOT: StaticFontData = StaticFontData(UnsafeCell::new(MaybeUninit::uninit()));
+static NAND_SLOT: StaticNand = StaticNand(UnsafeCell::new(MaybeUninit::uninit()));
 static FONT_NAME_SLOT: StaticFontName = StaticFontName(UnsafeCell::new([0u8; MAX_FONT_NAME_BYTES]));
 static FONT_MOUNT_RAN: AtomicBool = AtomicBool::new(false);
 
@@ -783,7 +755,7 @@ pub async fn mount_offline_font(nand_ok: bool) -> Option<MountedFont> {
                         let static_name = unsafe { leak_font_name(name) };
                         let data_ref: &'static FirmwareFontData = unsafe {
                             let slot = &mut *FONT_DATA_SLOT.0.get();
-                            slot.write(FirmwareFontData::Psram(slice));
+                            slot.write(FirmwareFontData::Ram(slice));
                             slot.assume_init_ref()
                         };
                         let elapsed_ms = io_local_hal::time::now_ms().saturating_sub(t0_ms);
@@ -825,7 +797,8 @@ pub async fn mount_offline_font(nand_ok: bool) -> Option<MountedFont> {
                 let static_name = unsafe { leak_font_name(name) };
                 let data_ref: &'static FirmwareFontData = unsafe {
                     let slot = &mut *FONT_DATA_SLOT.0.get();
-                    slot.write(FirmwareFontData::Nand(src));
+                    let nand = &mut *NAND_SLOT.0.get();
+                    slot.write(FirmwareFontData::Disco(nand.write(src)));
                     slot.assume_init_ref()
                 };
                 log_println!(

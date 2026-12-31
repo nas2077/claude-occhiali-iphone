@@ -12,6 +12,7 @@ members = [
     "crates/io-local-protocol",
     "crates/io-local-ui",
     "crates/io-local-prove",
+    "crates/io-local-disegno",
     "crates/io-local-gpu-backend",
     "crates/io-local-app-sdk",
     "crates/io-local-shell",
@@ -64,6 +65,7 @@ io-local-font = { path = "crates/io-local-font" }
 io-local-protocol = { path = "crates/io-local-protocol" }
 io-local-ui = { path = "crates/io-local-ui", default-features = false }
 io-local-prove = { path = "crates/io-local-prove" }
+io-local-disegno = { path = "crates/io-local-disegno" }
 io-local-gpu-backend = { path = "crates/io-local-gpu-backend" }
 io-local-app-sdk = { path = "crates/io-local-app-sdk" }
 io-local-shell = { path = "crates/io-local-shell" }
@@ -97,6 +99,14 @@ opt-level = 3
 # The largest saving there is (118 KB): this crate is where everything generic over the display,
 # the font and the link is compiled, so most drawing is at this level too. Code in ITCM that runs
 # while the flash is busy is in io-local-boot and io-local-storage, which are left alone.
+# Quello che si fa a ogni fotogramma: il disegno (vedi `io-local-disegno`), le lettere, e i comandi per il chip.
+[profile.release.package.io-local-disegno]
+opt-level = "s"
+[profile.release.package.io-local-ui]
+opt-level = 3
+[profile.release.package.io-local-gpu-backend]
+opt-level = 3
+
 [profile.release.package.io-local-firmware]
 opt-level = "z"
 

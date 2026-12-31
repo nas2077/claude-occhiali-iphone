@@ -9,7 +9,6 @@ use io_local_app_dashboard::DashboardApp;
 use io_local_app_dashboard::assistente::Assistente;
 use io_local_app_hosted::HostedAppHost;
 use io_local_app_hub::HubApp;
-use io_local_app_music::MusicApp;
 use io_local_app_nav::NavApp;
 use io_local_app_reader::ReaderApp;
 use io_local_app_sdk::{
@@ -18,6 +17,32 @@ use io_local_app_sdk::{
 use io_local_app_settings::SettingsApp;
 use io_local_protocol::AppPayload;
 use io_local_ui::{HitTable, RenderBackend, StateHasher, StereoPainter};
+
+/// La musica sugli occhiali non c'è: nessuna voce la apre e il telefono non la manda. Al suo posto questa, che torna subito
+/// alla Home; lo spazio che prendeva serve a disegnare più in fretta tutto il resto.
+pub struct MusicApp;
+
+impl MusicApp {
+    const fn new_standby() -> Self {
+        Self
+    }
+}
+
+impl IoLocalApp for MusicApp {
+    fn id(&self) -> AppId {
+        AppId::Music
+    }
+    fn capabilities(&self) -> AppCapabilities {
+        AppCapabilities::default()
+    }
+    fn on_enter(&mut self, _sys: &SystemSnapshot) {}
+    fn on_input(&mut self, _input: AppInput, _sys: &SystemSnapshot, _anim: &mut DefaultAnimBank, _cmds: &mut ShellCmdQueue) {}
+    fn tick(&mut self, _dt_s: f32, _sys: &SystemSnapshot, _anim: &mut DefaultAnimBank, cmds: &mut ShellCmdQueue) {
+        let _ = cmds.push(io_local_app_sdk::ShellCmd::CloseApp);
+    }
+    fn state_hash(&self, _hasher: &mut StateHasher) {}
+    fn render<B: RenderBackend>(&mut self, _painter: &mut StereoPainter<'_, B>, _sys: &SystemSnapshot, _anim: &mut DefaultAnimBank, _hits: &mut HitTable<32>) {}
+}
 
 /// Complete io-local application suite implementing [`AppRegistry`].
 pub struct IoLocalAppSet {
@@ -169,7 +194,7 @@ impl AppRegistry for IoLocalAppSet {
             AppId::Hosted => self.hosted.look_in_ms(),
             AppId::Reader => self.reader.look_in_ms(),
             AppId::Dashboard => self.dashboard.look_in_ms(),
-            AppId::Music => self.music.look_in_ms(),
+            AppId::Music => None,
             _ => None,
         }
     }
