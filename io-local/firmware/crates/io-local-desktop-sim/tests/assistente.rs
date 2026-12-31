@@ -66,11 +66,12 @@ impl Rig {
 fn risponde(domanda: &str, risposta: &str, rig: &mut Rig) {
     update_feed(FIELD_VOICE, b"listening");
     rig.passa(400);
-    update_feed(FIELD_VOICE, b"thinking");
+    // Le parole arrivano mentre si dicono, e quando si smette il telefono manda da solo.
+    update_feed(FIELD_DRAFT, domanda.split(' ').next().unwrap().as_bytes());
     rig.passa(300);
     update_feed(FIELD_DRAFT, domanda.as_bytes());
-    update_feed(FIELD_VOICE, b"idle");
     rig.passa(1_000);
+    update_feed(FIELD_VOICE, b"idle");
     update_feed(FIELD_DRAFT, b"");
     update_feed(FIELD_STATUS, b"Ci penso...");
     rig.passa(1_500);
@@ -169,20 +170,23 @@ fn due_clic_e_claude_sta_sopra_senza_cambiare_pagina() {
     assert_eq!(rig.detto(), [Kind::DiscardDraft], "spenta la lente, il microfono si chiude");
     assert!(!rig.shell.should_power_display());
 
-    // Strada senza una meta: chiede dove, sopra il menu, e quando la strada parte la apre.
+    // Il Navigatore è un'app: aprendolo Claude non chiede niente. Ma una strada chiesta a Claude lo apre.
     let mut rig = Rig::new();
     rig.shell.open_menu(&mut rig.apps);
     rig.passa(500);
     assert!(rig.apps.hub.focus(MenuTarget::App(AppId::Nav)));
     rig.detto();
     rig.fa(ShellInput::CrownShortPress);
-    rig.passa(300);
-    assert_eq!((rig.shell.active_app(), rig.detto()), (AppId::Hub, vec![Kind::Listen]));
+    rig.passa(1_000);
+    assert_eq!((rig.shell.active_app(), rig.detto(), rig.shell.assistente().aperto), (AppId::Nav, vec![Kind::Mappa], false));
+    rig.shell.open_menu(&mut rig.apps);
+    rig.passa(500);
+    rig.fa(ShellInput::CrownDoubleClick);
     risponde("In via del Carroccio", "In bici verso via del Carroccio.", &mut rig);
     assert_eq!(rig.shell.active_app(), AppId::Hub);
     update_feed(FIELD_NAV, "450 m\x1fVia Carducci\x1f2,1 km\x1f\x1fvia\x1fright".as_bytes());
     rig.passa(500);
-    assert_eq!(rig.shell.active_app(), AppId::Dashboard);
+    assert_eq!(rig.shell.active_app(), AppId::Nav);
     assert!(rig.shell.assistente().aperto, "la risposta si finisce di leggere");
     rig.passa(9_000);
     assert!(!rig.shell.assistente().aperto);

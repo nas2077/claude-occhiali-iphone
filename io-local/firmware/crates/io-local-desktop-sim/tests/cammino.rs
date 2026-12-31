@@ -14,7 +14,7 @@ use io_local_icons::Icon;
 use io_local_protocol::AppPayload;
 use io_local_protocol::hosted::{HostedApp, HostedMessage};
 use io_local_protocol::notify::{NotificationDismiss, NotificationToast, NotifyAppKind, NotifyMessage};
-use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, ReaderMessage};
+use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, Modo, ReaderMessage};
 use io_local_protocol::system::{Azione, Gesti, HandoffCmd, OrdineMenu, OwnSettings, SystemMessage, WakeMode};
 use io_local_shell::{IoLocalShell, PowerState, ShellInput};
 use io_local_ui::grande::{self, Cifre};
@@ -268,7 +268,7 @@ impl Gita {
         let avviso = if self.shell.assistente().aperto { " con Claude" } else if self.shell.toast().is_visible() { " con un avviso" } else { "" };
         match self.shell.active_app() {
             AppId::Dashboard => {
-                let voce = if self.apps.dashboard().view() == dashboard::View::Ask { dashboard::board().text(dashboard::FIELD_VOICE).unwrap_or("") } else { "" };
+                let voce = if self.apps.dashboard().view() == dashboard::View::Translate { dashboard::board().text(dashboard::FIELD_VOICE).unwrap_or("") } else { "" };
                 format!("Home {:?} {voce}{pannello}{avviso}", self.apps.dashboard().view())
             }
             app => format!("{app:?}{pannello}{avviso}"),
@@ -342,7 +342,8 @@ impl Gita {
     /// veloce non è un salto, perché anche i fotogrammi vicini si muovono.
     fn salti(&mut self) {
         // Con le animazioni tolte arriva tutto subito, apposta.
-        let ferma = matches!(self.apps.dashboard().view(), dashboard::View::Ask | dashboard::View::Translate) && self.shell.active_app() == AppId::Dashboard;
+        // Sull'ora, passato un impegno quelli accanto prendono il suo posto: è un'altra cosa che si legge lì.
+        let ferma = matches!(self.apps.dashboard().view(), dashboard::View::Translate | dashboard::View::Glance) && self.shell.active_app() == AppId::Dashboard;
         if ferma || self.scia.len() < 4 || !self.shell.system().motion_full || matches!(self.shell.active_app(), AppId::Reader | AppId::Hosted) {
             return;
         }
@@ -355,7 +356,7 @@ impl Gita {
         let mut salti = Vec::new();
         for s in &self.occhio.scritte {
             // «18h 48m» lo possono dire tre notifiche di fila, girando in fretta.
-            if s.testo.ends_with('m') && s.testo.starts_with(|c: char| c.is_ascii_digit()) {
+            if s.testo.len() < 6 || s.testo.ends_with('m') && s.testo.starts_with(|c: char| c.is_ascii_digit()) {
                 continue;
             }
             let y: Vec<(f32, f32)> = self.scia.iter().filter_map(|occhio| dove(occhio, &s.testo)).collect();
@@ -455,7 +456,7 @@ impl Gita {
         // Il primo dei due si disfa di colpo, e da lì si riparte.
         self.fotogramma(16, false);
         let solito = self.shell.system().gesti[2] == Azione::Solito;
-        if solito && self.shell.system().temple_open && (!self.shell.assistente().aperto || prima.is_some_and(|app| app != self.shell.active_app() && app != AppId::Hosted)) {
+        if solito && self.shell.system().temple_open && (!self.shell.assistente().aperto || prima.is_some_and(|app| app != self.shell.active_app() && app != AppId::Hosted && self.shell.active_app() != AppId::Nav)) {
             self.guaio("due clic non sono Claude", format!("{prima:?} {:?}", self.shell.active_app()));
         }
     }
@@ -507,6 +508,7 @@ impl Gita {
             return;
         }
         let (dove, prima) = (self.dove(), self.occhio.impronta);
+        let prima_scritte = self.occhio.scritte.clone();
         self.input(input);
         // Gli occhiali fermi dormono anche mezzo secondo: quel tempo può arrivare tutto col primo fotogramma.
         let sonno = self.caso.una(&[16, 16, 120, 300]);
@@ -522,16 +524,55 @@ impl Gita {
         // Dove si gira, ogni scatto si vede: o c'è un'altra voce, o la pagina cede.
         let si_gira = match self.scia_dove.as_str() {
             "Hub" | "Settings" => true,
-            dove => ["Home Glance", "Home Menu", "Home Todos", "Home Notices", "Home Meetings"].contains(&dove.trim()),
+            dove => ["Home Todos", "Home Notices", "Home Day", "Home Live"].contains(&dove.trim()),
         };
         if !cambiata && si_gira && nome.contains("scatto") && dove == self.scia_dove {
             self.guaio("uno scatto che non si vede", nome.into());
+        }
+        // Sull'ora girare non fa niente: né un'altra pagina, né un movimento.
+        if cambiata && dove.trim() == "Home Glance" && nome.contains("scatto") && !self.minuto_nuovo(sonno) {
+            let ora: Vec<_> = self.occhio.scritte.iter().filter(|s| !prima_scritte.contains(s)).map(|s| s.testo.clone()).collect();
+            let via: Vec<_> = prima_scritte.iter().filter(|s| !self.occhio.scritte.contains(s)).map(|s| s.testo.clone()).collect();
+            if ora != via {
+                self.guaio("la Home cambia girando", format!("{nome}: {via:?} -> {ora:?}"));
+            }
         }
         let conto = self.sordi.entry(format!("{nome} in {dove}")).or_default();
         conto.1 += 1;
         if !cambiata {
             conto.0 += 1;
             conto.2 = format!("passo {}: {:?}", self.passo, self.occhio.scritte.iter().map(|s| s.testo.as_str()).collect::<Vec<_>>());
+        }
+    }
+
+    /// Negli ultimi `ms` è scattato il minuto, o un timer: la pagina cambia da sé.
+    fn minuto_nuovo(&self, ms: u32) -> bool {
+        self.shell.system().second < 1 + (ms / 1000) as u8 + 1 || dashboard::board().timer(self.ms).is_some()
+    }
+
+    /// La testa si muove quanto vuole: quello che c'è sulla lente resta dov'è.
+    fn testa(&mut self) {
+        self.shell.system_mut().speech_level = 0;
+        self.riposa();
+        let conta = self.shell.power_state() == PowerState::Active && self.fermo() && !self.shell.assistente().aperto && !self.shell.toast().is_visible();
+        let (dove, prima) = (self.dove(), self.occhio.clone());
+        let (giu, lato, passi) = (self.caso.una(&[-1.0, 1.0]), self.caso.una(&[-0.6, 0.0, 0.0, 0.6]), self.caso.fino(60));
+        for n in 0..passi {
+            self.input(ShellInput::ImuMotion { yaw_deg: lato * n as f32, pitch_deg: giu * n as f32 * 0.4, roll_deg: 0.0, yaw_rate_dps: lato * 60.0, pitch_rate_dps: giu * 24.0, dt_s: 0.016 });
+            self.fotogramma(16, true);
+        }
+        // Un testo che si legge va avanti da sé, e la traduzione dopo un po' dice che il telefono non risponde.
+        let da_se = self.apps.reader.legge() || dove.contains("Translate");
+        if conta && !da_se && !self.fatte && self.dove() == dove && !self.minuto_nuovo(1_000) {
+            // Un avviso può andarsene proprio adesso: conta quello che c'era e si è spostato.
+            for s in &prima.scritte {
+                let stesse = |o: &Occhio| o.scritte.iter().filter(|t| t.testo == s.testo).count();
+                let ora = self.occhio.scritte.iter().find(|t| t.testo == s.testo).map(|t| (t.x, t.y));
+                if stesse(&prima) == 1 && stesse(&self.occhio) == 1 && ora.is_some_and(|(x, y)| (x - s.x).abs() + (y - s.y).abs() > 0.5) {
+                    self.guaio("la testa muove la pagina", format!("{passi} passi: «{}» {:?} {ora:?}", s.testo, (s.x, s.y)));
+                    break;
+                }
+            }
         }
     }
 
@@ -560,7 +601,9 @@ impl Gita {
     fn telefono(&mut self) {
         use dashboard::*;
         self.scia.clear();
-        let quale = self.caso.fino(30);
+        let quale = self.caso.fino(33);
+        let davanti = |gita: &Self| (gita.shell.active_app(), gita.apps.dashboard().view(), gita.shell.assistente().aperto);
+        let prima = davanti(self);
         self.nota(format!("telefono {quale}"));
         let ora = self.shell.system().hour as u32 * 3600 + self.shell.system().minute as u32 * 60;
         match quale {
@@ -623,6 +666,24 @@ impl Gita {
                 let strada: String = (0..self.caso.fino(30)).map(|n| format!("{:02x}{:02x}", 110 + n * 2, 100 + self.caso.fino(40))).collect();
                 update_feed(FIELD_NAV_ROUTE, strada.as_bytes());
                 update_feed(FIELD_NAV_POSE, b"8090007f");
+                let quante = self.caso.fino(9);
+                self.lista(FIELD_NAV_ROAD, quante, |caso| format!("{}{}", caso.fino(4), (0..2 + caso.fino(12)).map(|n| format!("{:02x}{:02x}", 100 + n * 5, 90 + caso.fino(60))).collect::<String>()));
+            }
+            30 => {
+                let (cercato, posti) = (if self.caso.forse(2) { String::new() } else { frase(&mut self.caso, 30) }, self.caso.fino(6));
+                let posti: String = (0..posti).map(|_| format!("\x1f{}{}", frase(&mut self.caso, 34), self.caso.una(&["", ", 120 m", ", 14,2 km"]))).collect();
+                update_feed(FIELD_NAV_PLACES, format!("{cercato}{posti}").as_bytes());
+                update_feed(FIELD_NAV_MEZZO, self.caso.una(&["", "piedi", "bici", "auto"]).as_bytes());
+            }
+            31 => {
+                let quanti = self.caso.fino(7);
+                let testi: String = (0..quanti).map(|_| format!("\x1f{}, {}", frase(&mut self.caso, 24), self.caso.una(&["3 min", "42%"]))).collect();
+                update_feed(FIELD_TESTI, format!("{}{testi}", self.caso.una(&["auto", "mano", "voce"])).as_bytes());
+            }
+            32 => {
+                let offset = self.caso.fino(400) as u32;
+                let book_id = self.caso.fino(3) as u32 + 1;
+                self.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Segui { book_id, offset }), &mut self.apps);
             }
             20 => {
                 let timer = if self.caso.forse(3) { String::new() } else { format!("{ora}\x1f{} pasta\x1f{} 10 min", ora + 1 + self.caso.fino(200) as u32, ora + 4000) };
@@ -641,6 +702,8 @@ impl Gita {
                     hold_to_open: Some(self.caso.forse(4)),
                     cifre: Some(self.caso.fino(3) as u8),
                     verso: Some(self.caso.fino(2) as u8),
+                    luce_auto: Some(self.caso.fino(2) as u8),
+                    accanto: Some(self.caso.fino(3) as u8),
                     crown_level: Some(self.caso.fino(3) as u8),
                     ..OwnSettings::default()
                 };
@@ -676,7 +739,7 @@ impl Gita {
             28 => {
                 let id = self.caso.fino(3) as u32 + 1;
                 let testo = frase(&mut self.caso, 350);
-                let lettura = self.caso.forse(3).then_some(Lettura { parole_min: 120, carattere: 40 });
+                let lettura = self.caso.forse(3).then_some(Lettura { parole_min: 120, carattere: self.caso.una(&[16, 19, 23, 40]), modo: self.caso.una(&[Modo::DaSolo, Modo::AMano, Modo::Voce]) });
                 let meta = BookMeta { book_id: id, total_bytes: testo.len() as u32, cur_offset: 0, title: corta(&frase(&mut self.caso, 60)), chapter: corta("Capitolo uno"), lettura };
                 self.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Meta(meta)), &mut self.apps);
                 self.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Chunk(BookTextChunk { book_id: id, offset: 0, text: corta(&testo) })), &mut self.apps);
@@ -688,8 +751,17 @@ impl Gita {
                 sys.speech_level = self.caso.una(&[0, 0, 90, 255]);
             }
         }
-        self.nota(quale.to_string());
         let _ = self.shell.drain_outbound();
+        // Quello che arriva dal telefono non cambia mai pagina da solo. Fanno eccezione un testo o un comando mandati
+        // apposta, la voce che chiama Claude, e la strada chiesta a lui.
+        if self.shell.power_state() == PowerState::Active && ![13, 14, 26, 28].contains(&quale) && !prima.2 && prima.0 != AppId::Hosted {
+            for _ in 0..3 {
+                self.fotogramma(16, false);
+            }
+            if self.shell.power_state() == PowerState::Active && davanti(self) != prima {
+                self.guaio("una pagina apparsa da sola", format!("telefono {quale}: {prima:?} {:?}", davanti(self)));
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------
@@ -760,11 +832,7 @@ impl Gita {
             }
             79..=84 => {
                 self.nota("testa");
-                let (giu, lato, passi) = (self.caso.una(&[-1.0, 1.0]), self.caso.una(&[-0.6, 0.0, 0.0, 0.6]), self.caso.fino(60));
-                for n in 0..passi {
-                    self.input(ShellInput::ImuMotion { yaw_deg: lato * n as f32, pitch_deg: giu * n as f32 * 0.4, roll_deg: 0.0, yaw_rate_dps: lato * 60.0, pitch_rate_dps: giu * 24.0, dt_s: 0.016 });
-                    self.fotogramma(16, true);
-                }
+                self.testa();
             }
             85..=88 => self.tieni_premuto(),
             89..=90 => {

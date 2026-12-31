@@ -192,11 +192,17 @@ impl Foglio {
 
     /// Quello che non va, in parole. Vuoto: la pagina è giusta.
     pub fn difetti(&self, regole: Regole) -> Vec<String> {
+        self.difetti_se(regole, false)
+    }
+
+    /// Mentre scorre una voce può essere a metà fra dentro e fuori, sopra e sotto.
+    fn difetti_se(&self, regole: Regole, scorre: bool) -> Vec<String> {
         let mut difetti = Vec::new();
         let scritte: Vec<&Scritta> = self.scritte.iter().filter(|s| s.si_vede()).collect();
         for s in &scritte {
             let r = s.riquadro();
-            if s.ritaglio.is_none() && (r[0] < 4.0 || r[2] > LARGA - 4.0 || r[1] < 1.0 || r[3] > ALTA + 0.5) && s.forza() > 70 {
+            let fuori = r[0] < 4.0 || r[2] > LARGA - 4.0 || (!scorre && (r[1] < 1.0 || r[3] > ALTA - 0.5));
+            if s.ritaglio.is_none() && fuori && s.forza() > 70 {
                 difetti.push(format!("{:?} esce dalla lente: {r:?}", s.testo));
             }
             if s.h > regole.alta + 0.01 {
@@ -222,7 +228,7 @@ impl Foglio {
         }
         for t in &self.tratti {
             let r = t.riquadro;
-            if t.ritaglio.is_none() && u32::from(t.alpha) * u32::from(t.luce) / 255 > 70 && (r[0] < -0.5 || r[2] > LARGA + 0.5 || r[1] < -0.5 || r[3] > ALTA + 0.5) {
+            if !scorre && t.ritaglio.is_none() && u32::from(t.alpha) * u32::from(t.luce) / 255 > 70 && (r[0] < -0.5 || r[2] > LARGA + 0.5 || r[1] < -0.5 || r[3] > ALTA + 0.5) {
                 difetti.push(format!("{} esce dalla lente: {r:?}", t.cosa));
             }
         }
@@ -240,6 +246,13 @@ impl Foglio {
     #[track_caller]
     pub fn giusto(&self, pagina: &str, regole: Regole) {
         let difetti = self.difetti(regole);
+        assert!(difetti.is_empty(), "{pagina}:\n  {}\n  c'è scritto: {:?}", difetti.join("\n  "), self.testi());
+    }
+
+    /// Come [`Self::giusto`], per un fotogramma mentre la pagina scorre.
+    #[track_caller]
+    pub fn giusto_in_moto(&self, pagina: &str, regole: Regole) {
+        let difetti = self.difetti_se(regole, true);
         assert!(difetti.is_empty(), "{pagina}:\n  {}\n  c'è scritto: {:?}", difetti.join("\n  "), self.testi());
     }
 

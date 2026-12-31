@@ -178,8 +178,9 @@ pub struct SettingsApp {
     /// Before the last press: the value open, Roll Back's choices open, its choice, and what
     /// About showed. See `undo_press`.
     before: (bool, bool, bool, bool),
-    /// How open the chosen row's value (or Roll Back's choices) is, 0 to 1.
+    /// How open a row's value (or Roll Back's choices) is, 0 to 1, and which row: while it closes the choice can move on.
     apre: Glide,
+    aperta: u8,
     /// The time, in milliseconds since the app was made, for the glide.
     now: Ms,
     part_ms: f32,
@@ -209,6 +210,7 @@ impl SettingsApp {
             shown: 0,
             before: (false, false, false, false),
             apre: Glide::at(0.0),
+            aperta: 0,
             now: 0,
             part_ms: 0.0,
         }
@@ -535,6 +537,9 @@ impl IoLocalApp for SettingsApp {
         let aperta = if self.editing || self.rollback_armed { 1.0 } else { 0.0 };
         if self.apre.target() != aperta {
             self.apre.set(self.now, aperta, policy);
+            if aperta > 0.0 {
+                self.aperta = self.scelta;
+            }
         }
         self.rullo.passa(dt_s, policy);
     }
@@ -561,15 +566,16 @@ impl IoLocalApp for SettingsApp {
         self.sync_snapshot(sys);
         let chosen = self.selected_row();
         let apre = self.apre.value(self.now);
+        let aperta = SettingRow::ALL.get(self.aperta as usize).copied().unwrap_or(chosen);
         let mut value = String::<24>::new();
-        self.value(chosen, sys, &mut value);
-        if apre > 0.002 && chosen == SettingRow::StockRollback {
+        self.value(aperta, sys, &mut value);
+        if apre > 0.002 && aperta == SettingRow::StockRollback {
             return self.draw_ritorno(painter, apre);
         }
         for row in SettingRow::ALL {
             let d = row.index() as f32 - self.rullo.dove();
             let on = row == chosen;
-            if libm::fabsf(d) > 2.4 || (on && apre > 0.002) {
+            if libm::fabsf(d) > 2.4 || (row == aperta && apre > 0.002) {
                 continue;
             }
             // Ogni riga dice già com'è: per saperlo non serve arrivarci.
@@ -584,8 +590,8 @@ impl IoLocalApp for SettingsApp {
             painter.with_opacity(1.0 - apre, |p| standby::voce(p, d, standby::Segno::Menu(row.icon()), row.label(), &suo));
         }
         if apre > 0.002 {
-            let cede = self.rullo.dove() - self.rullo.verso();
-            painter.with_offset(0.0, -cede * standby::PASSO, |painter| standby::aperta(painter, apre, chosen.icon(), chosen.label(), &value, chosen.meter(sys)));
+            let d = aperta.index() as f32 - self.rullo.dove();
+            painter.with_offset(0.0, d * standby::PASSO, |painter| standby::aperta(painter, apre, aperta.icon(), aperta.label(), &value, aperta.meter(sys)));
         }
     }
 }

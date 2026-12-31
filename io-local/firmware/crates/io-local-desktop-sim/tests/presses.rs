@@ -90,15 +90,15 @@ impl Rig {
         let mut backend = SoftBackend::without_font();
         render_mono(&mut self.shell, &mut self.apps, &mut backend);
         let words = format!(
-            "{:?} {:?} {:?} panel={} {:?} dwell={} motion={} look={} crown={} memory={} todos={} unread={} editing={} rollback={} about={} hosted={:?}",
+            "{:?} {:?} {:?} panel={} {:?} luce={} motion={} accanto={} crown={} memory={} todos={} unread={} editing={} rollback={} about={} hosted={:?}",
             self.shell.power_state(),
             self.shell.active_app(),
             self.apps.dashboard().view(),
             self.shell.quick_panel().is_open(),
             self.shell.settings_sync(),
-            self.shell.system().dwell_open,
+            self.shell.system().luce_auto,
             self.shell.system().motion_full,
-            self.shell.system().look_around,
+            self.shell.system().accanto,
             self.shell.system().crown_level,
             self.shell.system().extra_memory,
             dashboard::board().todos().len(),
@@ -123,27 +123,30 @@ impl Rig {
 
 /// Every screen, by name: how to come to it, and whether a first press there acts at once.
 fn screens() -> Vec<(&'static str, bool, fn(&mut Rig))> {
-    let mut all: Vec<(&'static str, bool, fn(&mut Rig))> = vec![
+    vec![
         ("home", true, |_| {}),
-        ("home, a to-do chosen", true, |rig| {
-            rig.input(ShellInput::CrownRotate(1));
-            rig.rest(200);
-        }),
-        ("home, a to-do just ticked off", true, |rig| {
-            rig.input(ShellInput::CrownRotate(1));
-            rig.input(ShellInput::CrownShortPress);
-            rig.rest(600);
-        }),
         ("to-dos", false, |rig| rig.open(MenuTarget::View(DashboardView::Todos))),
         ("live", true, |rig| rig.open(MenuTarget::View(DashboardView::Live))),
+        ("live, the speech", true, |rig| {
+            rig.open(MenuTarget::View(DashboardView::Live));
+            rig.press();
+        }),
+        ("live, the pause", false, |rig| {
+            rig.open(MenuTarget::View(DashboardView::Live));
+            rig.turn(9);
+        }),
         ("the day", true, |rig| rig.open(MenuTarget::View(DashboardView::Day))),
+        ("notices", true, |rig| {
+            dashboard::notified("Messages", "Jo", "Running late", 570);
+            rig.open(MenuTarget::View(DashboardView::Notifiche));
+        }),
+        ("translate", false, |rig| rig.open(MenuTarget::View(DashboardView::Traduci))),
         ("navigation", false, |rig| rig.open(MenuTarget::App(AppId::Nav))),
         ("reader", true, |rig| rig.open(MenuTarget::App(AppId::Reader))),
         ("apps", false, |rig| {
             offer(rig);
             rig.open(MenuTarget::App(AppId::Hosted));
         }),
-        ("menu on the dashboard", true, |rig| rig.menu(MenuTarget::App(AppId::Dashboard))),
         ("menu on to-dos", true, |rig| rig.menu(MenuTarget::View(DashboardView::Todos))),
         ("menu on navigation", false, |rig| rig.menu(MenuTarget::App(AppId::Nav))),
         ("menu on apps", true, |rig| rig.menu(MenuTarget::App(AppId::Hosted))),
@@ -168,33 +171,7 @@ fn screens() -> Vec<(&'static str, bool, fn(&mut Rig))> {
             rig.turn(1);
             assert!(rig.apps.settings.is_rollback_chosen());
         }),
-    ];
-    // The dashboard's own list, reached by turning past the to-dos.
-    all.push(("the list on the dashboard, notices", true, |rig| {
-        dashboard::notified("Messages", "Jo", "Running late", 570);
-        rig.turn(1);
-        rig.turn(1);
-        rig.turn(1);
-        rig.turn(1);
-        while rig.apps.dashboard().view() == View::Menu {
-            let mut look = rig.apps.clone();
-            let mut cmds = Default::default();
-            use io_local_app_sdk::{AppInput, AppRegistry};
-            let unread = dashboard::board().unread();
-            if !look.press_waits(AppId::Dashboard, rig.shell.system()) {
-                look.on_input(AppId::Dashboard, AppInput::CrownPress, rig.shell.system(), &mut Default::default(), &mut cmds);
-                let notices = look.dashboard().view() == View::Notices;
-                look.undo_press(AppId::Dashboard);
-                assert_eq!((look.dashboard().view(), dashboard::board().unread()), (View::Menu, unread));
-                if notices {
-                    return;
-                }
-            }
-            rig.turn(1);
-        }
-        panic!("no notices in the list: {:?}", rig.apps.dashboard().view());
-    }));
-    all
+    ]
 }
 
 fn offer(rig: &mut Rig) {
@@ -333,7 +310,7 @@ fn a_press_waits_for_the_second_and_two_show_nothing_of_the_first() {
     svelta.input(ShellInput::CrownPressSettled);
     assert_eq!(svelta.shell.active_app(), AppId::Hub, "il clic non vale due volte");
     rig.input(ShellInput::TempleTap);
-    assert_eq!(rig.shell.active_app(), AppId::Dashboard, "a real tap works as before");
+    assert_eq!(rig.shell.active_app(), AppId::Reader, "un tocco vero apre la prima voce");
 
     // A banner of the glasses' own is put away by the first press, and that does nothing else;
     // a second one calls Claude as ever.

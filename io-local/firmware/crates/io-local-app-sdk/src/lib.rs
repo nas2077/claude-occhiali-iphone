@@ -17,8 +17,6 @@ use io_local_protocol::reader::ReaderProgress;
 use io_local_protocol::system::{Azione, OrdineMenu, WakeMode};
 use io_local_ui::{HitTable, RenderBackend, StateHasher, StereoPainter, WidgetId};
 
-pub mod edge;
-pub mod tilt;
 
 /// Stable identifier of every built-in io-local application.
 ///

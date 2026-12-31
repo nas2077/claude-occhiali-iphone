@@ -411,8 +411,10 @@ fn ogni_pagina_e_giusta_in_ogni_fotogramma_mentre_si_gira_forte() {
                         glasses.input(AppInput::CrownRotate(((caso >> 20) % 7) as i16 - 2));
                     }
                     glasses.passano([16, 16, 48, 112][(caso >> 10) as usize % 4]);
-                    glasses.foglio().giusto(&format!("{nome} {dentro}, fotogramma {n}"), regole);
+                    glasses.foglio().giusto_in_moto(&format!("{nome} {dentro}, fotogramma {n}"), regole);
                 }
+                glasses.passano(5_000);
+                glasses.foglio().giusto(&format!("{nome} {dentro}, ferma"), regole);
                 if view == DashboardView::Live && dentro > 0 {
                     glasses.app.aperto = false;
                     glasses.app.rewind = 0;

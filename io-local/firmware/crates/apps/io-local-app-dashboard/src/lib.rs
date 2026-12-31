@@ -187,6 +187,10 @@ pub struct DashboardApp {
     rewind_idle_s: f32,
     /// How many Live lines had arrived at the last look, and how long ago the last one came.
     live_seen: u32,
+    /// Quante frasi si vedevano all'ultimo sguardo, contate dalla prima arrivata.
+    live_mostrate: u32,
+    /// Dove poggia l'ultima frase in diretta.
+    live_fondo: f32,
     live_quiet_s: f32,
     moves: focus::HomeMotion,
     /// The to-do ticked off on a made page a moment ago.
@@ -239,6 +243,8 @@ impl DashboardApp {
             rewind_from: 0,
             rewind_idle_s: 0.0,
             live_seen: 0,
+            live_mostrate: 0,
+            live_fondo: pagine::BASSO,
             live_quiet_s: LIVE_AWAKE_S,
             moves: focus::HomeMotion::new(),
             tick_off: focus::TickOff::new(),
@@ -344,28 +350,29 @@ impl DashboardApp {
     }
 
     /// One click of the crown on the Live page: back through what was heard, or towards now.
-    fn rewind_by(&mut self, back: bool) {
+    fn rewind_by(&mut self, back: bool) -> bool {
         let lines = board().live();
         let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
-            return;
+            return false;
         };
         self.rewind_idle_s = 0.0;
         if self.rewind == 0 {
             if !back {
-                return;
+                return false;
             }
             self.rewind_from = last.at;
         }
         if !back {
             self.rewind -= 1;
-            return;
+            return true;
         }
         let most = self.rewind_from.saturating_sub(first.at).div_ceil(REWIND_STEP_S);
         if (self.rewind as u32) < most {
             self.rewind += 1;
-        } else {
-            self.say("Più indietro non c'è altro.");
+            return true;
         }
+        self.say("Più indietro non c'è altro.");
+        false
     }
 
     pub fn view(&self) -> View {
@@ -463,8 +470,9 @@ impl DashboardApp {
                 }
             }
             View::Live if self.in_diretta() => {
-                self.rewind_by(back);
-                self.moves.tira(!back, true, self.mano);
+                if !self.rewind_by(back) {
+                    self.moves.tira(!back, true, self.mano);
+                }
             }
             View::Live if self.aperto => {
                 let righe = self.momento().map_or(0, pagine::righe_momento);
@@ -536,6 +544,25 @@ impl DashboardApp {
     /// La Home, ferma.
     pub fn sull_ora(&self) -> bool {
         self.view == View::Glance
+    }
+
+    /// Dove poggia l'ultima frase in diretta: più su con la barra del tempo sotto, o con un avviso.
+    fn fondo_diretta(&self, sys: &SystemSnapshot) -> f32 {
+        if !self.avviso(sys).is_empty() {
+            172.0
+        } else if self.rewound_s() > 0 {
+            186.0
+        } else {
+            pagine::BASSO
+        }
+    }
+
+    /// Da dove l'avviso in fondo copre la pagina: fra una riga e l'altra, mai a metà.
+    fn copre_da(&self) -> f32 {
+        match self.view {
+            View::Day | View::Live if self.view == View::Day || self.aperto => 186.0,
+            _ => 178.0,
+        }
     }
 
     /// Quello che gli occhiali o il telefono dicono per un momento, in fondo alla pagina.
@@ -764,6 +791,27 @@ impl IoLocalApp for DashboardApp {
                 self.rewind = 0;
             }
         }
+        // In diretta le frasi scorrono fino al loro posto, che ne sia arrivata una o che si vada indietro nel tempo.
+        let lines = board().live();
+        let mostrate = count.wrapping_sub((lines.len() - self.live_lines().len()) as u32);
+        let mosse = mostrate.wrapping_sub(self.live_mostrate) as i32;
+        self.live_mostrate = mostrate;
+        if mosse != 0 && self.in_diretta() {
+            let quante = mosse.unsigned_abs() as usize;
+            let ora = self.live_lines().len();
+            if mosse > 0 && quante < ora {
+                self.moves.spinge(pagine::alte(lines, ora - quante, ora), self.mano);
+            } else if mosse < 0 && ora + quante <= lines.len() {
+                self.moves.spinge(-pagine::alte(lines, ora, ora + quante), self.mano);
+            }
+        }
+        let fondo = self.fondo_diretta(sys);
+        if fondo != self.live_fondo {
+            if self.in_diretta() {
+                self.moves.spinge(self.live_fondo - fondo, self.mano);
+            }
+            self.live_fondo = fondo;
+        }
         if self.traduci_due {
             self.traduci_due = false;
             self.chiede(sys, cmds, DashboardActionKind::Translate, 1);
@@ -816,7 +864,7 @@ impl IoLocalApp for DashboardApp {
         }
         // Un avviso sta fermo, qualunque cosa faccia la pagina sotto.
         if !self.on_made() && self.view != View::Glance {
-            pagine::avviso(painter, self.avviso(sys), self.view == View::Day);
+            pagine::avviso(painter, self.avviso(sys), self.copre_da());
         }
         self.moves.drew(self.policy);
     }

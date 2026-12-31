@@ -31,7 +31,7 @@ pub const LIEVE: u8 = luma::DIM;
 pub const PICCOLA: f32 = 16.0;
 pub const NORMALE: f32 = 24.0;
 /// Quello che si legge: messaggi, schede, traduzioni.
-pub const CORPO: f32 = 20.0;
+pub const CORPO: f32 = 18.0;
 
 /// Da una riga alla prossima, in altezze di maiuscola: accenti e gambe non si toccano mai.
 pub const RIGA: f32 = 1.46;
@@ -58,6 +58,8 @@ pub fn usa_chatgpt(si: bool) -> bool {
 /// Il logo vero di chi risponde, col centro in (`cx`, `cy`). Sta fra le lettere grandi (`tools/lettere-lenti/loghi.py`).
 pub fn marchio<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, cx: f32, cy: f32, lato: f32, luce: u8, alpha: u8) {
     let logo = if CHATGPT.load(Ordering::Relaxed) { "\u{e001}" } else { "\u{e000}" };
+    // A punti interi: così il chip l'ha già pronto.
+    let lato = if lato >= 8.0 { libm::roundf(lato) } else { lato };
     painter.draw_big(logo, cx, cy + lato * 0.5, lato, Cifre::Alte, luce, alpha, TextAlign::Center);
 }
 
@@ -158,7 +160,7 @@ pub const SEGNO_MESSAGGIO: (f32, f32, f32) = (LEFT + 11.0, 35.0, 24.0);
 /// Lo stesso, lasciando libero `destra` accanto al nome e tutto quello che c'è sotto `fondo`.
 pub fn messaggio_fra<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, chi: &str, parole: &str, destra: f32, fondo: f32) {
     riga(painter, chi, LEFT + 34.0, 44.0, PICCOLA + 2.0, RIGHT - LEFT - 50.0 - destra, MEDIA, TextAlign::Left);
-    testo(painter, parole, RectF::from_min_max(LEFT, 68.0, RIGHT, fondo), CORPO + 2.0, 15.0, PIENA);
+    testo(painter, parole, RectF::from_min_max(LEFT, 68.0, RIGHT, fondo), CORPO, 15.0, PIENA);
 }
 
 /// Il testo intero dentro `dove`, più grande che può fra `grande` e `piccola`, dall'alto. Dà la misura usata e dove finisce.

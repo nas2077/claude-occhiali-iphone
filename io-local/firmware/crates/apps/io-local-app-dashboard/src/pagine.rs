@@ -11,7 +11,7 @@ use io_local_ui::stroke::{self, Glyph};
 const LARGO: f32 = RIGHT - LEFT;
 /// La base della riga in alto, il titolo della pagina, e di quella in fondo.
 const ALTO: f32 = 34.0;
-const BASSO: f32 = 207.0;
+pub(crate) const BASSO: f32 = 207.0;
 /// I titoli, e il testo da leggere a lungo.
 const TITOLO: f32 = 18.0;
 const LUNGO: f32 = 17.0;
@@ -25,13 +25,12 @@ const GIORNO_X: f32 = 326.0;
 /// Quante righe di un momento del Life Log si vedono insieme.
 pub(crate) const RIGHE_MOMENTO: usize = 6;
 
-/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo, e poi se ne va. Copre righe intere: quelle
-/// del calendario sono più fitte.
-pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str, calendario: bool) {
+/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo da `da` in giù, e poi se ne va.
+pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str, da: f32) {
     if parole.is_empty() {
         return;
     }
-    painter.fill_rect(RectF::from_min_max(0.0, if calendario { 187.0 } else { 178.0 }, 540.0, 240.0), 0.0, 0, 255);
+    painter.fill_rect(RectF::from_min_max(0.0, da, 540.0, 240.0), 0.0, 0, 255);
     standby::riga(painter, parole, LEFT, BASSO, PICCOLA, LARGO, PIENA, TextAlign::Left);
 }
 
@@ -117,7 +116,7 @@ fn calendario<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, sys: &System
 }
 
 /// Chi scrive, quando, e quello che dice.
-fn notizia<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, notice: &board::Notice, now: u16, libero: f32) {
+fn notizia<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, notice: &board::Notice, now: u16, libero: f32, fondo: f32) {
     let mut ago = String::<16>::new();
     match notice.age_min(now) {
         0 => push_clipped(&mut ago, "adesso"),
@@ -128,7 +127,7 @@ fn notizia<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, notice: &board:
     stroke::draw_glyph_stroked(painter, Glyph::Bell, x, y, largo, 2.4, PIENA);
     let chi = if notice.from.is_empty() { notice.app.as_str() } else { notice.from.as_str() };
     let destra = if libero > 0.0 { libero } else { standby::riga(painter, &ago, RIGHT, 44.0, PICCOLA - 1.0, 120.0, LIEVE, TextAlign::Right) };
-    standby::messaggio_fra(painter, chi, &notice.body, destra, BASSO);
+    standby::messaggio_fra(painter, chi, &notice.body, destra, fondo);
 }
 
 /// Il testo di un momento: cos'è successo, e poi le cose da fare che ne sono uscite.
@@ -146,35 +145,65 @@ pub(crate) fn righe_momento(meeting: &MeetingNote) -> usize {
     momento(meeting, |_, _, _| {})
 }
 
+/// Il segno di una frase e dove cominciano le sue parole.
+fn segno_frase(kind: LiveKind) -> (Option<Glyph>, f32) {
+    match kind {
+        LiveKind::Heard => (None, LEFT),
+        LiveKind::Task => (Some(Glyph::Todo), LEFT + 30.0),
+        LiveKind::Reminder => (Some(Glyph::Bell), LEFT + 30.0),
+        _ => (Some(Glyph::Spark), LEFT + 30.0),
+    }
+}
+
+/// Quanti punti occupano le frasi da `da` a `a`, a capo come si disegnano.
+pub(crate) fn alte(lines: &[LiveLine], da: usize, a: usize) -> f32 {
+    let altezza = |mut da: usize, a: usize| {
+        let mut alta = 0.0;
+        while da < a {
+            let fine = da + 1 + lines[da + 1..a].iter().take_while(|line| line.kind == LiveKind::More).count();
+            let parole = board::joined::<{ board::CARD_BYTES }>(&lines[da..fine]);
+            alta += grande::a_capo(&parole, LUNGO, RIGHT - segno_frase(lines[da].kind).1, |_, _| {}) as f32 * PASSO_LUNGO + 6.0;
+            da = fine;
+        }
+        alta
+    };
+    // Il resto di una scheda va insieme alla sua prima riga.
+    let inizio = lines.get(da).map_or(da, |_| board::card_start(lines, da));
+    altezza(inizio, a) - altezza(inizio, da)
+}
+
 /// Quello che si dice, dal basso: l'ultima frase è accesa, quelle prima salgono e si spengono. Le schede hanno il loro segno.
-fn in_diretta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveLine], fondo: f32) {
-    let mut base = fondo;
-    let mut fine = lines.len();
-    painter.with_clip(RectF::from_min_max(0.0, SOTTO, 540.0, 219.0), |painter| {
+/// Se ne mostrano `fino`; `spinta` è quanto sono ancora lontane dal loro posto.
+fn in_diretta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveLine], fino: usize, fondo: f32, spinta: f32) {
+    let frase = |painter: &mut StereoPainter<'_, B>, da: usize, fine: usize, base: f32, dall_alto: bool| -> f32 {
+        let parole = board::joined::<{ board::CARD_BYTES }>(&lines[da..fine]);
+        let (segno, x) = segno_frase(lines[da].kind);
+        let luce = if fine == fino { PIENA } else if segno.is_some() { MEDIA } else { LIEVE };
+        let salto = (grande::a_capo(&parole, LUNGO, RIGHT - x, |_, _| {}).max(1) - 1) as f32 * PASSO_LUNGO;
+        let prima = if dall_alto { base } else { base - salto };
+        grande::a_capo(&parole, LUNGO, RIGHT - x, |n, parole| {
+            let y = prima + n as f32 * PASSO_LUNGO;
+            if y > SOTTO && y < 236.0 {
+                painter.draw_big(parole, x, y, LUNGO, Cifre::Alte, luce, 255, TextAlign::Left);
+            }
+        });
+        if let Some(segno) = segno.filter(|_| prima > SOTTO && prima < 236.0) {
+            stroke::draw_glyph_stroked(painter, segno, LEFT + 10.0, prima - LUNGO * 0.5, 20.0, 2.2, luce);
+        }
+        if dall_alto { base + salto } else { prima }
+    };
+    painter.with_clip(RectF::from_min_max(0.0, SOTTO, 540.0, if fondo < BASSO { fondo + 8.0 } else { 219.0 }), |painter| {
+        // Andando indietro nel tempo quelle dopo escono dal basso.
+        let (mut base, mut da) = (fondo + spinta, fino);
+        while spinta < 0.0 && da < lines.len() && base < 219.0 {
+            let fine = da + 1 + lines[da + 1..].iter().take_while(|line| line.kind == LiveKind::More).count();
+            base = frase(painter, da, fine, base + PASSO_LUNGO + 6.0, true);
+            da = fine;
+        }
+        let (mut base, mut fine) = (fondo + spinta, fino);
         while fine > 0 && base > SOTTO {
             let da = board::card_start(lines, fine - 1);
-            let parole = board::joined::<{ board::CARD_BYTES }>(&lines[da..fine]);
-            let segno = match lines[da].kind {
-                LiveKind::Heard => None,
-                LiveKind::Task => Some(Glyph::Todo),
-                LiveKind::Reminder => Some(Glyph::Bell),
-                _ => Some(Glyph::Spark),
-            };
-            let x = if segno.is_some() { LEFT + 30.0 } else { LEFT };
-            let ultima = fine == lines.len();
-            let luce = if ultima { PIENA } else if segno.is_some() { MEDIA } else { LIEVE };
-            let righe = grande::a_capo(&parole, LUNGO, RIGHT - x, |_, _| {});
-            let prima = base - righe.saturating_sub(1) as f32 * PASSO_LUNGO;
-            grande::a_capo(&parole, LUNGO, RIGHT - x, |n, parole| {
-                let y = prima + n as f32 * PASSO_LUNGO;
-                if y > SOTTO {
-                    painter.draw_big(parole, x, y, LUNGO, Cifre::Alte, luce, 255, TextAlign::Left);
-                }
-            });
-            if let Some(segno) = segno.filter(|_| prima > SOTTO) {
-                stroke::draw_glyph_stroked(painter, segno, LEFT + 10.0, prima - LUNGO * 0.5, 20.0, 2.2, luce);
-            }
-            base = prima - PASSO_LUNGO - 6.0;
+            base = frase(painter, da, fine, base, false) - PASSO_LUNGO - 6.0;
             fine = da;
         }
     });
@@ -199,6 +228,8 @@ impl DashboardApp {
         let testo = |field| board.text(field).unwrap_or("");
         let now = sys.hour as u16 * 60 + sys.minute as u16;
         let elenco = moves.elenco;
+        // Con un avviso in fondo i testi finiscono prima.
+        let fondo = if self.avviso(sys).is_empty() { BASSO } else { 172.0 };
         match self.view {
             View::Glance => {}
             View::Todos => {
@@ -224,7 +255,7 @@ impl DashboardApp {
                 for (n, notice) in notices.iter().enumerate() {
                     let y = (n as f32 - elenco) * 220.0;
                     if y.abs() < 219.5 {
-                        painter.with_offset(0.0, y, |painter| notizia(painter, notice, now, libero));
+                        painter.with_offset(0.0, y, |painter| notizia(painter, notice, now, libero, fondo));
                     }
                 }
             }
@@ -242,8 +273,10 @@ impl DashboardApp {
                     return standby::vuoto(painter, Segno::Menu(io_local_ui::MenuIcon::Traduci), "Ti ascolto e traduco", "Premi per fermare");
                 }
                 // La traduzione, e sotto le parole vere: le ultime, se sono tante.
-                standby::testo(painter, detto, RectF::from_min_max(LEFT, 44.0, RIGHT, if sentito.is_empty() { 206.0 } else { 150.0 }), CORPO + 2.0, 15.0, PIENA);
-                standby::testo(painter, sentito, RectF::from_min_max(LEFT, 168.0, RIGHT, 208.0), PICCOLA, 13.0, LIEVE);
+                standby::testo(painter, detto, RectF::from_min_max(LEFT, 44.0, RIGHT, if sentito.is_empty() { fondo } else { 150.0 }), CORPO, 15.0, PIENA);
+                if fondo == BASSO {
+                    standby::testo(painter, sentito, RectF::from_min_max(LEFT, 168.0, RIGHT, 208.0), PICCOLA, 13.0, LIEVE);
+                }
             }
             View::Live => match (self.in_diretta(), self.momento()) {
                 (true, _) => {
@@ -262,7 +295,7 @@ impl DashboardApp {
                         let (parole, sotto) = if acceso { ("Ti ascolto", "Quello che si dice compare qui") } else { ("L’ascolto è spento", "Si accende dall’app sul telefono") };
                         return standby::vuoto(painter, Segno::Glifo(Glyph::Mic), parole, sotto);
                     }
-                    in_diretta(painter, self.live_lines(), if secondi > 0 { 186.0 } else { BASSO });
+                    in_diretta(painter, board.live(), self.live_lines().len(), self.fondo_diretta(sys), moves.voci);
                     if secondi > 0 {
                         standby::avanzamento(painter, LEFT, 202.0, LARGO, 1.0 - (secondi as f32 / board::LIVE_KEEP_S as f32).min(1.0));
                     } else if libero == 0.0 {

@@ -374,7 +374,7 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         shell.open_settings(&mut apps);
         assert_eq!(shell.active_app(), AppId::Settings);
         shell.handle_input(ShellInput::CrownRotate(2), &mut apps);
-        assert_eq!(apps.settings.selected_row(), SettingRow::WakeMode);
+        assert_eq!(apps.settings.selected_row(), SettingRow::Cifre);
         assert_converges_to_zero_redraw("Settings", &mut shell, &mut apps, &backend, 120);
         assert!(shell.should_power_display());
     }

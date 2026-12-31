@@ -188,7 +188,8 @@ fn every_screen_arrives_as_it_was_drawn_and_in_few_bytes() {
 
     // A hosted app.
     rig.say(HostedMessage::Catalog([HostedApp { id: 5, icon: 0, name: "One".try_into().unwrap() }].into_iter().collect()));
-    rig.input(Turn(5));
+    assert!(rig.apps.hub.focus(io_local_app_hub::MenuTarget::App(AppId::Hosted)));
+    rig.rest(1.0);
     rig.input(Press);
     rig.whole("list of hosted apps");
     rig.input(Press);

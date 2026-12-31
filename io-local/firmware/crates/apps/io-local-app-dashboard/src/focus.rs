@@ -481,13 +481,15 @@ pub struct Moves<'a> {
     pub cede: f32,
     /// Da che voce in poi l'elenco è ancora più in basso, e di quanto: ne è appena stata tolta una.
     pub vuoto: (u8, f32),
+    /// Di quanti punti le frasi in diretta sono ancora lontane dal loro posto.
+    pub voci: f32,
     /// Quanto è arrivata la pagina che ha preso il posto di un'altra, e da che parte: -1 dall'alto, 1 dal basso.
     pub pagina: (f32, f32),
 }
 
 impl Moves<'_> {
     /// Nothing moving: everything where it rests.
-    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", live: 1.0, bars: None, elenco: 0.0, cede: 0.0, vuoto: (0, 0.0), pagina: (1.0, 1.0) };
+    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", live: 1.0, bars: None, elenco: 0.0, cede: 0.0, vuoto: (0, 0.0), voci: 0.0, pagina: (1.0, 1.0) };
 }
 
 /// Cosa c'è accanto all'ora (`SystemSnapshot::accanto`).
@@ -760,6 +762,8 @@ pub struct HomeMotion {
     /// Il posto lasciato da una voce tolta, che si chiude da 1 a 0.
     vuoto: Glide,
     vuoto_da: u8,
+    /// In diretta: di quanti punti le frasi sono ancora lontane dal loro posto (sotto zero, più in alto).
+    voci: Glide,
     /// Quale pagina è davanti: cambiandola il rullo non corre, parte già al suo posto, ed è la pagina che arriva.
     quale: Option<u8>,
     pagina: Run,
@@ -782,6 +786,7 @@ impl HomeMotion {
             cede: Glide::at(0.0),
             vuoto: Glide::at(0.0),
             vuoto_da: 0,
+            voci: Glide::at(0.0),
             quale: None,
             pagina: Run::REST,
             da_sotto: true,
@@ -850,6 +855,15 @@ impl HomeMotion {
         self.settle.wants(true);
     }
 
+    /// In diretta è arrivata una frase, o si va avanti e indietro nel tempo: le frasi partono da `punti` più in basso (più in
+    /// alto, sotto zero) e vanno al loro posto.
+    pub fn spinge(&mut self, punti: f32, policy: MotionPolicy) {
+        let da = (self.voci.value(self.now) + punti).clamp(-220.0, 220.0);
+        self.voci.snap(da);
+        self.voci.set(self.now, 0.0, policy);
+        self.settle.wants(true);
+    }
+
     /// Quale pagina è davanti, e dove deve andare il suo rullo. La pagina 0 è la Home: ci si torna dall'alto.
     pub fn gira(&mut self, quale: u8, elenco: f32, policy: MotionPolicy) {
         let now = self.now;
@@ -861,6 +875,7 @@ impl HomeMotion {
             }
             self.quale = Some(quale);
             self.elenco.snap(elenco);
+            self.voci.snap(0.0);
         } else if self.elenco.target() != elenco {
             self.elenco.set(now, elenco, policy);
         }
@@ -874,6 +889,7 @@ impl HomeMotion {
         self.pagina.wants_frame(now)
             || self.elenco.wants_frame(now)
             || self.vuoto.wants_frame(now)
+            || self.voci.wants_frame(now)
             || self.cede.wants_frame(now)
             || self.clock.wants_frame(now)
             || self.live.wants_frame(now)
@@ -908,6 +924,7 @@ impl HomeMotion {
             elenco: self.elenco.value(now),
             cede: self.cede.value(now) * 220.0,
             vuoto: (self.vuoto_da, self.vuoto.value(now)),
+            voci: self.voci.value(now),
             pagina: (if self.pagina.wants_frame(now) { self.pagina.eased(now) } else { 1.0 }, if self.da_sotto { 1.0 } else { -1.0 }),
         }
     }

@@ -1535,15 +1535,6 @@ impl IoLocalShell {
             let rem_ms = libm::ceilf(rem_s * 1000.0) as u32;
             sleep_ms = rem_ms.clamp(DirtyTracker::DEFAULT_ACTIVE_FRAME_MS, sleep_ms);
         }
-        // Over a home app the menu goes back by itself when left alone: look in on it twice a
-        // second. (With no home app it is the bottom of everything and stays.)
-        if self.power_state == PowerState::Active
-            && self.home.is_some()
-            && self.active_app == AppId::Hub
-            && sleep_ms > 500
-        {
-            sleep_ms = 500;
-        }
         // The open app keeps time of its own.
         sleep_ms = sleep_ms.min(self.look_in_ms.unwrap_or(sleep_ms));
         if sleep_ms > 100 && self.sys.second == 59 {

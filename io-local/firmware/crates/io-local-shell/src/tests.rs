@@ -217,6 +217,10 @@ struct MockRegistry {
     followed: bool,
     /// The view each `on_enter` was given, in order.
     views: std::vec::Vec<Option<io_local_app_sdk::DashboardView>>,
+    /// Quante volte si è chiamato l'assistente, e i gesti che ha avuto lui.
+    chiamate: usize,
+    suoi: std::vec::Vec<AppInput>,
+    sopra: io_local_app_sdk::Sopra,
 }
 
 impl Default for MockRegistry {
@@ -234,11 +238,28 @@ impl Default for MockRegistry {
             pending_cmd: None,
             followed: false,
             views: std::vec::Vec::new(),
+            chiamate: 0,
+            suoi: std::vec::Vec::new(),
+            sopra: Default::default(),
         }
     }
 }
 
 impl AppRegistry for MockRegistry {
+    fn assistente_chiama(&mut self, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> bool {
+        self.chiamate += 1;
+        self.sopra.aperto = true;
+        true
+    }
+    fn assistente_gesto(&mut self, input: AppInput, _cmds: &mut ShellCmdQueue) {
+        self.suoi.push(input);
+    }
+    fn assistente_chiudi(&mut self, _subito: bool, _cmds: &mut ShellCmdQueue) {
+        self.sopra = Default::default();
+    }
+    fn assistente_tick(&mut self, _dt_s: f32, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> io_local_app_sdk::Sopra {
+        self.sopra
+    }
     fn sull_ora(&self, id: AppId) -> bool {
         self.sull_ora && id == AppId::Dashboard
     }
@@ -1647,7 +1668,7 @@ fn toast_and_charge_ring_matte_backdrops_and_quick_panel_hold_dimming() {
     let label = shell.current_long_press_target(&reg).label();
     let (_, x, base, h, lu) = backend.big_draws.iter().find(|draw| draw.0 == label).expect("the ring says what it will do").clone();
     assert_eq!(lu, luma::BRIGHT);
-    assert!(h > 40.0 && x > 66.0 + 44.0 && x + grande::larga(label, Cifre::Alte, h) <= standby::RIGHT + 0.01, "{x} {h}");
+    assert!(h == standby::NORMALE && x > standby::PAROLE_X && x + grande::larga(label, Cifre::Alte, h) <= standby::RIGHT + 0.01, "{x} {h}");
     assert!(base - h >= 0.0 && base <= 220.0 && ((base - h * 0.5) - standby::MID_Y).abs() < 3.0, "{base} {h}");
 }
 
@@ -2028,8 +2049,7 @@ fn toast_renders_merged_16x16_bitmap_icon_and_falls_back_when_none_or_empty() {
         .collect();
 
     let pitch = TOAST_ICON_PIXEL_PITCH;
-    let icon_cx = standby::LEFT + 17.0;
-    let icon_cy = 36.0;
+    let (icon_cx, icon_cy, _) = standby::SEGNO_MESSAGGIO;
     let ox = icon_cx - 8.0 * pitch;
     let oy = icon_cy - 8.0 * pitch;
 
@@ -2339,19 +2359,18 @@ fn message_lines(words: &str) -> std::vec::Vec<(std::string::String, f32, f32, f
 }
 
 #[test]
-fn a_banner_breaks_its_words_between_words_and_shrinks_them_to_hold_them_all() {
+fn a_banner_breaks_its_words_between_words_and_holds_them_all() {
     // Few words: one line, as large as it goes.
     let short = message_lines("Dentist at 4");
     assert_eq!(short.iter().map(|line| line.0.as_str()).collect::<std::vec::Vec<_>>(), ["Dentist at 4"]);
     // Many: more lines and smaller letters, every word kept.
     let answer = "The Columbia River is about 1,243 miles long. It starts in British Columbia, runs through Washington, and reaches the Pacific at Astoria in Oregon.";
     let lines = message_lines(answer);
-    assert!(lines.len() > 1 && lines[0].3 < short[0].3, "{lines:?}");
+    assert!(lines.len() > 1 && lines[0].3 <= standby::CORPO, "{lines:?}");
     assert!(lines.iter().all(|line| !line.0.starts_with(' ') && !line.0.ends_with(' ')), "{lines:?}");
     assert_eq!(lines.iter().map(|line| line.0.as_str()).collect::<std::vec::Vec<_>>().join(" "), answer);
-    // More than the lens holds: the last line ends in dots, still inside.
-    let lines = message_lines(&"WWWWW ".repeat(60));
-    assert!(lines.last().unwrap().0.ends_with('\u{2026}'), "{lines:?}");
+    // Il messaggio più lungo che arriva, con le lettere più larghe che ci sono, sta tutto sulla lente.
+    assert!(!message_lines(&"WWWWW ".repeat(60)).iter().any(|line| line.0.ends_with('\u{2026}')));
     // A single word wider than the lens is broken to fit; nothing at all gives no line.
     assert!(!message_lines(&"x".repeat(200)).is_empty());
     assert!(message_lines("   ").is_empty());
@@ -2361,9 +2380,9 @@ fn a_banner_breaks_its_words_between_words_and_shrinks_them_to_hold_them_all() {
     assert_eq!(toast.preview.chars().filter(|c| *c == 'é').count(), 120);
 }
 
-/// The app menu: one press from home, and home again by a double press or a long one.
+/// Il menu: un clic dall'ora, e tenendo premuto si torna all'ora. Da solo non se ne va.
 #[test]
-fn the_menu_is_one_press_from_home_and_a_double_press_goes_back() {
+fn the_menu_is_one_press_from_home_and_a_long_press_goes_back() {
     let mut reg = MockRegistry::default();
     let mut shell = IoLocalShell::new_active(&mut reg);
     shell.set_home(AppId::Dashboard, &mut reg);
@@ -2374,74 +2393,56 @@ fn the_menu_is_one_press_from_home_and_a_double_press_goes_back() {
     assert_eq!(shell.active_app(), AppId::Hub);
     assert_eq!(reg.exited.last(), Some(&AppId::Dashboard));
 
-    // While it is up the head is read often enough to follow (the menu draws nothing new at
-    // rest, so nothing else would wake the loop).
-    for _ in 0..120 {
-        shell.tick(0.016, &mut reg);
-    }
-    assert!(shell.recommended_sleep_ms() <= 500);
+    // Fermo, il chip dorme: non c'è niente da guardare ogni mezzo secondo.
+    let mut lente = RecordingBackend::default();
+    step_and_render(&mut shell, &mut reg, &mut lente, 120, 0.016);
+    assert!(shell.recommended_sleep_ms() > 500, "{}", shell.recommended_sleep_ms());
 
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)), "a double press in the menu is Claude");
-
-    // On home too, without leaving it.
-    let entered = reg.views.len();
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(reg.views.len(), entered + 1);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
-    assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert!(!shell.quick_panel().is_open());
-
-    // A long press in the menu is home too, not sleep.
-    shell.open_menu(&mut reg);
+    // A long press in the menu is home, not sleep.
     assert!(matches!(shell.current_long_press_target(&reg), LongPressTarget::ExitToHub));
     shell.execute_long_press_action(&mut reg);
-    assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert_eq!(shell.power_state(), PowerState::Active);
+    assert_eq!((shell.active_app(), shell.power_state()), (AppId::Dashboard, PowerState::Active));
 
-    // The menu's own way home after eight seconds is `CloseApp`.
     shell.open_menu(&mut reg);
     reg.pending_cmd = Some(ShellCmd::CloseApp);
     shell.handle_input(ShellInput::CrownRotate(1), &mut reg);
     assert_eq!(shell.active_app(), AppId::Dashboard);
 }
 
+/// Il doppio clic è Claude, sopra quello che c'è: l'app sotto non esce, non entra e non sente i gesti.
 #[test]
-fn a_double_press_calls_claude_from_everywhere_and_from_the_dark() {
+fn a_double_press_calls_claude_over_everything_and_from_the_dark() {
     let mut reg = MockRegistry::default();
     let mut shell = IoLocalShell::new_active(&mut reg);
     shell.set_home(AppId::Dashboard, &mut reg);
-
-    shell.open_settings(&mut reg);
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
-
-    // From an app of its own.
-    shell.open_menu(&mut reg);
-    reg.pending_cmd = Some(ShellCmd::OpenApp { app: AppId::Reader, anchor: (270.0, 70.0) });
-    shell.handle_input(ShellInput::CrownShortPress, &mut reg);
-    assert_eq!(shell.active_app(), AppId::Reader);
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(shell.active_app(), AppId::Dashboard);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)));
+    let mut volte = 0;
+    for app in [AppId::Dashboard, AppId::Hub, AppId::Reader, AppId::Nav, AppId::Settings, AppId::Music] {
+        shell.open_menu(&mut reg);
+        reg.pending_cmd = Some(ShellCmd::OpenApp { app, anchor: (270.0, 70.0) });
+        shell.handle_input(ShellInput::CrownShortPress, &mut reg);
+        for _ in 0..80 {
+            shell.tick(0.016, &mut reg);
+        }
+        let (entrate, uscite) = (reg.entered.len(), reg.exited.len());
+        shell.handle_input(ShellInput::CrownFirstPress, &mut reg);
+        shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+        volte += 1;
+        assert_eq!((reg.chiamate, shell.active_app(), reg.entered.len(), reg.exited.len()), (volte, app, entrate, uscite));
+        assert!(shell.assistente().aperto && !shell.quick_panel().is_open());
+        shell.tick(0.016, &mut reg);
+        let (sentiti, suoi) = (reg.received_inputs.len(), reg.suoi.len());
+        shell.handle_input(ShellInput::CrownRotate(1), &mut reg);
+        assert_eq!((reg.received_inputs.len(), reg.suoi.len()), (sentiti, suoi + 1), "{app:?}: la rotella è di Claude");
+        reg.sopra = Default::default();
+        shell.tick(0.016, &mut reg);
+        assert_eq!(shell.active_app(), app);
+    }
 
     // With the display dark: it lights up and Claude is there.
     shell.sleep(false);
     assert_ne!(shell.power_state(), PowerState::Active);
-    let entered = reg.views.len();
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(shell.power_state(), PowerState::Active);
-    assert_eq!(reg.views[entered..].iter().filter(|view| **view == Some(DashboardView::Claude)).count(), 1);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Claude)), "nothing puts the first page back over it");
-
-    // With no home app the menu is the bottom of everything and keeps the quick panel.
-    let mut reg = MockRegistry::default();
-    let mut shell = IoLocalShell::new_active(&mut reg);
-    assert_eq!(shell.active_app(), AppId::Hub);
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert!(shell.quick_panel().is_open());
+    assert_eq!((shell.power_state(), reg.chiamate), (PowerState::Active, volte + 1));
 }
 
 #[test]
@@ -2474,26 +2475,13 @@ fn the_menu_opens_the_dashboard_at_a_view_for_one_on_enter_only() {
 }
 
 #[test]
-fn hold_to_open_is_off_until_switched_on() {
-    let mut reg = MockRegistry::default();
-    let mut shell = IoLocalShell::new_active(&mut reg);
-    assert!(!shell.system().dwell_open);
-    reg.pending_cmd = Some(ShellCmd::UpdateSetting(SettingDelta::ToggleDwellOpen));
-    shell.handle_input(ShellInput::CrownShortPress, &mut reg);
-    assert!(shell.system().dwell_open);
-    reg.pending_cmd = Some(ShellCmd::UpdateSetting(SettingDelta::ToggleDwellOpen));
-    shell.handle_input(ShellInput::CrownShortPress, &mut reg);
-    assert!(!shell.system().dwell_open);
-}
-
-#[test]
 fn the_glasses_own_settings_are_changed_one_at_a_time_from_the_phone_and_answered_whole() {
     let mut reg = MockRegistry::default();
     let mut shell = IoLocalShell::new_active(&mut reg);
     let _ = shell.drain_outbound();
     shell.system_mut().extra_memory_note = 2;
     let as_they_come = OwnSettings {
-        look_around: Some(true),
+        look_around: Some(false),
         motion_full: Some(true),
         crown_level: Some(1),
         hold_to_open: Some(false),
@@ -2501,35 +2489,35 @@ fn the_glasses_own_settings_are_changed_one_at_a_time_from_the_phone_and_answere
         extra_memory_note: 2,
         cifre: Some(0),
         verso: Some(0),
+        luce_auto: Some(1),
+        accanto: Some(0),
     };
     // Asked, nothing is changed.
     shell.on_system_message(SystemMessage::OwnSettings(OwnSettings::default()), &mut reg);
     assert_eq!(shell.drain_outbound().as_slice(), &[ShellOutbound::TellOwnSettings(as_they_come)]);
     // One is changed and the others stay. The record Lens writes back is not sent for it.
-    let off = OwnSettings { look_around: Some(false), ..OwnSettings::default() };
-    shell.on_system_message(SystemMessage::OwnSettings(off), &mut reg);
-    let now = OwnSettings { look_around: Some(false), ..as_they_come };
+    let mese = OwnSettings { accanto: Some(2), ..OwnSettings::default() };
+    shell.on_system_message(SystemMessage::OwnSettings(mese), &mut reg);
+    let now = OwnSettings { accanto: Some(2), ..as_they_come };
     assert_eq!(shell.drain_outbound().as_slice(), &[ShellOutbound::TellOwnSettings(now)]);
-    assert!(!shell.system().look_around && shell.system().motion_full);
+    assert!(shell.system().accanto == 2 && shell.system().motion_full);
+    // Un telefono di prima manda ancora la testa e il tenere fermo: non cambiano niente.
+    let vecchio = OwnSettings { look_around: Some(true), hold_to_open: Some(true), ..OwnSettings::default() };
+    shell.on_system_message(SystemMessage::OwnSettings(vecchio), &mut reg);
+    assert_eq!(shell.drain_outbound().as_slice(), &[ShellOutbound::TellOwnSettings(now)]);
     // The crown is told at once.
-    let firm = OwnSettings {
-        crown_level: Some(2),
-        hold_to_open: Some(true),
-        motion_full: Some(false),
-        extra_memory: Some(false),
-        ..OwnSettings::default()
-    };
+    let firm = OwnSettings { crown_level: Some(2), motion_full: Some(false), extra_memory: Some(false), cifre: Some(1), verso: Some(1), ..OwnSettings::default() };
     shell.on_system_message(SystemMessage::OwnSettings(firm), &mut reg);
-    let now = OwnSettings { look_around: Some(false), extra_memory_note: 2, cifre: Some(0), verso: Some(0), ..firm };
+    let now = OwnSettings { look_around: Some(false), hold_to_open: Some(false), extra_memory_note: 2, luce_auto: Some(1), accanto: Some(2), ..firm };
     assert_eq!(
         shell.drain_outbound().as_slice(),
         &[ShellOutbound::ApplyHardwareSetting(HardwareSetting::CrownLevel(2)), ShellOutbound::TellOwnSettings(now)]
     );
-    assert!(shell.system().dwell_open && !shell.system().motion_full && shell.system().crown_level == 2);
+    assert!(!shell.system().motion_full && shell.system().crown_level == 2);
     // The record Lens writes back at each connection leaves them alone.
     let record = shell.settings_sync();
     shell.on_system_message(SystemMessage::SettingsSync(record), &mut reg);
-    assert!(!shell.system().look_around && shell.system().dwell_open && shell.system().crown_level == 2);
+    assert!(shell.system().accanto == 2 && shell.system().crown_level == 2);
 }
 
 fn coi_gesti(gesti: Gesti) -> (IoLocalShell, MockRegistry) {
@@ -2556,17 +2544,17 @@ fn i_gesti_si_cambiano_uno_alla_volta_e_gli_occhiali_dicono_come_stanno() {
 fn il_doppio_clic_e_la_tempia_scelti_valgono_dappertutto_anche_al_buio() {
     let (mut shell, mut reg) = coi_gesti(Gesti { doppio: Some(Azione::Strada), tempia: Some(Azione::Giornata), ..Gesti::default() });
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Strada)));
+    assert_eq!(shell.active_app(), AppId::Nav);
     // La prima delle due pressioni ha già aperto qualcosa: si disfa, e vale solo il doppio clic.
     shell.handle_input(ShellInput::CrownFirstPress, &mut reg);
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Strada)));
+    assert_eq!(shell.active_app(), AppId::Nav);
     shell.handle_input(ShellInput::TempleTap, &mut reg);
     assert_eq!((shell.active_app(), reg.views.last()), (AppId::Dashboard, Some(&Some(DashboardView::Day))));
     shell.handle_input(ShellInput::ShakeSleep, &mut reg);
     assert_eq!(shell.power_state(), PowerState::Off);
     shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
-    assert_eq!((shell.power_state(), reg.views.last()), (PowerState::Active, Some(&Some(DashboardView::Strada))));
+    assert_eq!((shell.power_state(), shell.active_app()), (PowerState::Active, AppId::Nav));
 }
 
 #[test]
@@ -2630,10 +2618,10 @@ fn an_update_holds_one_still_page_over_everything_and_gives_back_what_was_there(
     let mut page = RecordingBackend::default();
     shell.render(&mut StereoPainter::new(&mut page), &mut reg);
     let said: std::vec::Vec<&str> = page.big_draws.iter().map(|draw| draw.0.as_str()).collect();
-    assert_eq!(said, [crate::UPDATE_LINE, crate::UPDATE_TITLE]);
+    assert_eq!(said, [crate::UPDATE_TITLE, crate::UPDATE_LINE]);
     assert!(page.text_draws.is_empty() && page.icon_draws.is_empty());
     // One under the other in one column, as much room above the two as below.
-    let (line, title) = (&page.big_draws[0], &page.big_draws[1]);
+    let (title, line) = (&page.big_draws[0], &page.big_draws[1]);
     assert!((line.1 - title.1).abs() < 4.0 && line.2 - line.3 > title.2, "{:?}", page.big_draws);
     let (above, below) = (title.2 - title.3, 220.0 - line.2);
     assert!(above > 0.0 && below > 0.0 && (above - below).abs() <= 5.0, "{above} {below}");
