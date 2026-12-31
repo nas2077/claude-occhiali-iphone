@@ -296,7 +296,7 @@ private struct ContiPannello: View {
     private func sotto(_ ia: IA) -> String {
         if conti.entra == ia { return "Finisci sulla pagina di \(ia.nome)" }
         switch conti.stato(ia) {
-        case .fuori: return ia == .claude ? "Abbonamento Claude" : "Abbonamento Plus o Pro"
+        case .fuori: return ia == .claude ? "Abbonamento Claude" : "Con Plus o Pro"
         case .controllo: return "Collegato"
         case .dentro(let chi): return conti.quale == ia ? "Risponde adesso" : chi.isEmpty ? "Collegato" : "Collegato, tocca per usarlo"
         }
