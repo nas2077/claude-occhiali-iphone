@@ -358,7 +358,7 @@ enum Say {
         try await Task.sleep(for: .milliseconds(200))
         inCorso.cancel()
         let stopped = Date()
-        if case .failure(let error) = await asking.result { try expect(error is CancellationError, "\(error)") } else { throw Wrong(what: "it answered") }
+        if case .failure(let error) = await inCorso.result { try expect(error is CancellationError, "\(error)") } else { throw Wrong(what: "it answered") }
         try expect(Date().timeIntervalSince(stopped) < 1 && Stub.asked.count == 1, "it went on")
     }
 
