@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Quattro stili per le lenti</title>
+<meta name="claude:search" content="Quattro stili di interfaccia per occhiali con schermo verde, da provare dal vivo su una strada di Milano di sera: si gira e si preme una rotella e si passa fra ora, menu, IA, strada, testi, traduzione e messaggi. Sotto, le schermate di ogni stile una accanto all'altra con il motivo di ogni scelta. Prototipo di UI per smart glasses, bianco e nero.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Nunito:wght@600..800&family=Sofia+Sans+Extra+Condensed:wght@500..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#111114,#f4f4f6);--dim:light-dark(#5c5c63,#a3a3ab);--card:light-dark(#f1f1f3,#19191c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Inter,-apple-system,sans-serif;letter-spacing:-.011em;overflow-x:clip}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+.mondo{position:relative;height:min(74vh,760px);min-height:430px;overflow:hidden;background:#15161a;color:#fff;container-type:size}
+.mondo::before{content:"";position:absolute;inset:-40px;background:url(milano.webp) center/cover;filter:blur(14px) brightness(.6)}
+.occhio{position:absolute;left:50%;top:46%;width:clamp(560px,max(100cqw,118cqh),1500px);aspect-ratio:1800/1240;translate:-50% -50%;container-type:inline-size}
+.nitida{position:absolute;inset:0;background:url(milano.webp) center 46%/112%;filter:brightness(.55) saturate(.85)}
+.occhio img{position:absolute;inset:0;width:100%;height:100%}
+#lente{position:absolute;left:49.7%;top:49.5%;width:51.6%;aspect-ratio:540/220;translate:-50% -50%;mix-blend-mode:screen}
+.scelta{position:absolute;left:50%;bottom:20px;translate:-50%;display:flex;gap:4px;padding:5px;border-radius:30px;background:rgb(16 16 19/.66);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);max-width:calc(100% - 32px)}
+.scelta button{height:46px;padding:0 20px;border-radius:23px;font-weight:600}
+.scelta [aria-pressed=true]{background:#fff;color:#111}
+.banda{max-width:1240px;margin:0 auto;padding:26px max(4vw,16px)}
+.comandi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 40px;align-items:center}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.04;font-weight:650;letter-spacing:-.035em;text-wrap:balance}
+.dice{color:var(--dim);font-size:19px;max-width:58ch;padding-top:12px}
+.corona{display:grid;grid-template-columns:84px auto;gap:14px;align-items:center}
+#ruota{width:84px;height:132px;border-radius:24px;position:relative;overflow:hidden;cursor:grab;touch-action:none;background:linear-gradient(90deg,#17171a,#6d6f77 30%,#b9bbc3 50%,#6d6f77 70%,#17171a)}
+#ruota::before{content:"";position:absolute;inset:-24px 0;background:repeating-linear-gradient(#0000 0 8px,#0008 8px 11px);transform:translateY(var(--g,0))}
+#ruota::after{content:"";position:absolute;inset:0;background:linear-gradient(#000a,#0000 30% 70%,#000a)}
+.tasti{display:grid;gap:8px}
+.tasti button,.voci button{min-height:44px;padding:0 18px;border-radius:22px;background:var(--card);font-weight:550;font-size:16px}
+.voci{display:flex;flex-wrap:wrap;gap:8px 28px;grid-column:1/-1}
+.voci div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.voci b{font-weight:550;color:var(--dim);margin-right:6px}
+.voci [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+h2{font-size:30px;line-height:1.1;font-weight:650;letter-spacing:-.03em}
+.perche{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding-top:18px}
+.perche p{background:var(--card);border-radius:28px;padding:22px 24px}
+.perche b{display:block;font-weight:600;font-size:19px;letter-spacing:-.02em;padding-bottom:4px}
+#tutte{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 18px;padding-top:20px}
+#tutte button{text-align:left;display:block}
+#tutte canvas{display:block;width:100%;aspect-ratio:572/252;border-radius:26px;background:#060807}
+#tutte b{display:block;font-weight:600;font-size:19px;padding:12px 4px 0;letter-spacing:-.02em}
+#tutte span{display:block;color:var(--dim);padding:2px 4px 0;font-size:16px;line-height:1.42}
+.nota{color:var(--dim);font-size:15px;padding-top:26px}
+a{color:inherit}
+@media(max-width:760px){.mondo{height:min(58vh,470px);min-height:360px}.comandi{grid-template-columns:minmax(0,1fr)}.perche{grid-template-columns:minmax(0,1fr)}.scelta{bottom:12px}.scelta button{padding:0 13px;font-size:15px;height:44px}.tasti{grid-template-columns:1fr 1fr}#ruota{height:110px}.occhio{top:50%}}
+@media(max-width:560px){#tutte{grid-template-columns:minmax(0,1fr)}.occhio{width:730px}}
+</style>
+</head>
+<body>
+<section class="mondo" aria-label="Quello che vedi negli occhiali">
+  <div class="occhio"><div class="nitida"></div><img src="lente.webp" alt=""><canvas id="lente" role="img" aria-label="Schermo della lente"></canvas></div>
+  <div class="scelta" id="stili" role="group" aria-label="Stile"></div>
+</section>
+<section class="banda comandi">
+  <div><h1 id="nome"></h1><p class="dice" id="dice"></p></div>
+  <div class="corona">
+    <button id="ruota" aria-label="Corona: trascina per girare, tocca per premere"></button>
+    <div class="tasti"><button id="su">Gira su</button><button id="premi">Premi</button><button id="giu">Gira giù</button><button id="torna">Casa</button></div>
+  </div>
+  <div class="voci"><div id="numeri" role="group" aria-label="Numeri"><b>Numeri</b></div><div id="luci" role="group" aria-label="Luce"><b>Luce</b></div></div>
+</section>
+<section class="banda"><h2>Perché è fatto così</h2><div class="perche" id="perche"></div></section>
+<section class="banda"><h2>Tutte le schermate</h2><div id="tutte"></div>
+<p class="nota">Impegni, messaggi, meteo e strada sono di esempio. Il testo del leggio è l’inizio dei Promessi Sposi. I movimenti usano le stesse molle di iOS, calcolate a ogni fotogramma.</p></section>
+<script src="lenti.js"></script>
+</body>
+</html>

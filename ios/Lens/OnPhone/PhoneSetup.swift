@@ -32,7 +32,9 @@ final class PhoneSetup: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard, keys: any KeyStore = KeychainKeyStore(), meter: UsageMeter, phone: (any OnPhoneModel)?, transport: URLSessionConfiguration = AITransport.plain) {
         (self.defaults, self.keys, self.meter, self.phone, self.transport) = (defaults, keys, meter, phone, transport)
-        conto = ContoChatGPT(keys: keys, defaults: defaults, transport: transport)
+        // Le impostazioni si possono usare da ogni filo: lo dice la documentazione di Apple.
+        nonisolated(unsafe) let suoi = defaults
+        conto = ContoChatGPT(keys: keys, defaults: suoi, transport: transport)
         now = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } ?? Kept()
     }
 
