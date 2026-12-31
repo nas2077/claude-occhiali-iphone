@@ -207,6 +207,9 @@ pub struct SystemSnapshot {
     pub crown_level: u8,
     /// Con quale disegno si scrivono i numeri: `0` Alti (di serie), `1` Pieni, `2` Tondi.
     pub cifre: u8,
+    /// Il verso della rotella: `0` Naturale (di serie, come sul sistema di RayNeo), `1` Inverso. Lo applica la shell, in un
+    /// posto solo: a un'app gli scatti arrivano già girati.
+    pub verso: u8,
     /// Cosa fanno gira, clic, doppio clic, tieni premuto e tocco sulla tempia, scelto nell'app.
     pub gesti: [Azione; 5],
     /// Le app nella fila e il loro ordine, scelti nell'app. Vuoto: come di serie.
@@ -315,6 +318,7 @@ impl Default for SystemSnapshot {
             factory_depth: false,
             crown_level: 1,
             cifre: 0,
+            verso: 0,
             gesti: [Azione::Solito; 5],
             menu: OrdineMenu::default(),
             extra_memory: true,
@@ -355,6 +359,13 @@ impl Default for SystemSnapshot {
 }
 
 impl SystemSnapshot {
+    /// Se si muove quello che risponde a una mano: il rullo sotto la rotella, la pagina che si apre. Lo decide solo chi li
+    /// porta: camminando, o con poca carica, si fermano gli abbellimenti ([`Self::motion`]), non la risposta a un gesto.
+    #[inline]
+    pub const fn motion_mano(&self) -> io_local_ui::motion::MotionPolicy {
+        if self.motion_full { io_local_ui::motion::MotionPolicy::Full } else { io_local_ui::motion::MotionPolicy::Reduced }
+    }
+
     #[inline]
     pub const fn weekday_zh(&self) -> &'static str {
         match self.weekday {
@@ -391,6 +402,23 @@ impl SystemSnapshot {
             0 => "1.5m",
             2 => "5.0m",
             _ => "2.5m",
+        }
+    }
+
+    /// Le parole della lente per la distanza e per cosa accende lo schermo.
+    pub const fn distanza(&self) -> &'static str {
+        match self.distance_preset {
+            0 => "1,5 m",
+            2 => "5 m",
+            _ => "2,5 m",
+        }
+    }
+
+    pub const fn accensione(&self) -> &'static str {
+        match self.wake_mode {
+            WakeMode::HeadUp => "Testa su",
+            WakeMode::HeadDown => "Testa giù",
+            WakeMode::Off => "Un clic",
         }
     }
 
@@ -438,24 +466,15 @@ pub enum SettingDelta {
     SetWakeMode(WakeMode),
     CycleDistancePreset,
     SetDistancePreset(u8),
-    StepBrightness(i16),
     SetBrightness(u8),
-    CycleParallax,
-    SetParallaxPct(u8),
-    ToggleLightHome,
     ToggleLookAround,
     ToggleDwellOpen,
     ToggleMotion,
-    ToggleFactoryDepth,
     ToggleExtraMemory,
     SetCrownLevel(u8),
-    /// Which dashboard is home, as `SystemSnapshot::dashboard`.
-    SetDashboard(u8),
-    ToggleDebugHud,
-    SetDebugHud(bool),
-    CycleTapSensitivity,
+    ToggleVerso,
+    SetCifre(u8),
     SetTapSensitivity(u8),
-    StepWakeAngle(i8),
     RequestStockRollback,
 }
 
@@ -464,7 +483,6 @@ pub enum SettingDelta {
 pub enum DashboardView {
     Todos,
     Live,
-    Agents,
     /// Today: the agenda and the meetings written up.
     Day,
     /// Claude, listening as soon as it opens: what a double press of the crown means.
@@ -522,11 +540,7 @@ pub enum DashboardActionKind {
     Refresh,
     /// To-do `index` is done.
     TodoDone,
-    /// Agent `index` was opened: send what it last said.
-    AgentOpen,
-    /// Send one-press answer `arg` to agent `index`.
-    AgentReply,
-    /// Start listening on the phone. `arg` 0 is a question for the assistant, 1 a prompt for agent `index`.
+    /// Start listening on the phone. `arg` 0 is a question for the assistant.
     Listen,
     /// Stop listening and transcribe what was said.
     StopListening,
@@ -538,9 +552,6 @@ pub enum DashboardActionKind {
     Translate,
     /// Keep and send nothing that is heard for `arg` minutes; `arg` 0 ends that now.
     Pause,
-    /// Answer what agent `index` is waiting on. `arg` is the number the phone gave what it asked
-    /// (0-63) times four, plus the answer: 0 yes, 1 continue, 2 no, 3 stop.
-    AgentApprove,
 }
 
 impl DashboardActionKind {
@@ -549,15 +560,12 @@ impl DashboardActionKind {
         match self {
             Self::Refresh => "refresh",
             Self::TodoDone => "todoDone",
-            Self::AgentOpen => "agentOpen",
-            Self::AgentReply => "agentReply",
             Self::Listen => "listen",
             Self::StopListening => "stopListening",
             Self::SendDraft => "sendDraft",
             Self::DiscardDraft => "discardDraft",
             Self::Translate => "translate",
             Self::Pause => "pause",
-            Self::AgentApprove => "approve",
         }
     }
 }

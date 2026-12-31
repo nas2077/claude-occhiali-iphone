@@ -62,7 +62,14 @@ pub fn taglia<const N: usize>(testo: &str, h: f32, max: f32) -> String<N> {
         }
     }
     if out.len() < testo.len() {
-        let fine = out.trim_end().len();
+        // Meglio una parola in meno che mezza parola, se quello che resta basta a capire.
+        if !testo[out.len()..].starts_with(' ')
+            && let Some(spazio) = out.rfind(' ')
+            && spazio * 2 > out.len()
+        {
+            out.truncate(spazio);
+        }
+        let fine = out.trim_end_matches([' ', ',', '-']).len();
         out.truncate(fine);
         let _ = out.push('\u{2026}');
     }
@@ -85,6 +92,38 @@ pub fn riga_stretta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, testo:
     riga(painter, testo, x, base, h.min(giusta).max(h * 0.75), max, luce, TextAlign::Left)
 }
 
+/// Una riga che finisce con un numero («pasta 3m», «tè 0:42 +1»): se non ci sta si accorcia il nome, mai il numero.
+#[allow(clippy::too_many_arguments)]
+pub fn riga_col_numero<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, testo: &str, x: f32, base: f32, h: f32, max: f32, luce: u8) -> f32 {
+    let numero = testo.rmatch_indices(' ').find(|(at, _)| testo[at + 1..].starts_with(|c: char| c.is_ascii_digit())).map(|(at, _)| at);
+    let piccola = h * 0.75;
+    let coda = numero.map_or("", |at| &testo[at..]);
+    if coda.is_empty() || grande::larga(testo, Cifre::Alte, piccola) <= max {
+        return riga_stretta(painter, testo, x, base, h, max, luce);
+    }
+    let resta = max - grande::larga(coda, Cifre::Alte, piccola);
+    if resta < piccola * 3.5 {
+        // Del nome non resterebbe niente da leggere: solo il numero, che il segno accanto dice già cos'è.
+        return riga_stretta(painter, coda.trim_start(), x, base, h, max, luce);
+    }
+    let mut corta = taglia::<80>(&testo[..testo.len() - coda.len()], piccola, resta);
+    let _ = corta.push_str(coda);
+    riga(painter, &corta, x, base, piccola, max, luce, TextAlign::Left)
+}
+
+/// Un titolo accanto a qualcosa, con la maiuscola alta `h` poggiata su `base`: su una riga se ci sta, se no su due più piccole
+/// a cavallo dello stesso mezzo.
+#[allow(clippy::too_many_arguments)]
+pub fn titolo<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, testo: &str, x: f32, base: f32, h: f32, max: f32, luce: u8) {
+    if grande::larga(testo, Cifre::Alte, h * 0.75) <= max {
+        riga_stretta(painter, testo, x, base, h, max, luce);
+        return;
+    }
+    let h2 = grande::misura(testo, max, h * 0.68, 19.0, 2);
+    let intero = h2 * (1.0 + RIGA);
+    self::testo(painter, testo, RectF::new(x, base - h * 0.5 - intero * 0.5, max, intero + 0.5), h2, h2, luce);
+}
+
 /// Quante lettere si disegnano al massimo sopra [`PRONTE_H`]: `io-local-gpu-backend` prova che ci stanno.
 pub const TANTE: usize = 110;
 /// Fin qui le lettere sono già pronte e costano poco (`ATLANTE_H` del chip).
@@ -94,8 +133,13 @@ pub const PRONTE_H: f32 = 34.0;
 /// lo mette chi chiama, al centro di `(LEFT + 17, 36)`, largo 38.
 pub fn messaggio<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, chi: &str, quando: &str, parole: &str) {
     let largo = riga(painter, quando, RIGHT, 52.0, PICCOLA, 120.0, LIEVE, TextAlign::Right);
-    riga(painter, chi, LEFT + 50.0, 52.0, 34.0, RIGHT - LEFT - 66.0 - largo, MEDIA, TextAlign::Left);
-    testo(painter, parole, RectF::from_min_max(LEFT, 78.0, RIGHT, 206.0), 78.0, 20.0, PIENA);
+    messaggio_fra(painter, chi, parole, largo, 206.0);
+}
+
+/// Lo stesso, lasciando libero `destra` accanto al nome e tutto quello che c'è sotto `fondo`.
+pub fn messaggio_fra<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, chi: &str, parole: &str, destra: f32, fondo: f32) {
+    riga(painter, chi, LEFT + 50.0, 52.0, 34.0, RIGHT - LEFT - 66.0 - destra, MEDIA, TextAlign::Left);
+    testo(painter, parole, RectF::from_min_max(LEFT, 78.0, RIGHT, fondo), 78.0, 20.0, PIENA);
 }
 
 /// Il testo intero dentro `dove`, più grande che può fra `grande` e `piccola`, dall'alto. Dà la misura usata e dove finisce.
@@ -185,22 +229,41 @@ pub fn voce<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, d: f32, segno:
     // Quanto grande può essere la parola da scelta: la stessa misura per tutto il viaggio, così cresce liscia.
     let giusta = largo / grande::larga(parola, Cifre::Alte, 1.0).max(0.01);
     if giusta < DUE_RIGHE {
-        // Lunga: di passaggio è una riga tagliata, arrivata al centro si apre su due righe intere.
-        let apre = ((k - 0.55) / 0.45).clamp(0.0, 1.0);
-        if apre < 1.0 {
-            riga(painter, parola, x, y + ALTRA * 0.5, ALTRA, largo, (luce as f32 * (1.0 - apre)) as u8, TextAlign::Left);
+        // Lunga: di passaggio è una riga tagliata, arrivando al centro si apre su due righe intere, o tre. La prima riga è
+        // sempre la stessa che cresce, e le altre si accendono sotto: niente si spegne per strada.
+        let apre = ((k - 0.3) / 0.35).clamp(0.0, 1.0);
+        if apre <= 0.0 {
+            riga(painter, parola, x, y + ALTRA * 0.5, ALTRA, largo, luce, TextAlign::Left);
+            return;
         }
-        if apre > 0.0 {
-            // In tutto non più di quanto lasciano libero le voci vicine.
-            let (h, sotto) = if valore.is_empty() { (grande::misura(parola, largo, 37.0, 26.0, 2), 0.0) } else { (grande::misura(parola, largo, 32.0, 26.0, 2), 29.0) };
-            let quante = grande::a_capo(parola, h, largo, |_, _| {}).min(2);
-            let intero = h + (quante as f32 - 1.0) * h * RIGA + sotto;
-            let su = y - intero * 0.5;
-            painter.with_opacity(apre, |painter| {
-                testo(painter, parola, RectF::new(x, su, largo, h + h * RIGA + 1.0), h, h, luce);
-                riga(painter, valore, x, su + intero, PICCOLA - 2.0, largo, MEDIA, TextAlign::Left);
-            });
-        }
+        // In tutto non più di quanto lasciano libero le voci vicine.
+        let (grande, sotto) = if valore.is_empty() { (37.0, 0.0) } else { (32.0, 29.0) };
+        let due = grande::misura(parola, largo, grande, 25.0, 2);
+        // Su due righe non ci sta: tre, più piccole.
+        let h = if grande::a_capo(parola, due, largo, |_, _| {}) <= 2 { due } else { grande::misura(parola, largo, 25.0, PICCOLA, 3) };
+        let tutte = grande::a_capo(parola, h, largo, |_, _| {});
+        let quante = tutte.min(3);
+        // Se alla fine una riga basta, il valore è grande come sotto le altre voci.
+        let (sotto, piccolo) = if quante == 1 && !valore.is_empty() { (40.0, NORMALE - 2.0) } else { (sotto, PICCOLA - 2.0) };
+        let intero = h + (quante as f32 - 1.0) * h * RIGA + sotto;
+        let fra = |da: f32, a: f32| da + (a - da) * apre;
+        let (ora, prima) = (fra(ALTRA.min(h), h), fra(y + ALTRA * 0.5, y - intero * 0.5 + h));
+        let sale = (luce as f32 * apre) as u8;
+        grande::a_capo(parola, h, largo, |n, parole| {
+            if n >= quante {
+                return;
+            }
+            let (base, luce) = (prima + n as f32 * ora * RIGA, if n == 0 { luce } else { sale });
+            if n + 1 == quante && tutte > quante {
+                let mut ultima = String::<160>::new();
+                let _ = ultima.push_str(parole);
+                let _ = ultima.push('\u{2026}');
+                riga(painter, &ultima, x, base, ora, largo, luce, TextAlign::Left);
+            } else {
+                painter.draw_big(parole, x, base, ora, Cifre::Alte, luce, 255, TextAlign::Left);
+            }
+        });
+        riga(painter, valore, x, y + intero * 0.5, piccolo, largo, (MEDIA as f32 * apre) as u8, TextAlign::Left);
         return;
     }
     let piena = giusta.min(SCELTA);
@@ -296,7 +359,7 @@ mod tests {
     fn si_taglia_solo_quello_che_non_ci_sta() {
         assert_eq!(taglia::<64>("Dentista", 30.0, 500.0).as_str(), "Dentista");
         let corta = taglia::<64>("Riunione con tutti quelli del secondo piano", 30.0, 200.0);
-        assert!(corta.ends_with('\u{2026}') && grande::larga(&corta, Cifre::Alte, 30.0) <= 200.0, "{corta}");
+        assert!(corta == "Riunione\u{2026}" && grande::larga(&corta, Cifre::Alte, 30.0) <= 200.0, "{corta}");
         let stretta = taglia::<12>("perché così lungo", 30.0, 9999.0);
         assert!(stretta.len() <= 12 && stretta.ends_with('\u{2026}'), "{stretta}");
     }

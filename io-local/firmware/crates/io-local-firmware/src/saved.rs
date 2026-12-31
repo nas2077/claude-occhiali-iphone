@@ -69,6 +69,7 @@ static SWITCHES: AtomicU8 = AtomicU8::new(0);
 /// The crown's level as last seen in the shell.
 static CROWN: AtomicU8 = AtomicU8::new(1);
 static CIFRE: AtomicU8 = AtomicU8::new(0);
+static VERSO: AtomicU8 = AtomicU8::new(0);
 static GESTI: AtomicU32 = AtomicU32::new(0);
 static MENU: Mutex<CriticalSectionRawMutex, RefCell<Option<OrdineMenu>>> = Mutex::new(RefCell::new(None));
 static SAID_REFUSED: AtomicBool = AtomicBool::new(false);
@@ -304,6 +305,8 @@ pub async fn task() {
 /// "Motion": one byte, 1 Full (as it comes), 0 Reduced. The next free number after those
 /// in `io_local_storage::saved_log::key`, which is where it belongs with the others.
 const KEY_MOTION: u16 = 5;
+/// Il verso della rotella: un byte, 0 Naturale, 1 Inverso.
+const KEY_VERSO: u16 = 18;
 
 fn switches(sys: &SystemSnapshot) -> u8 {
     sys.look_around as u8 | (sys.dwell_open as u8) << 1 | (sys.motion_full as u8) << 2 | (sys.factory_depth as u8) << 3
@@ -322,6 +325,7 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     sys.crown_level = get_u8(key::CROWN_LEVEL, sys.crown_level).min(2);
     sys.cifre = get_u8(key::CIFRE, sys.cifre).min(2);
     io_local_ui::standby::usa_cifre(sys.cifre);
+    sys.verso = get_u8(KEY_VERSO, sys.verso).min(1);
     sys.extra_memory = crate::extra_memory::load();
     let mut gesti = [0u8; 5];
     if get_bytes(key::GESTI, &mut gesti) == Some(gesti.len()) {
@@ -337,6 +341,7 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     MENU.lock(|m| *m.borrow_mut() = Some(sys.menu));
     CROWN.store(sys.crown_level, Relaxed);
     CIFRE.store(sys.cifre, Relaxed);
+    VERSO.store(sys.verso, Relaxed);
     SWITCHES.store(switches(sys), Relaxed);
     log_println!(
         "[SAVE] look around {}, hold to open {}, motion full {}, factory depth {}, crown {}, extra memory {}",
@@ -380,6 +385,9 @@ pub fn watch(sys: &SystemSnapshot) {
     }
     if CIFRE.swap(sys.cifre, Relaxed) != sys.cifre {
         set_u8(key::CIFRE, sys.cifre);
+    }
+    if VERSO.swap(sys.verso, Relaxed) != sys.verso {
+        set_u8(KEY_VERSO, sys.verso);
     }
 }
 

@@ -12,7 +12,7 @@ use io_local_protocol::AppPayload;
 use io_local_protocol::hosted::{HostedApp, HostedInput, HostedMessage, HostedReply};
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind, NotifyMessage};
 use io_local_protocol::system::Azione;
-use io_local_shell::{IoLocalShell, PowerState, QuickAction, QuickPanel, ShellInput, ShellOutbound};
+use io_local_shell::{IoLocalShell, PowerState, QuickAction, ShellInput, ShellOutbound};
 use io_local_ui::motion::MotionPolicy;
 
 struct Rig {
@@ -34,9 +34,6 @@ impl Rig {
         shell.set_home(AppId::Dashboard, &mut apps);
         for (index, todo) in ["Send the drawing\x1f", "Book flights\x1fFri", "Renew the permit\x1f"].iter().enumerate() {
             dashboard::update(dashboard::FIELD_TODO, index as u8, 3, 1, todo.as_bytes());
-        }
-        for (index, agent) in ["blocked\x1frelay", "working\x1ffirmware"].iter().enumerate() {
-            dashboard::update(dashboard::FIELD_AGENT, index as u8, 2, 5, agent.as_bytes());
         }
         let mut rig = Self { shell, apps, out: Vec::new(), ms: 10_000 };
         rig.rest(1_500);
@@ -84,10 +81,9 @@ impl Rig {
         self.input(ShellInput::CrownDoubleClick);
         self.shell.system_mut().gesti[2] = Azione::Solito;
         self.rest(1_000);
-        let (x, y) = QuickPanel::cell_center(action);
-        self.shell.set_pointer_screen_pos(x, y, 0.02);
-        self.rest(500);
-        assert_eq!(self.shell.pointer().hovered(), Some(action.widget_id()));
+        while self.shell.quick_panel().selected() != action {
+            self.turn(1);
+        }
     }
     /// All that can be seen, and all that is not at rest.
     fn state(&mut self) -> (String, Vec<u8>) {
@@ -114,10 +110,10 @@ impl Rig {
         );
         (words, backend.snapshot_l8())
     }
-    /// What the phone was told to do, but for asking for its lists again and looking at an agent.
+    /// What the phone was told to do, but for asking for its lists again.
     fn told(&self) -> Vec<ShellOutbound> {
         let told = |event: &&ShellOutbound| match event {
-            ShellOutbound::SendDashboardAction(action) => !matches!(action.kind, Kind::Refresh | Kind::AgentOpen),
+            ShellOutbound::SendDashboardAction(action) => !matches!(action.kind, Kind::Refresh),
             ShellOutbound::SendHosted(_) | ShellOutbound::RequestStockRollback => true,
             _ => false,
         };
@@ -140,23 +136,6 @@ fn screens() -> Vec<(&'static str, bool, fn(&mut Rig))> {
         }),
         ("to-dos", false, |rig| rig.open(MenuTarget::View(DashboardView::Todos))),
         ("live", true, |rig| rig.open(MenuTarget::View(DashboardView::Live))),
-        ("agents", true, |rig| rig.open(MenuTarget::View(DashboardView::Agents))),
-        ("an agent, speak", false, |rig| {
-            rig.open(MenuTarget::View(DashboardView::Agents));
-            rig.press();
-        }),
-        ("an agent, output", true, |rig| {
-            rig.open(MenuTarget::View(DashboardView::Agents));
-            rig.press();
-            rig.turn(1);
-        }),
-        ("an agent's output", true, |rig| {
-            rig.open(MenuTarget::View(DashboardView::Agents));
-            rig.press();
-            rig.turn(1);
-            rig.press();
-            assert_eq!(rig.apps.dashboard().view(), View::Output);
-        }),
         ("the day", true, |rig| rig.open(MenuTarget::View(DashboardView::Day))),
         ("navigation", false, |rig| rig.open(MenuTarget::App(AppId::Nav))),
         ("reader", true, |rig| rig.open(MenuTarget::App(AppId::Reader))),
@@ -169,12 +148,11 @@ fn screens() -> Vec<(&'static str, bool, fn(&mut Rig))> {
         ("menu on navigation", false, |rig| rig.menu(MenuTarget::App(AppId::Nav))),
         ("menu on apps", true, |rig| rig.menu(MenuTarget::App(AppId::Hosted))),
         ("menu on settings", true, |rig| rig.menu(MenuTarget::App(AppId::Settings))),
-        ("quick panel, brightness", true, |rig| rig.panel(QuickAction::Brightness)),
-        ("quick panel, focus", true, |rig| rig.panel(QuickAction::FocusDepth)),
-        ("quick panel, wake", true, |rig| rig.panel(QuickAction::WakeMode)),
-        ("quick panel, quiet home", true, |rig| rig.panel(QuickAction::LightHome)),
-        ("quick panel, settings", false, |rig| rig.panel(QuickAction::OpenSettings)),
-        ("quick panel, sleep", false, |rig| rig.panel(QuickAction::SleepNow)),
+        ("quick panel, brightness", true, |rig| rig.panel(QuickAction::Luce)),
+        ("quick panel, focus", true, |rig| rig.panel(QuickAction::Distanza)),
+        ("quick panel, wake", true, |rig| rig.panel(QuickAction::Accensione)),
+        ("quick panel, settings", false, |rig| rig.panel(QuickAction::Impostazioni)),
+        ("quick panel, sleep", false, |rig| rig.panel(QuickAction::Spegni)),
         ("asleep", true, |rig| {
             rig.shell.sleep(false);
             rig.rest(1_000);

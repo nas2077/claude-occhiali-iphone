@@ -28,6 +28,7 @@ pub mod icons_menu;
 pub mod layout;
 pub mod motion;
 pub mod pointer;
+pub mod rullo;
 pub mod spatial;
 pub mod standby;
 pub mod stroke;

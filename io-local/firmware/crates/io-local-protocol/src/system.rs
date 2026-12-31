@@ -44,7 +44,7 @@ pub const PAROLA_ORIGINALE: [u8; 3] = *b"RN!";
 
 /// What the third byte of [`OwnSettings`] says: which settings there are. A later one adds its
 /// own after these and raises this; these stay where they are.
-pub const OWN_SETTINGS_REVISION: u8 = 2;
+pub const OWN_SETTINGS_REVISION: u8 = 3;
 
 /// In [`OwnSettings`], a setting that is left as it is.
 const LEAVE: u8 = 0xFF;
@@ -134,6 +134,8 @@ pub struct OwnSettings {
     pub extra_memory_note: u8,
     /// Con quale disegno si scrivono i numeri: 0 Alti, 1 Pieni, 2 Tondi. Dalla revisione 2.
     pub cifre: Option<u8>,
+    /// Il verso della rotella: 0 Naturale, 1 Inverso. Dalla revisione 3.
+    pub verso: Option<u8>,
 }
 
 /// Quello che un gesto fa, scelto nell'app. I numeri sono sul filo e nella memoria degli occhiali: non cambiano mai.
@@ -360,6 +362,7 @@ impl SystemMessage {
                 w.write_u8(m.extra_memory.map_or(LEAVE, u8::from))?;
                 w.write_u8(m.extra_memory_note)?;
                 w.write_u8(m.cifre.unwrap_or(LEAVE))?;
+                w.write_u8(m.verso.unwrap_or(LEAVE))?;
             }
             Self::Gesti(g) => {
                 w.write_u8(TAG_GESTI)?;
@@ -489,12 +492,14 @@ impl SystemMessage {
                     ..OwnSettings::default()
                 };
                 own.extra_memory_note = r.read_u8()?;
-                if revision >= 2 {
-                    own.cifre = match r.read_u8()? {
-                        LEAVE => None,
-                        n if n <= 2 => Some(n),
-                        _ => return Err(ProtoError::InvalidTag),
-                    };
+                for (da, fino, dove) in [(2, 2, &mut own.cifre), (3, 1, &mut own.verso)] {
+                    if revision >= da {
+                        *dove = match r.read_u8()? {
+                            LEAVE => None,
+                            n if n <= fino => Some(n),
+                            _ => return Err(ProtoError::InvalidTag),
+                        };
+                    }
                 }
                 Ok(Self::OwnSettings(own))
             }

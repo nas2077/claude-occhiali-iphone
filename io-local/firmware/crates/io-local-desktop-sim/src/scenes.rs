@@ -13,7 +13,7 @@ use io_local_app_sdk::{AppId, AppRegistry};
 use io_local_icons::Icon;
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind, NotifyMessage};
 use io_local_protocol::system::{ClockSync, HandoffCmd, PhoneState, SystemMessage};
-use io_local_shell::{IoLocalShell, QuickAction, QuickPanel, ShellInput};
+use io_local_shell::{IoLocalShell, ShellInput};
 use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign, Tilt25D, luma};
 
 use crate::app_set::IoLocalAppSet;
@@ -429,7 +429,7 @@ pub fn dump_all_scenes(
         shell.system_mut().live_nav_hint.clear();
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 30, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(5), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 54, FRAME_DT_S);
         render_mono(&mut shell, &mut apps, backend);
         reports.push(save_mono_scene(out_dir, "03_hub_focus_nav.png", backend, scale)?);
@@ -442,7 +442,7 @@ pub fn dump_all_scenes(
         let (mut shell, mut apps) = make_seeded_os(font_ready);
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 24, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(5), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 20, FRAME_DT_S);
         shell.handle_input(ShellInput::CrownShortPress, &mut apps);
         assert_eq!(shell.active_app(), AppId::Nav);
@@ -546,20 +546,15 @@ pub fn dump_all_scenes(
     }
 
     // ------------------------------------------------------------------------
-    // 09_quick_panel_pointer.png — Double-Click Quick Panel + IMU radial dimming pointer hover
+    // 09_quick_panel_pointer.png — Il pannello rapido
     // ------------------------------------------------------------------------
     {
         let (mut shell, mut apps) = make_seeded_os(font_ready);
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 30, FRAME_DT_S);
         shell.handle_input(ShellInput::CrownDoubleClick, &mut apps);
-        let (cx, cy) = QuickPanel::cell_center(QuickAction::FocusDepth);
-        // Position cursor slightly off-center over the glowing FocusDepth tile so the radial
-        // dimming halo visibly softens the icon/label right beneath the crisp cursor ring!
-        for _ in 0..42 {
-            shell.set_pointer_screen_pos(cx + 9.0, cy - 6.0, FRAME_DT_S);
-            warmup_frames(&mut shell, &mut apps, backend, 1, FRAME_DT_S);
-        }
+        shell.handle_input(ShellInput::CrownRotate(1), &mut apps);
+        warmup_frames(&mut shell, &mut apps, backend, 42, FRAME_DT_S);
         render_mono(&mut shell, &mut apps, backend);
         reports.push(save_mono_scene(
             out_dir,
@@ -601,7 +596,7 @@ pub fn dump_all_scenes(
         let (mut shell, mut apps) = make_seeded_os(font_ready);
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 24, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(5), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
         shell.handle_input(ShellInput::CrownShortPress, &mut apps);
         assert_eq!(shell.active_app(), AppId::Nav);
         warmup_frames(&mut shell, &mut apps, backend, 48, FRAME_DT_S);
@@ -624,7 +619,7 @@ pub fn dump_all_scenes(
         let (mut shell, mut apps) = make_seeded_os(font_ready);
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 20, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(5), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
         shell.handle_input(ShellInput::CrownShortPress, &mut apps);
         assert_eq!(shell.active_app(), AppId::Nav);
         warmup_frames(&mut shell, &mut apps, backend, 60, FRAME_DT_S);
@@ -776,13 +771,7 @@ pub fn dump_all_scenes(
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, backend, 30, FRAME_DT_S);
         shell.handle_input(ShellInput::CrownDoubleClick, &mut apps);
-        // Hover Brightness (top-left tile) so the pointer sits cleanly off to the side while
-        // Quick Panel's center FocusDepth column sits directly behind the Charge Ring matte disk.
-        let (cx, cy) = QuickPanel::cell_center(QuickAction::Brightness);
-        for _ in 0..42 {
-            shell.set_pointer_screen_pos(cx, cy, FRAME_DT_S);
-            warmup_frames(&mut shell, &mut apps, backend, 1, FRAME_DT_S);
-        }
+        warmup_frames(&mut shell, &mut apps, backend, 42, FRAME_DT_S);
 
         shell.handle_input(ShellInput::CrownLongPressStart, &mut apps);
         let timestamps = [0.15f32, 0.40, 0.65, 0.84];

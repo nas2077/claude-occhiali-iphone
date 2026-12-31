@@ -24,6 +24,22 @@ pub use id::{AnimId, FNV1A_OFFSET_BASIS, FNV1A_PRIME};
 pub use spring::{after, Spring1D, Spring2D, SpringPreset};
 pub use transition::{TransitionKind, TransitionState};
 
+/// Un fotogramma, in secondi.
+pub const FOTOGRAMMA_S: f32 = 1.0 / 60.0;
+/// Quanto può andare avanti al massimo, in un fotogramma, qualcosa che si muove.
+pub const PASSO_MAX_S: f32 = 0.05;
+
+/// Quanto va avanti un movimento in un fotogramma arrivato dopo `dt_s` secondi.
+///
+/// Fermi, gli occhiali dormono fino a mezzo secondo fra uno sguardo e l'altro: se il movimento comincia adesso (`comincia`)
+/// quel tempo è di prima, e contarlo lo farebbe saltare quasi alla fine. E un fotogramma lento, perché ci sono lettere
+/// nuove da disegnare, lo rallenta un attimo: non ne fa sparire un pezzo.
+#[inline]
+pub fn passo(dt_s: f32, comincia: bool) -> f32 {
+    let limite = if comincia { FOTOGRAMMA_S } else { PASSO_MAX_S };
+    if dt_s > limite { limite } else { dt_s }
+}
+
 /// Clamp `x` to `[min, max]`, mapping non-finite inputs to `min`.
 #[inline]
 pub fn clamp(x: f32, min: f32, max: f32) -> f32 {

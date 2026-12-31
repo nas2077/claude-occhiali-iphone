@@ -10,8 +10,8 @@
 //! 3. **Hardware, Gesture, and Handoff Input Routing** ([`ShellInput`]): optical crown rotate/press/
 //!    double-click/long-press charge ring (`0.85 s`), temple tap, unconditional `ShakeSleep`,
 //!    `WakeGesture`, `NodConfirm`, `TempleFolded` hard power cut, and 3DoF `ImuMotion`.
-//! 4. **Double-Click Quick Control Panel** ([`QuickPanel`]): the default showcase of the IMU
-//!    subpixel radial pointer ([`ImuPointer`]) with hover binocular parallax lift.
+//! 4. **Quick panel** ([`QuickPanel`]): a roller of the settings changed most often, opened by the
+//!    gesture it was given in the app.
 //! 5. **Top-Layer Notification Toast Overlay** ([`ToastOverlay`]): minimal spring drop-in pill
 //!    (`y: -58 -> 8`) without a Notification Center.
 //! 6. **Inbound Protocol & Ear-Touch Handoff State Machine**: `SystemMessage`, `NotifyMessage`,
@@ -42,7 +42,7 @@ use io_local_protocol::reader::ReaderProgress;
 use io_local_protocol::system::{GlassesStatus, HandoffCmd, Azione, Gesti, OrdineMenu, OwnSettings, SettingsSync, SystemMessage, WakeMode};
 use io_local_ui::motion::{MotionInputs, MotionPolicy, Walk};
 use io_local_ui::{
-    DirtyTracker, HitTable, ImuPointer, RectF, RenderBackend, StateHasher, StereoPainter,
+    DirtyTracker, HitTable, RectF, RenderBackend, StateHasher, StereoPainter,
     TextAlign, VIEWPORT_CX, VIEWPORT_CY, VIEWPORT_H, VIEWPORT_W, VisualProps, depth, luma,
 };
 
@@ -54,10 +54,7 @@ pub use power::{
     GLANCE_PROMOTE_EXIT_DURATION_S, GLANCE_SHAKE_EXIT_DURATION_S, GLANCE_SLIDE_OFFSET_PX,
     GlanceState, PowerState, notify_kind_icon,
 };
-pub use quick_panel::{
-    BRIGHTNESS_HIGH_95, BRIGHTNESS_LOW_40, BRIGHTNESS_MID_70, QUICK_GRID_RECT, QuickAction,
-    QuickPanel, QuickPanelOutcome, next_brightness_preset,
-};
+pub use quick_panel::{QuickAction, QuickPanel, QuickPanelOutcome};
 pub use toast::{
     DEFAULT_TOAST_TTL_S, TOAST_HIDDEN_Y, TOAST_ICON_PIXEL_PITCH, TOAST_VISIBLE_Y, ToastOverlay, own_card_toast,
 };
@@ -189,6 +186,7 @@ struct KeptSettings {
     motion_full: bool,
     factory_depth: bool,
     crown_level: u8,
+    verso: u8,
 }
 
 /// What was done about a first press while a second may still follow.
@@ -252,16 +250,11 @@ pub struct IoLocalShell {
     quick_panel: QuickPanel,
     toast: ToastOverlay,
     charge_ring: LongPressCharge,
+    /// Quando si è cominciato a tenere premuto c'era davanti la Home.
+    tieni_da_casa: bool,
 
-    pointer: ImuPointer,
-    quick_panel_hits: HitTable<32>,
     app_hits: HitTable<32>,
-    /// Cached hover target forwarded to `imu_pointer` apps via `AppInput::PointerHover`.
-    last_app_hovered: Option<io_local_ui::WidgetId>,
 
-    /// Most recent IMU yaw/pitch angles (degrees) for seamless pointer recentering.
-    last_imu_yaw_deg: f32,
-    last_imu_pitch_deg: f32,
     /// Whether the wearer is walking, for [`SystemSnapshot::motion`].
     walk: Walk,
 
@@ -322,12 +315,8 @@ impl IoLocalShell {
             quick_panel: QuickPanel::new(),
             toast: ToastOverlay::new(),
             charge_ring: LongPressCharge::new(),
-            pointer: ImuPointer::new(),
-            quick_panel_hits: HitTable::new(),
+            tieni_da_casa: false,
             app_hits: HitTable::new(),
-            last_app_hovered: None,
-            last_imu_yaw_deg: 0.0,
-            last_imu_pitch_deg: 0.0,
             walk: Walk::new(),
             phone_screen_on: false,
             phone_rssi_dbm: 0,
@@ -429,12 +418,6 @@ impl IoLocalShell {
     #[inline]
     pub const fn charge_ring(&self) -> &LongPressCharge {
         &self.charge_ring
-    }
-
-    /// Read-only access to the subpixel radial [`ImuPointer`].
-    #[inline]
-    pub const fn pointer(&self) -> &ImuPointer {
-        &self.pointer
     }
 
     /// Read-only access to the retained [`DefaultAnimBank`].
@@ -602,7 +585,6 @@ impl IoLocalShell {
             self.app_entered = true;
         }
         self.wake_transition(self.active_app, !was_glance);
-        self.sync_pointer_for_current_state(registry);
         self.dirty.reset();
         self.emit_status();
     }
@@ -612,7 +594,7 @@ impl IoLocalShell {
         let prev = self.power_state;
         let start_scale = self.charge_ring.screen_scale();
         let pre_sleep_bg_dim = if self.quick_panel.is_visible() {
-            io_local_anim::lerp(1.0, 0.06, self.quick_panel.open_progress())
+            io_local_anim::clamp01(1.0 - 2.0 * self.quick_panel.open_progress())
         } else {
             1.0
         };
@@ -620,8 +602,6 @@ impl IoLocalShell {
         self.first_press = None;
 
         self.charge_ring.cancel_immediate();
-        self.pointer.set_enabled(false);
-        self.quick_panel_hits.clear();
 
         if shaken {
             // ShakeSleep unconditionally ends active handoff, clears toast, and closes Quick Panel.
@@ -669,33 +649,8 @@ impl IoLocalShell {
         self.quick_panel.close_immediate();
         self.toast.clear_immediate();
         self.charge_ring.cancel_immediate();
-        self.pointer.set_enabled(false);
-        self.quick_panel_hits.clear();
         self.last_display_powered = false;
         self.emit_status();
-    }
-
-    /// Convenience helper for desktop simulator mouse input or deterministic pointer tests:
-    /// drives [`ImuPointer`] directly with screen coordinates `(x, y)` against active hit targets.
-    pub fn set_pointer_screen_pos(
-        &mut self,
-        x: f32,
-        y: f32,
-        dt_s: f32,
-    ) -> Option<io_local_ui::WidgetId> {
-        if !self.pointer.enabled {
-            return None;
-        }
-        if self.quick_panel.is_open() {
-            self.quick_panel.populate_hits(&mut self.quick_panel_hits);
-            let h = self
-                .pointer
-                .update_with_raw_pos(x, y, dt_s, &self.quick_panel_hits);
-            self.quick_panel.tick(0.0, &self.pointer, &mut self.anim);
-            h
-        } else {
-            self.pointer.update_with_raw_pos(x, y, dt_s, &self.app_hits)
-        }
     }
 
     // ========================================================================
@@ -704,6 +659,11 @@ impl IoLocalShell {
 
     /// Route a global hardware, gesture, or sensor [`ShellInput`] through the OS Shell.
     pub fn handle_input(&mut self, input: ShellInput, registry: &mut impl AppRegistry) {
+        // Il verso della rotella si applica qui e basta: da qui in poi più è avanti, meno è indietro.
+        let input = match input {
+            ShellInput::CrownRotate(scatti) if self.sys.verso == 1 => ShellInput::CrownRotate(scatti.saturating_neg()),
+            altro => altro,
+        };
         self.take_input(input, registry);
         if matches!(input, ShellInput::CrownRotate(delta) if delta != 0) {
             self.sys.crown_moved_ms = Some(self.sys.now_ms);
@@ -779,6 +739,7 @@ impl IoLocalShell {
             && !self.charge_ring.is_holding()
         {
             self.take_back_first_press(registry);
+            self.tieni_da_casa = self.a_casa(registry);
         }
 
         if self.gesto(input, registry) {
@@ -822,43 +783,9 @@ impl IoLocalShell {
                     }
                     PowerState::Active => {
                         if self.quick_panel.is_open() {
-                            self.quick_panel.populate_hits(&mut self.quick_panel_hits);
-                            if let Some(wid) = self.pointer.hovered() {
-                                if let Some(outcome) =
-                                    self.quick_panel.rotate_widget(wid, delta, &self.sys)
-                                {
-                                    if let QuickPanelOutcome::ApplySetting(setting) = outcome {
-                                        self.apply_setting_delta(setting);
-                                    }
-                                    self.dirty.mark_dirty();
-                                }
-                            } else {
-                                let (cx, cy) = self.quick_panel.step_crown_focus(delta, None);
-                                self.pointer.set_anchor_pos(
-                                    self.last_imu_yaw_deg,
-                                    self.last_imu_pitch_deg,
-                                    cx,
-                                    cy,
-                                );
-                                self.pointer.update_with_raw_pos(
-                                    cx,
-                                    cy,
-                                    0.016,
-                                    &self.quick_panel_hits,
-                                );
-                                self.quick_panel.tick(0.0, &self.pointer, &mut self.anim);
-                                self.dirty.mark_dirty();
-                            }
+                            self.quick_panel.gira(delta);
+                            self.dirty.mark_dirty();
                         } else {
-                            if self.pointer.enabled
-                                && registry.capabilities(self.active_app).imu_pointer
-                            {
-                                let hovered = self.pointer.hovered();
-                                if hovered != self.last_app_hovered {
-                                    self.last_app_hovered = hovered;
-                                    self.route_app_input(AppInput::PointerHover(hovered), registry);
-                                }
-                            }
                             let mut cmds = ShellCmdQueue::new();
                             registry.on_input(
                                 self.active_app,
@@ -885,11 +812,7 @@ impl IoLocalShell {
                 }
                 PowerState::Active => {
                     if self.quick_panel.is_open() {
-                        self.trigger_hovered_quick_panel(registry);
-                    } else if self.pointer.enabled
-                        && let Some(wid) = self.pointer.hovered()
-                    {
-                        self.route_app_input(AppInput::PointerClick(wid), registry);
+                        self.premi_pannello(registry);
                     } else {
                         self.route_app_input(AppInput::CrownPress, registry);
                     }
@@ -910,7 +833,7 @@ impl IoLocalShell {
                     return;
                 }
                 if self.quick_panel.is_open() {
-                    self.close_quick_panel(registry);
+                    self.close_quick_panel();
                 }
                 self.active_idle_s = 0.0;
                 self.open_dashboard_at(DashboardView::Claude, registry);
@@ -921,7 +844,7 @@ impl IoLocalShell {
                     self.wake_to_active(registry);
                     self.open_quick_panel();
                 } else if self.quick_panel.is_open() {
-                    self.close_quick_panel(registry);
+                    self.close_quick_panel();
                 } else {
                     self.open_quick_panel();
                 }
@@ -955,11 +878,7 @@ impl IoLocalShell {
                 }
                 PowerState::Active => {
                     if self.quick_panel.is_open() {
-                        self.trigger_hovered_quick_panel(registry);
-                    } else if self.pointer.enabled
-                        && let Some(wid) = self.pointer.hovered()
-                    {
-                        self.route_app_input(AppInput::PointerClick(wid), registry);
+                        self.premi_pannello(registry);
                     } else {
                         self.route_app_input(AppInput::TempleTap, registry);
                     }
@@ -992,12 +911,10 @@ impl IoLocalShell {
                 dt_s,
             } => {
                 if yaw_deg.is_finite() {
-                    self.last_imu_yaw_deg = yaw_deg;
                     self.sys.imu_yaw_x10 =
                         io_local_anim::clamp(libm::roundf(yaw_deg * 10.0), -3600.0, 3600.0) as i16;
                 }
                 if pitch_deg.is_finite() {
-                    self.last_imu_pitch_deg = pitch_deg;
                     self.sys.imu_pitch_x10 =
                         io_local_anim::clamp(libm::roundf(pitch_deg * 10.0), -1800.0, 1800.0) as i16;
                 }
@@ -1006,28 +923,8 @@ impl IoLocalShell {
                     return;
                 }
 
-                if self.quick_panel.is_open() {
-                    self.quick_panel.populate_hits(&mut self.quick_panel_hits);
-                    self.pointer
-                        .update_from_imu(yaw_deg, pitch_deg, dt_s, &self.quick_panel_hits);
-                    // Touch hover springs immediately so next tick responds with zero latency.
-                    self.quick_panel.tick(0.0, &self.pointer, &mut self.anim);
-                } else {
+                if !self.quick_panel.is_open() {
                     let caps = registry.capabilities(self.active_app);
-                    if caps.imu_pointer {
-                        if !self.pointer.enabled {
-                            self.pointer.set_enabled(true);
-                            self.pointer
-                                .recenter(self.last_imu_yaw_deg, self.last_imu_pitch_deg);
-                        }
-                        self.pointer
-                            .update_from_imu(yaw_deg, pitch_deg, dt_s, &self.app_hits);
-                        let hovered = self.pointer.hovered();
-                        if hovered != self.last_app_hovered {
-                            self.last_app_hovered = hovered;
-                            self.route_app_input(AppInput::PointerHover(hovered), registry);
-                        }
-                    }
                     if caps.uses_imu_spatial {
                         self.route_app_input(
                             AppInput::ImuMotion {
@@ -1083,7 +980,7 @@ impl IoLocalShell {
             ShellInput::CrownDoubleClick if doppio != Azione::Solito => {
                 self.take_back_first_press(registry);
                 if self.quick_panel.is_open() && doppio != Azione::Pannello {
-                    self.close_quick_panel(registry);
+                    self.close_quick_panel();
                 }
                 self.fai(doppio, registry)
             }
@@ -1104,7 +1001,7 @@ impl IoLocalShell {
             }
             Azione::Pannello => {
                 if self.quick_panel.is_open() {
-                    self.close_quick_panel(registry);
+                    self.close_quick_panel();
                 } else {
                     self.wake_to_active(registry);
                     self.open_quick_panel();
@@ -1151,6 +1048,7 @@ impl IoLocalShell {
             motion_full: self.sys.motion_full,
             factory_depth: self.sys.factory_depth,
             crown_level: self.sys.crown_level,
+            verso: self.sys.verso,
         }
     }
 
@@ -1164,9 +1062,9 @@ impl IoLocalShell {
             && !banner
             && if panel {
                 // The display off and Settings opened are more than a value to put back.
-                self.pointer.hovered().and_then(QuickAction::from_widget_id).is_some_and(|action| matches!(action, QuickAction::OpenSettings | QuickAction::SleepNow))
+                !self.quick_panel.selected().si_disfa()
             } else {
-                (self.pointer.enabled && self.pointer.hovered().is_some()) || registry.press_waits(self.active_app, &self.sys)
+                registry.press_waits(self.active_app, &self.sys)
             };
         let (before, kept) = (self.active_app, self.kept_settings());
         if !waits {
@@ -1215,6 +1113,7 @@ impl IoLocalShell {
         self.sys.motion_full = kept.motion_full;
         self.sys.factory_depth = kept.factory_depth;
         self.sys.crown_level = kept.crown_level;
+        self.sys.verso = kept.verso;
         if factory_depth != kept.factory_depth {
             self.push_outbound(ShellOutbound::ApplyHardwareSetting(HardwareSetting::FactoryDepth(kept.factory_depth)));
         }
@@ -1294,6 +1193,7 @@ impl IoLocalShell {
                         self.sys.cifre = n.min(2);
                         io_local_ui::standby::usa_cifre(self.sys.cifre);
                     }
+                    self.sys.verso = asked.verso.unwrap_or(self.sys.verso).min(1);
                     self.dirty.mark_dirty();
                 }
                 self.push_outbound(ShellOutbound::TellOwnSettings(OwnSettings {
@@ -1304,6 +1204,7 @@ impl IoLocalShell {
                     extra_memory: Some(self.sys.extra_memory),
                     extra_memory_note: self.sys.extra_memory_note,
                     cifre: Some(self.sys.cifre),
+                    verso: Some(self.sys.verso),
                 }));
             }
             SystemMessage::Gesti(chiesti) => {
@@ -1385,7 +1286,6 @@ impl IoLocalShell {
         // An open app left alone turns the display off, unless it says it is being followed.
         if self.power_state == PowerState::Active {
             if self.active_idle_s >= ACTIVE_IDLE_SLEEP_S
-                && !self.quick_panel.is_open()
                 && !registry.stays_awake(self.active_app)
                 && !registry.capabilities(self.active_app).continuous_render
             {
@@ -1396,23 +1296,8 @@ impl IoLocalShell {
         // 4. Advance global page & wake/sleep transitions
         self.transitions.step(dt_s);
 
-        // 5. Advance Double-Click Quick Panel open/close & hover parallax springs
-        self.quick_panel.tick(dt_s, &self.pointer, &mut self.anim);
-        if self.pointer.enabled && !self.quick_panel.is_open() {
-            // Keep pointer cursor spring gliding cleanly even between IMU packets.
-            let (rx, ry) = self.pointer.raw_position();
-            self.pointer
-                .update_with_raw_pos(rx, ry, dt_s, &self.app_hits);
-            let hovered = self.pointer.hovered();
-            if hovered != self.last_app_hovered {
-                self.last_app_hovered = hovered;
-                self.route_app_input(AppInput::PointerHover(hovered), registry);
-            }
-        } else if self.pointer.enabled && self.quick_panel.is_open() {
-            let (rx, ry) = self.pointer.raw_position();
-            self.pointer
-                .update_with_raw_pos(rx, ry, dt_s, &self.quick_panel_hits);
-        }
+        // 5. Il pannello rapido
+        self.quick_panel.tick(dt_s, self.sys.motion_mano());
 
         // 6. Advance top-layer Notification Toast spring & TTL auto-dismiss
         self.toast.tick(dt_s);
@@ -1434,11 +1319,12 @@ impl IoLocalShell {
             display_on: self.should_power_display(),
         });
         if self.sys.motion == MotionPolicy::Reduced {
-            // A banner is there, or gone, at once, and so is an app.
+            // A banner is there, or gone, at once.
             self.toast.settle_now();
-            if !self.transitions.is_sleep_collapsing() {
-                self.transitions.finish_immediate();
-            }
+        }
+        // Un'app che si apre risponde a una mano: scivola anche camminando.
+        if self.sys.motion_mano() == MotionPolicy::Reduced && !self.transitions.is_sleep_collapsing() {
+            self.transitions.finish_immediate();
         }
 
         // 8. Tick foreground app when awake (or finishing a sleep collapse from Active)
@@ -1484,7 +1370,7 @@ impl IoLocalShell {
         }
     }
 
-    /// Returns `true` if any shell or app spring, tween, transition, or pointer is still moving.
+    /// Returns `true` if any shell or app spring, tween or transition is still moving.
     pub fn has_active_animations(&self) -> bool {
         self.anim.has_active()
             || self.transitions.is_active()
@@ -1492,7 +1378,6 @@ impl IoLocalShell {
             || self.quick_panel.is_animating()
             || self.toast.is_animating()
             || self.charge_ring.is_animating()
-            || self.pointer.is_active()
     }
 
     /// Power-saving render gate: returns `false` when the display is off OR when the UI
@@ -1658,14 +1543,6 @@ impl IoLocalShell {
             h.write_f32_quantized(self.transitions.state().raw_progress(), 0.004);
         }
 
-        h.write_bool(self.pointer.enabled);
-        if self.pointer.enabled {
-            let (px, py) = self.pointer.position();
-            h.write_f32_quantized(px, 0.25);
-            h.write_f32_quantized(py, 0.25);
-            h.write_u64(self.pointer.hovered().map_or(0, |w| w.raw()));
-        }
-
         if self.power_state == PowerState::Active || self.transitions.is_sleep_collapsing() {
             registry.state_hash(self.active_app, &mut h);
             if let Some(out_app) = self.transitions.outgoing_app()
@@ -1727,9 +1604,10 @@ impl IoLocalShell {
             let show_active_content =
                 self.power_state == PowerState::Active || self.transitions.is_sleep_collapsing();
 
-            if show_active_content && page {
+            // Sotto l'anello già grande non si vede niente: la pagina non si disegna.
+            if show_active_content && page && !self.charge_ring.copre_tutto() {
                 let live_dim = if self.quick_panel.is_visible() {
-                    io_local_anim::lerp(1.0, 0.06, self.quick_panel.open_progress())
+                    io_local_anim::clamp01(1.0 - 2.0 * self.quick_panel.open_progress())
                 } else {
                     1.0
                 };
@@ -1770,22 +1648,10 @@ impl IoLocalShell {
             if charge_active {
                 let qp_hold_opacity = io_local_anim::clamp01(1.0 - 0.78 * charge_progress);
                 painter.with_opacity(qp_hold_opacity, |pq| {
-                    self.quick_panel.render(
-                        pq,
-                        &self.sys,
-                        &self.pointer,
-                        &mut self.anim,
-                        &mut self.quick_panel_hits,
-                    );
+                    self.quick_panel.render(pq, &self.sys);
                 });
             } else {
-                self.quick_panel.render(
-                    painter,
-                    &self.sys,
-                    &self.pointer,
-                    &mut self.anim,
-                    &mut self.quick_panel_hits,
-                );
+                self.quick_panel.render(painter, &self.sys);
             }
         }
 
@@ -1796,12 +1662,9 @@ impl IoLocalShell {
 
         // 5. Long-Press Exit Charge Ring (`EaseOutCubic` radial gauge on `depth::HOVER`)
         if self.charge_ring.is_visible() {
-            let target = self.current_long_press_target();
+            let target = self.current_long_press_target(registry);
             self.charge_ring.render(painter, target);
         }
-
-        // 6. Topmost Subpixel Radial IMU Pointer (`depth::CURSOR`, no-op when disabled)
-        self.pointer.draw(painter);
 
         // The picture is being copied to the phone: said on every screen, over everything.
         if self.sys.mirroring {
@@ -2003,34 +1866,22 @@ impl IoLocalShell {
 
     fn open_quick_panel(&mut self) {
         self.quick_panel.open();
-        self.quick_panel.populate_hits(&mut self.quick_panel_hits);
-        self.pointer.set_enabled(true);
-        self.pointer
-            .recenter(self.last_imu_yaw_deg, self.last_imu_pitch_deg);
         self.dirty.mark_dirty();
     }
 
-    fn close_quick_panel(&mut self, registry: &impl AppRegistry) {
+    fn close_quick_panel(&mut self) {
         self.quick_panel.close();
-        self.quick_panel_hits.clear();
-        self.sync_pointer_for_current_state(registry);
         self.dirty.mark_dirty();
     }
 
-    fn trigger_hovered_quick_panel(&mut self, registry: &mut impl AppRegistry) {
-        let Some(wid) = self.pointer.hovered() else {
-            return;
-        };
-        let Some(outcome) = self.quick_panel.activate_widget(wid, &self.sys) else {
-            return;
-        };
-        match outcome {
+    fn premi_pannello(&mut self, registry: &mut impl AppRegistry) {
+        match self.quick_panel.premi(&self.sys) {
             QuickPanelOutcome::ApplySetting(delta) => {
                 self.apply_setting_delta(delta);
             }
-            QuickPanelOutcome::OpenSettings { anchor } => {
-                self.quick_panel_hits.clear();
-                self.open_app_internal(AppId::Settings, anchor, registry);
+            QuickPanelOutcome::OpenSettings => {
+                self.close_quick_panel();
+                self.open_app_internal(AppId::Settings, (VIEWPORT_CX, VIEWPORT_CY), registry);
             }
             QuickPanelOutcome::SleepNow => {
                 self.sleep(false);
@@ -2038,47 +1889,40 @@ impl IoLocalShell {
         }
     }
 
-    fn current_long_press_target(&self) -> LongPressTarget {
-        if self.sys.handoff_active {
-            LongPressTarget::EndHandoff
-        } else if self.power_state == PowerState::Active && self.active_app != self.base() {
-            LongPressTarget::ExitToHub
+    fn current_long_press_target(&self, registry: &impl AppRegistry) -> LongPressTarget {
+        // Anche da una pagina della Home, o col pannello aperto, si torna prima alla Home: il segno dice quello.
+        let da_casa = if self.charge_ring.is_visible() { self.tieni_da_casa } else { self.a_casa(registry) };
+        if self.power_state == PowerState::Active && !da_casa {
+            if self.sys.handoff_active { LongPressTarget::EndHandoff } else { LongPressTarget::ExitToHub }
         } else {
             LongPressTarget::Sleep
         }
     }
 
     fn execute_long_press_action(&mut self, registry: &mut impl AppRegistry) {
-        // Solo dall'ora: dentro un'app tenere premuto esce sempre.
-        if self.power_state == PowerState::Active && !self.quick_panel.is_open() && registry.sull_ora(self.active_app) && self.fai(self.sys.gesti[3], registry) {
+        // Vale quello che c'era davanti quando si è cominciato a premere: se intanto la pagina è cambiata da sola (il
+        // telefono ha chiuso un'app, è partita una strada) chi voleva tornare alla Home non si ritrova al buio.
+        let da_casa = self.tieni_da_casa;
+        if da_casa && self.power_state == PowerState::Active && self.fai(self.sys.gesti[3], registry) {
             return;
         }
-        if self.quick_panel.is_open() {
-            self.quick_panel.close();
-            self.quick_panel_hits.clear();
-        }
-
-        if self.sys.handoff_active {
-            self.end_handoff_if_active();
-            if self.active_app != AppId::Hub {
-                self.close_to_hub_internal(registry);
-            } else {
-                self.sync_pointer_for_current_state(registry);
-                self.emit_status();
-            }
-        } else if self.power_state == PowerState::Active && self.active_app != self.base() {
+        self.close_quick_panel();
+        self.end_handoff_if_active();
+        if self.power_state != PowerState::Active || da_casa {
+            self.sleep(false);
+        } else if self.active_app != self.base() {
             self.close_to_hub_internal(registry);
         } else {
-            // On the home app a long press first goes back to its first screen, and only from
-            // there puts the display to sleep.
             let mut cmds = ShellCmdQueue::new();
-            if self.power_state == PowerState::Active && registry.go_home(self.active_app, &self.sys, &mut cmds) {
-                self.process_app_cmds(cmds, registry);
-                self.emit_status();
-            } else {
-                self.sleep(false);
-            }
+            registry.go_home(self.active_app, &self.sys, &mut cmds);
+            self.process_app_cmds(cmds, registry);
+            self.emit_status();
         }
+    }
+
+    /// Davanti c'è la prima pagina della Home: da qui tenere premuto spegne, da ogni altro posto porta qui.
+    fn a_casa(&self, registry: &impl AppRegistry) -> bool {
+        self.active_app == self.base() && !self.quick_panel.is_open() && (self.home.is_none() || registry.sull_ora(self.active_app))
     }
 
     /// Where closing an app leads, and where a long press puts the display to sleep: the home
@@ -2122,7 +1966,7 @@ impl IoLocalShell {
             return;
         }
         if self.quick_panel.is_open() {
-            self.close_quick_panel(registry);
+            self.close_quick_panel();
         }
         if self.power_state != PowerState::Active {
             self.wake_to_active(registry);
@@ -2151,7 +1995,9 @@ impl IoLocalShell {
         } else {
             if self.active_app == AppId::Dashboard {
                 // Already the app in front, but the display is dark: `open_app_internal` would
-                // light it without telling the app which view is wanted.
+                // light it without telling the app which view is wanted. Lasciata prima: al buio non c'è una
+                // pagina da cui arrivare.
+                registry.on_exit(AppId::Dashboard);
                 registry.on_enter(AppId::Dashboard, &self.sys);
                 self.app_entered = true;
             }
@@ -2201,7 +2047,6 @@ impl IoLocalShell {
             // What was in front when the display went off is not shown again on the way.
             self.wake_transition(target, true);
         }
-        self.sync_pointer_for_current_state(registry);
         self.dirty.reset();
         self.emit_status();
     }
@@ -2221,15 +2066,12 @@ impl IoLocalShell {
         if let Some(home) = self.home {
             // With a home app there is no going back to the tiles: closing leads home, and
             // closing home leaves things as they are.
-            if self.active_app == home {
-                self.sync_pointer_for_current_state(registry);
-            } else {
+            if self.active_app != home {
                 self.open_app_internal(home, (VIEWPORT_CX, VIEWPORT_CY), registry);
             }
             return;
         }
         if self.active_app == AppId::Hub {
-            self.sync_pointer_for_current_state(registry);
             return;
         }
         let prev = self.active_app;
@@ -2240,7 +2082,6 @@ impl IoLocalShell {
         registry.on_enter(AppId::Hub, &self.sys);
         self.app_entered = true;
         self.transitions.start_close_to_hub(prev);
-        self.sync_pointer_for_current_state(registry);
         self.dirty.mark_dirty();
         self.emit_status();
     }
@@ -2262,7 +2103,6 @@ impl IoLocalShell {
                 }
                 if self.quick_panel.is_open() {
                     self.quick_panel.close_immediate();
-                    self.quick_panel_hits.clear();
                 }
                 self.open_app_internal(target, (VIEWPORT_CX, VIEWPORT_CY), registry);
             }
@@ -2272,23 +2112,8 @@ impl IoLocalShell {
                 if !self.sys.temple_open {
                     return;
                 }
-                if self.quick_panel.is_open() {
-                    self.quick_panel.close_immediate();
-                    self.quick_panel_hits.clear();
-                }
-                if self.active_app != AppId::Hub {
-                    let was_glance = self.power_state == PowerState::Glance;
-                    self.power_state = PowerState::Active;
-                    self.sleep_collapse_bg_dim = 1.0;
-                    if was_glance || self.glance.is_visible() {
-                        self.glance.start_exit_to_active();
-                    } else {
-                        self.glance.hide_immediate();
-                    }
-                    self.close_to_hub_internal(registry);
-                } else {
-                    self.wake_to_active(registry);
-                }
+                // Anche dal menu o da una pagina della Home: si torna all'ora.
+                self.show_home(true, registry);
             }
 
             HandoffCmd::PauseByPhoneWake => {
@@ -2307,15 +2132,14 @@ impl IoLocalShell {
                 self.handoff_app = None;
                 if self.quick_panel.is_open() {
                     self.quick_panel.close_immediate();
-                    self.quick_panel_hits.clear();
                 }
                 if self.power_state == PowerState::Off {
-                    if self.active_app != AppId::Hub {
+                    if self.active_app != self.base() {
                         if self.app_entered {
                             registry.on_exit(self.active_app);
                             self.app_entered = false;
                         }
-                        self.active_app = AppId::Hub;
+                        self.active_app = self.base();
                     }
                     self.emit_status();
                 } else {
@@ -2457,40 +2281,10 @@ impl IoLocalShell {
                     HardwareSetting::DistancePreset(self.sys.distance_preset),
                 ));
             }
-            SettingDelta::StepBrightness(step) => {
-                let next = (self.sys.brightness as i16 + step).clamp(15, 255) as u8;
-                self.sys.brightness = next;
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::Brightness(next),
-                ));
-            }
             SettingDelta::SetBrightness(val) => {
                 self.sys.brightness = val;
                 self.push_outbound(ShellOutbound::ApplyHardwareSetting(
                     HardwareSetting::Brightness(val),
-                ));
-            }
-            SettingDelta::CycleParallax => {
-                self.sys.parallax_pct = match self.sys.parallax_pct {
-                    0..=30 => 60,
-                    31..=80 => 100,
-                    81..=120 => 140,
-                    _ => 0,
-                };
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::ParallaxPct(self.sys.parallax_pct),
-                ));
-            }
-            SettingDelta::SetParallaxPct(pct) => {
-                self.sys.parallax_pct = pct.min(160);
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::ParallaxPct(self.sys.parallax_pct),
-                ));
-            }
-            SettingDelta::ToggleLightHome => {
-                self.sys.light_home = !self.sys.light_home;
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::LightHome(self.sys.light_home),
                 ));
             }
             SettingDelta::ToggleLookAround => {
@@ -2502,12 +2296,6 @@ impl IoLocalShell {
             SettingDelta::ToggleMotion => {
                 self.sys.motion_full = !self.sys.motion_full;
             }
-            SettingDelta::ToggleFactoryDepth => {
-                self.sys.factory_depth = !self.sys.factory_depth;
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::FactoryDepth(self.sys.factory_depth),
-                ));
-            }
             SettingDelta::ToggleExtraMemory => {
                 self.sys.extra_memory = !self.sys.extra_memory;
             }
@@ -2517,34 +2305,19 @@ impl IoLocalShell {
                     HardwareSetting::CrownLevel(self.sys.crown_level),
                 ));
             }
-            // The firmware sees it change, fetches that one and puts it in its place.
-            SettingDelta::SetDashboard(slot) => {
+            SettingDelta::ToggleVerso => {
                 sync_to_phone = false;
-                self.sys.dashboard = slot;
+                self.sys.verso ^= 1;
             }
-            SettingDelta::ToggleDebugHud => {
-                self.sys.debug_hud = !self.sys.debug_hud;
-            }
-            SettingDelta::SetDebugHud(enabled) => {
-                self.sys.debug_hud = enabled;
-            }
-            SettingDelta::CycleTapSensitivity => {
-                self.sys.tap_sensitivity = (self.sys.tap_sensitivity + 1) % 3;
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::TapSensitivity(self.sys.tap_sensitivity),
-                ));
+            SettingDelta::SetCifre(n) => {
+                sync_to_phone = false;
+                self.sys.cifre = n.min(2);
+                io_local_ui::standby::usa_cifre(self.sys.cifre);
             }
             SettingDelta::SetTapSensitivity(sens) => {
                 self.sys.tap_sensitivity = sens.min(2);
                 self.push_outbound(ShellOutbound::ApplyHardwareSetting(
                     HardwareSetting::TapSensitivity(self.sys.tap_sensitivity),
-                ));
-            }
-            SettingDelta::StepWakeAngle(delta_deg) => {
-                let next = (self.sys.wake_angle_deg as i16 + delta_deg as i16).clamp(0, 60) as u8;
-                self.sys.wake_angle_deg = next;
-                self.push_outbound(ShellOutbound::ApplyHardwareSetting(
-                    HardwareSetting::WakeAngleDeg(next),
                 ));
             }
             SettingDelta::RequestStockRollback => {
@@ -2556,21 +2329,6 @@ impl IoLocalShell {
             self.push_outbound(ShellOutbound::SyncSettings(self.settings_sync()));
         }
         self.dirty.mark_dirty();
-    }
-
-    fn sync_pointer_for_current_state(&mut self, registry: &impl AppRegistry) {
-        let should_enable = self.power_state == PowerState::Active
-            && (self.quick_panel.is_open() || registry.capabilities(self.active_app).imu_pointer);
-        if should_enable {
-            if !self.pointer.enabled {
-                self.pointer.set_enabled(true);
-                self.pointer
-                    .recenter(self.last_imu_yaw_deg, self.last_imu_pitch_deg);
-            }
-        } else {
-            self.pointer.set_enabled(false);
-            self.last_app_hovered = None;
-        }
     }
 
     fn end_handoff_if_active(&mut self) -> bool {

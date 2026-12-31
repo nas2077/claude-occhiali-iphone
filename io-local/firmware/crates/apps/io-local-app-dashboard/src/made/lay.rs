@@ -451,13 +451,13 @@ fn icon_of(icon: u8, facts: &Facts<'_>) -> Option<Glyph> {
 /// What a press on a text widget opens.
 fn opens(press: Press) -> Option<Act> {
     Some(match press {
-        Press::Agents => Act::Agents,
         Press::Cards => Act::Cards,
         Press::Reminders => Act::Todos,
         Press::Agenda => Act::Agenda,
         Press::Navigation => Act::Route,
         Press::Notifications => Act::Notices,
-        Press::None | Press::Tick | Press::Item => return None,
+        // Gli agenti sugli occhiali non ci sono più.
+        Press::None | Press::Tick | Press::Item | Press::Agents => return None,
     })
 }
 
@@ -535,7 +535,7 @@ fn list(pen: &mut Pen<'_, '_>, w: &Widget, facts: &Facts<'_>, hot: bool, line: u
         }
         match w.field {
             field::AGENDA => pen.text("Per oggi basta", x0 as f32, y0, size, tone, Align::Left),
-            field::AGENTS => pen.text("Nessun agente al lavoro", x0 as f32, y0, size, tone, Align::Left),
+            field::AGENTS => {}
             // Today with an event ahead that the list leaves out is not done.
             field::TODAY if facts.next.is_some() => {}
             _ => {
@@ -564,12 +564,7 @@ fn list(pen: &mut Pen<'_, '_>, w: &Widget, facts: &Facts<'_>, hot: bool, line: u
             Mark::Event => pen.circle(x, middle, 4.5, 0.0, tone),
             Mark::Reminder => pen.icon(Glyph::Bell, x, middle, 17, tone),
             Mark::Todo => pen.circle(x, middle, 5.5, 2.0, tone),
-            Mark::Done | Mark::AgentDone => pen.done_mark(x, middle, tone),
-            Mark::AgentWaits => pen.icon(Glyph::Spark, x, middle, 17, tone),
-            Mark::Agent => {
-                pen.circle(x, middle, 5.5, 2.0, tone);
-                pen.circle(x, middle, 1.8, 0.0, tone);
-            }
+            Mark::Done => pen.done_mark(x, middle, tone),
         }
         let mut words = String::<16>::new();
         let last = at + 1 == w.rows as usize && more > 0;
@@ -581,7 +576,7 @@ fn list(pen: &mut Pen<'_, '_>, w: &Widget, facts: &Facts<'_>, hot: bool, line: u
         let taken = if words.is_empty() { 0.0 } else { pen.wide(&words, 16) + 10.0 };
         pen.text(&words, right as f32, y + base(size) - base(16), 16, if *late && hot && !last { tier::PEAK } else { tier::TEXT }, Align::Right);
         let long = libm::floorf(pen.text_cut(title, x0 + pad, y, size, tone, (wide - pad) as f32 - taken) + 0.5) as i16;
-        if *late && *mark != Mark::AgentWaits && !done {
+        if *late && !done {
             pen.bar(x0 + pad, y + line - 2, long, 2, tone);
         }
         if done {

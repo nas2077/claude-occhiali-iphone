@@ -184,9 +184,6 @@ pub extern "C" fn passo(dt: f32) -> u32 {
                 DashboardActionKind::DiscardDraft => 6,
                 DashboardActionKind::Translate => 7,
                 DashboardActionKind::Pause => 8,
-                DashboardActionKind::AgentOpen => 9,
-                DashboardActionKind::AgentReply => 10,
-                DashboardActionKind::AgentApprove => 11,
             };
             o.azioni.push(quale | u32::from(a.index) << 8 | u32::from(a.arg) << 16);
         }
@@ -207,7 +204,15 @@ pub extern "C" fn passo(dt: f32) -> u32 {
     1
 }
 
-/// La prossima cosa che gli occhiali chiedono al telefono, o 0.
+/// Col doppio clic il pannello rapido (1) o Claude (0), come lo sceglie il telefono.
+#[unsafe(no_mangle)]
+pub extern "C" fn pannello(si: u32) {
+    use io_local_protocol::system::{Azione, Gesti};
+    let o = occhiali();
+    let scelti = Gesti { doppio: Some(if si == 1 { Azione::Pannello } else { Azione::Solito }), ..Default::default() };
+    o.shell.on_system_message(SystemMessage::Gesti(scelti), &mut o.apps);
+}
+
 /// Il disegno dei numeri, come lo sceglie il telefono: 0 Alti, 1 Pieni, 2 Tondi.
 #[unsafe(no_mangle)]
 pub extern "C" fn cifre(quali: u32) {
@@ -216,6 +221,7 @@ pub extern "C" fn cifre(quali: u32) {
     o.shell.on_system_message(SystemMessage::OwnSettings(scelta), &mut o.apps);
 }
 
+/// La prossima cosa che gli occhiali chiedono al telefono, o 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn azione() -> u32 {
     let o = occhiali();

@@ -100,7 +100,6 @@ fn busy(glasses: &mut Glasses) {
     update_feed(FIELD_WEATHER, "55\u{b0}F Rain".as_bytes());
     update_feed(FIELD_AGENDA, b"690 750 - Design review\n840 900 - Supplier call\n990 1020 - Walk-through");
     rows(FIELD_TODO, 1, &["Send the revised drawing\x1foverdue 2h", "Book the van for Friday\x1f", "Order sample tiles\x1f"]);
-    rows(FIELD_AGENT, 5, &["blocked\x1fBuild: release 14", "working\x1fAtlas: refactor the parser"]);
     for at in 0..5 {
         notified("Messages", "Robin Vale", "I am at the north door", 660 + at);
     }

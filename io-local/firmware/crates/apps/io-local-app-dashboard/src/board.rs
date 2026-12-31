@@ -5,10 +5,6 @@ pub use io_local_bt::dashboard_wire::*;
 
 pub const MAX_TODOS: usize = 12;
 pub const MAX_MEETINGS: usize = 8;
-pub const MAX_AGENTS: usize = 16;
-pub const MAX_QUICK_REPLIES: usize = 5;
-/// Lines of one agent's terminal output kept for scrolling.
-pub const MAX_OUTPUT: usize = 60;
 /// Apps whose phone notifications can be switched on.
 pub const MAX_NOTIFY_APPS: usize = 24;
 /// Phone notifications kept for looking back at.
@@ -166,58 +162,8 @@ pub struct MeetingNote {
     pub actions: String<240>,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct Agent {
-    pub status: String<12>,
-    pub title: String<48>,
-    pub reply: String<300>,
-    /// The command or question it is waiting on the wearer for, or empty.
-    needs: String<NEEDS_BYTES>,
-    /// The answers that can be given: bit `n` is set for answer `n` of [`ANSWERS`].
-    needs_answers: u8,
-    /// The number the phone gave what it asked, sent back with the answer.
-    needs_tag: u8,
-    /// Goes up whenever the phone says again what it is waiting on.
-    needs_serial: u8,
-}
-
-/// The answers to an agent that is waiting, in the order of their numbers on the wire.
-pub const ANSWERS: [&str; 4] = ["Yes", "Continue", "No", "Stop"];
-/// The same as the wearer reads them.
-pub const ANSWERS_SHOWN: [&str; 4] = ["Sì", "Continua", "No", "Stop"];
-pub const ANSWER_NO: u8 = 2;
-pub const ANSWER_STOP: u8 = 3;
 /// The longest pause, in minutes. A time further off than this is one that has passed.
 pub const MAX_PAUSE_MIN: u16 = 720;
-
-/// What an agent is waiting on the wearer for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Needs<'a> {
-    pub text: &'a str,
-    pub answers: u8,
-    pub tag: u8,
-}
-
-impl Agent {
-    /// What it is waiting on, while it is waiting.
-    pub fn needs(&self) -> Option<Needs<'_>> {
-        (self.status.as_str() == "blocked" && !self.needs.is_empty()).then_some(Needs {
-            text: &self.needs,
-            answers: self.needs_answers,
-            tag: self.needs_tag,
-        })
-    }
-
-    pub fn needs_serial(&self) -> u8 {
-        self.needs_serial
-    }
-
-    fn clear_needs(&mut self) {
-        self.needs.clear();
-        self.needs_answers = 0;
-        self.needs_serial = self.needs_serial.wrapping_add(1);
-    }
-}
 
 /// What the phone's microphone is doing for the glasses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -279,7 +225,6 @@ pub struct Board {
     next_event: String<128>,
     weather: String<128>,
     next_reminder: String<128>,
-    agents_line: String<160>,
     heard: String<240>,
     recent_title: String<96>,
     recent_summary: String<240>,
@@ -312,19 +257,13 @@ pub struct Board {
     todo_list: ListState,
     meetings: [MeetingNote; MAX_MEETINGS],
     meeting_list: ListState,
-    agents: [Agent; MAX_AGENTS],
-    agent_list: ListState,
     nav: String<240>,
     pose: Option<Pose>,
     route: Points<MapPoint, MAX_ROUTE_POINTS>,
     roads: [Road; MAX_ROADS],
     road_list: ListState,
-    output: [String<64>; MAX_OUTPUT],
-    output_list: ListState,
     notify: [String<80>; MAX_NOTIFY_APPS],
     notify_list: ListState,
-    quick_replies: [String<24>; MAX_QUICK_REPLIES],
-    quick_reply_count: u8,
     /// The Live page's lines, oldest first.
     live: heapless::Vec<LiveLine, MAX_LIVE>,
     /// The sequence number and the phone's time of day of the newest line taken.
@@ -351,7 +290,6 @@ impl Board {
             next_event: String::new(),
             weather: String::new(),
             next_reminder: String::new(),
-            agents_line: String::new(),
             heard: String::new(),
             recent_title: String::new(),
             recent_summary: String::new(),
@@ -390,18 +328,6 @@ impl Board {
                 }
             }; MAX_MEETINGS],
             meeting_list: ListState::new(),
-            agents: [const {
-                Agent {
-                    status: String::new(),
-                    title: String::new(),
-                    reply: String::new(),
-                    needs: String::new(),
-                    needs_answers: 0,
-                    needs_tag: 0,
-                    needs_serial: 0,
-                }
-            }; MAX_AGENTS],
-            agent_list: ListState::new(),
             nav: String::new(),
             pose: None,
             route: Points::new(),
@@ -412,12 +338,8 @@ impl Board {
                 }
             }; MAX_ROADS],
             road_list: ListState::new(),
-            output: [const { String::new() }; MAX_OUTPUT],
-            output_list: ListState::new(),
             notify: [const { String::new() }; MAX_NOTIFY_APPS],
             notify_list: ListState::new(),
-            quick_replies: [const { String::new() }; MAX_QUICK_REPLIES],
-            quick_reply_count: 0,
             live: heapless::Vec::new(),
             live_last: None,
             live_clock: 0,
@@ -437,7 +359,6 @@ impl Board {
             FIELD_NEXT_EVENT => set(&mut self.next_event, text),
             FIELD_WEATHER => set(&mut self.weather, text),
             FIELD_NEXT_REMINDER => set(&mut self.next_reminder, text),
-            FIELD_AGENTS => set(&mut self.agents_line, text),
             FIELD_HEARD => set(&mut self.heard, text),
             FIELD_RECENT_TITLE => set(&mut self.recent_title, text),
             FIELD_RECENT_SUMMARY => set(&mut self.recent_summary, text),
@@ -462,14 +383,6 @@ impl Board {
                     _ => Voice::Idle,
                 }
             }
-            FIELD_QUICK_REPLIES => {
-                let mut kept = 0;
-                for part in parts(text).filter(|part| !part.is_empty()).take(MAX_QUICK_REPLIES) {
-                    set(&mut self.quick_replies[kept], part);
-                    kept += 1;
-                }
-                self.quick_reply_count = kept as u8;
-            }
             FIELD_TODO => {
                 if self.todo_list.place(index, count, rev, MAX_TODOS) {
                     let mut row = parts(text);
@@ -493,25 +406,6 @@ impl Board {
                 }
                 set(&mut self.meetings[at].actions, text);
             }
-            FIELD_AGENT => {
-                if self.agent_list.place(index, count, rev, MAX_AGENTS) {
-                    let mut row = parts(text);
-                    let status = row.next().unwrap_or("");
-                    let title = row.next().unwrap_or("");
-                    let agent = &mut self.agents[at];
-                    // A different agent in this row: what the old one said is not this one's reply.
-                    if agent.title.as_str() != clip(title, 48) {
-                        agent.reply.clear();
-                        agent.clear_needs();
-                    }
-                    // What it was waiting on has been answered somewhere, or is no longer asked.
-                    if status != "blocked" && !agent.needs.is_empty() {
-                        agent.clear_needs();
-                    }
-                    set(&mut agent.status, status);
-                    set(&mut agent.title, title);
-                }
-            }
             FIELD_NAV => set_parts(&mut self.nav, text),
             FIELD_NAV_POSE => {
                 let bytes = text.as_bytes();
@@ -532,39 +426,9 @@ impl Board {
                     points(text.get(1..).unwrap_or(""), &mut road.points);
                 }
             }
-            FIELD_AGENT_OUTPUT => {
-                if self.output_list.place(index, count, rev, MAX_OUTPUT) {
-                    set(&mut self.output[at], text);
-                }
-            }
             FIELD_NOTIFY_APP => {
                 if self.notify_list.place(index, count, rev, MAX_NOTIFY_APPS) {
                     set_parts(&mut self.notify[at], text);
-                }
-            }
-            FIELD_AGENT_REPLY => {
-                if rev != self.agent_list.rev || index >= self.agent_list.count {
-                    return;
-                }
-                set(&mut self.agents[at].reply, text);
-            }
-            FIELD_AGENT_NEEDS => {
-                if rev != self.agent_list.rev || index >= self.agent_list.count {
-                    return;
-                }
-                let agent = &mut self.agents[at];
-                agent.clear_needs();
-                let mut row = text.splitn(3, SEPARATOR as char);
-                let (tag, answers, words) = (row.next().unwrap_or(""), row.next().unwrap_or(""), row.next().unwrap_or(""));
-                // Anything unreadable is nothing to answer: better none than the wrong one.
-                if let (Ok(tag @ 0..=63), false) = (tag.parse::<u8>(), words.is_empty()) {
-                    agent.needs_tag = tag;
-                    for answer in answers.split(',') {
-                        if let Some(bit) = ANSWERS.iter().position(|known| known.eq_ignore_ascii_case(answer)) {
-                            agent.needs_answers |= 1 << bit;
-                        }
-                    }
-                    set(&mut agent.needs, words);
                 }
             }
             FIELD_PAUSE => self.pause_until = text.parse::<u16>().ok().filter(|minute| *minute < 1440),
@@ -577,6 +441,7 @@ impl Board {
                     return;
                 }
             }
+            // Anche gli agenti: il telefono li manda ancora, qui non ci sono più.
             _ => return,
         }
         self.revision = self.revision.wrapping_add(1);
@@ -588,7 +453,6 @@ impl Board {
             FIELD_NEXT_EVENT => &self.next_event,
             FIELD_WEATHER => &self.weather,
             FIELD_NEXT_REMINDER => &self.next_reminder,
-            FIELD_AGENTS => &self.agents_line,
             FIELD_HEARD => &self.heard,
             FIELD_RECENT_TITLE => &self.recent_title,
             FIELD_RECENT_SUMMARY => &self.recent_summary,
@@ -838,10 +702,6 @@ impl Board {
         &self.meetings[..self.meeting_list.count as usize]
     }
 
-    pub fn agents(&self) -> &[Agent] {
-        &self.agents[..self.agent_list.count as usize]
-    }
-
     /// Driving directions as the phone sent them, or "" when no route is running.
     pub fn nav(&self) -> &str {
         &self.nav
@@ -890,22 +750,9 @@ impl Board {
         others
     }
 
-    /// The open agent's terminal output, oldest line first. Empty until the phone has sent it.
-    pub fn output(&self) -> &[String<64>] {
-        &self.output[..(self.output_list.count as usize).min(MAX_OUTPUT)]
-    }
-
-    pub fn quick_replies(&self) -> &[String<24>] {
-        &self.quick_replies[..self.quick_reply_count as usize]
-    }
-
     /// The revision to quote when acting on a to-do, or `None` while the list is half replaced.
     pub fn todo_rev(&self) -> Option<u8> {
         (!self.todo_list.partial).then_some(self.todo_list.rev)
-    }
-
-    pub fn agent_rev(&self) -> Option<u8> {
-        (!self.agent_list.partial).then_some(self.agent_list.rev)
     }
 
     pub fn revision(&self) -> u32 {
@@ -1124,7 +971,7 @@ mod tests {
     }
 
     #[test]
-    fn meeting_actions_and_agent_replies_attach_to_their_row_and_revision() {
+    fn meeting_actions_attach_to_their_row_and_revision() {
         let mut board = Board::new();
         board.apply(FIELD_MEETING, 0, 1, 4, b"Tue 3:00 PM\x1fRoadmap\x1fWe agreed the plan.");
         board.apply(FIELD_MEETING_ACTIONS, 0, 1, 4, b"Send the deck");
@@ -1137,14 +984,6 @@ mod tests {
         );
         assert_eq!(meeting.actions, "Send the deck");
 
-        board.apply(FIELD_AGENT, 0, 1, 9, b"done\x1fglasses");
-        board.apply(FIELD_AGENT_REPLY, 0, 1, 9, b"Tests pass.");
-        assert_eq!(board.agents()[0].reply, "Tests pass.");
-        // Same agent, new status: its reply stays. A different agent in the row: it goes.
-        board.apply(FIELD_AGENT, 0, 1, 10, b"working\x1fglasses");
-        assert_eq!(board.agents()[0].reply, "Tests pass.");
-        board.apply(FIELD_AGENT, 0, 1, 11, b"working\x1frelay");
-        assert_eq!(board.agents()[0].reply, "");
     }
 
     fn live(board: &mut Board, seq: u8, kind: &str, time: u32, words: &str) {
@@ -1313,11 +1152,8 @@ mod tests {
     }
 
     #[test]
-    fn quick_replies_and_voice_state_are_read_from_text() {
+    fn voice_state_is_read_from_text() {
         let mut board = Board::new();
-        board.apply(FIELD_QUICK_REPLIES, 0, 0, 0, b"Yes\x1fContinue\x1f\x1fNo\x1fStop\x1fMore\x1fTooMany");
-        let replies: Vec<&str> = board.quick_replies().iter().map(|r| r.as_str()).collect();
-        assert_eq!(replies, ["Yes", "Continue", "No", "Stop", "More"]);
         for (text, voice) in [
             ("listening", Voice::Listening),
             ("thinking", Voice::Thinking),

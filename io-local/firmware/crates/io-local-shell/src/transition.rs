@@ -11,7 +11,7 @@
 //! - **Active -> Sleep (`Off`)**: smooth optical collapse (`0.24 s`), or brisk shake-damped
 //!   collapse (`0.22 s`) for unconditional `ShakeSleep`.
 
-use io_local_anim::{EaseKind, TransitionKind, TransitionState, clamp01, lerp};
+use io_local_anim::{EaseKind, TransitionKind, TransitionState, clamp01, lerp, passo};
 use io_local_app_sdk::AppId;
 use io_local_ui::{VIEWPORT_CX, VIEWPORT_CY, VisualProps, depth};
 
@@ -200,7 +200,7 @@ impl TransitionDirector {
             self.outgoing_app = None;
             return false;
         }
-        let active = self.state.step(dt_s);
+        let active = self.state.step(passo(dt_s, self.state.raw_progress() == 0.0));
         if !active {
             self.mode = ShellTransitionMode::Idle;
             self.outgoing_app = None;

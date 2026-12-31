@@ -24,7 +24,7 @@ enum Azione: UInt8, CaseIterable, Sendable, Identifiable {
         case .pannello: "Pannello rapido"
         case .spegni: "Spegni lo schermo"
         case .niente: "Niente"
-        case .luce: "Luminosità"
+        case .luce: "Luce"
         case .altezza: "Altezza dello schermo"
         }
     }

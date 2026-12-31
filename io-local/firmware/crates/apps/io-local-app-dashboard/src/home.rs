@@ -17,8 +17,6 @@ pub const LOW_BATTERY: u8 = 20;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Row {
-    /// Something waiting on the wearer, drawn with an arrow instead of a ring.
-    pub urgent: bool,
     pub text: String<96>,
     pub when: String<24>,
 }
@@ -292,22 +290,8 @@ pub fn home(board: &Board, sys: &SystemSnapshot) -> Home {
         }
     }
 
-    // Two rows: an agent that is waiting comes before anything else.
-    let agents = text(FIELD_AGENTS);
-    let waiting = cut_once(agents, " - ").map_or(agents, |(first, _)| first);
+    // Two rows.
     home.section = "PROMEMORIA";
-    if waiting.starts_with("Needs you") || waiting.ends_with("need you") {
-        home.section = "TI ASPETTA";
-        let mut row = Row { urgent: true, ..Row::default() };
-        match waiting.strip_prefix("Needs you: ") {
-            Some(name) => {
-                plain(name, &mut row.text);
-                let _ = row.text.push_str(" ti aspetta");
-            }
-            None => plain(waiting, &mut row.text),
-        }
-        let _ = home.rows.push(row);
-    }
     for todo in board.todos() {
         let mut row = Row::default();
         plain(&todo.title, &mut row.text);

@@ -15,19 +15,20 @@ use core::fmt::Write as _;
 
 use heapless::String;
 use io_local_anim::DefaultAnimBank;
-use io_local_app_sdk::tilt::{TiltConfig, TiltSelect, part};
+use io_local_app_sdk::tilt::{TiltConfig, TiltSelect};
 use io_local_app_sdk::{
     AppCapabilities, AppId, AppInput, IoLocalApp, SettingDelta, ShellCmd, ShellCmdQueue,
     SystemSnapshot,
 };
 use io_local_protocol::system::WakeMode;
-use io_local_ui::motion::{Glide, MotionPolicy, Ms};
+use io_local_ui::motion::{Glide, Ms};
+use io_local_ui::rullo::Rullo;
 use io_local_ui::{
     HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, draw_menu_icon, standby,
 };
 
 /// How many rows the list has.
-pub const SETTINGS_COUNT: usize = 16;
+pub const SETTINGS_COUNT: usize = 13;
 
 /// Degrees of pitch from one row to the next, the slack round each row's middle, and how many
 /// rows the head reaches from where it last rested (eleven rows are 40 degrees: too far).
@@ -35,12 +36,9 @@ pub const LIST: TiltConfig = TiltConfig { deg_per_item: 4.0, dead_deg: 1.0, reac
 
 /// Brightness for each step of the crown while its value is open (`15..=255`).
 pub const BRIGHTNESS_CROWN_STEP: i16 = 15;
-/// Parallax for each step of the crown while its value is open (`0..=160 %`).
-pub const PARALLAX_CROWN_STEP: i16 = 10;
 
-const EASE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
-
-/// Every row of the list, in the order shown.
+/// Le righe, nell'ordine in cui si vedono. Poche: sulla lente c'è quello che si cambia portandoli; il resto (le schermate,
+/// l'altezza) sta nell'app. I nomi e i valori sono gli stessi dell'app.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingRow {
@@ -48,35 +46,28 @@ pub enum SettingRow {
     Brightness = 0,
     /// How far away the picture is focused: 1.5, 2.5 or 5 m.
     DistancePreset = 1,
-    /// "Look around": turning the head on the resting dashboard shows what is beside it.
-    LookAround = 2,
-    /// How light a tap on the temple counts.
-    TapSensitivity = 3,
-    /// Which movement of the head turns the display on.
-    WakeMode = 4,
-    /// "Guarda per aprire": resting the head on an item of the app menu opens it.
-    HoldToOpen = 5,
-    /// The quiet home setting.
-    LightHome = 6,
-    /// How far apart the two eyes' pictures are drawn, `0..=160 %`.
-    Parallax = 7,
-    /// The corner read-out of frame rate and sensors.
-    DebugHud = 8,
-    /// "Animazioni": Full, things glide, fill and write themselves; Reduced, they change at once.
-    Motion = 9,
-    /// "Misure di fabbrica": the two eyes' pictures set as the factory measured this pair, not by
-    /// the fixed steps every pair has.
-    FactoryDepth = 10,
+    /// Cosa accende lo schermo, oltre a un clic.
+    WakeMode = 2,
+    /// Con quale disegno si scrivono i numeri.
+    Cifre = 3,
+    /// Completo: le cose scivolano; Ridotto: cambiano e basta.
+    Motion = 4,
+    /// Da che parte gira la rotella.
+    Verso = 5,
     /// How far the crown is turned for one step: Light, Medium or Firm.
-    CrownFeel = 11,
+    CrownFeel = 6,
+    /// How light a tap on the temple counts.
+    TapSensitivity = 7,
+    /// Turning the head on the resting dashboard shows what is beside it.
+    LookAround = 8,
+    /// Resting the head on an item of the app menu opens it.
+    HoldToOpen = 9,
     /// "Memoria extra": its clock is kept on, at a small cost.
-    ExtraMemory = 12,
-    /// Which dashboard is home: the built-in one, or one of those made in Lens.
-    Dashboard = 13,
+    ExtraMemory = 10,
     /// Batteries and link.
-    AboutSystem = 14,
+    AboutSystem = 11,
     /// Back to the stock firmware, after a second press.
-    StockRollback = 15,
+    StockRollback = 12,
 }
 
 /// Alias for [`SettingRow`].
@@ -97,18 +88,15 @@ impl SettingRow {
     pub const ALL: [Self; SETTINGS_COUNT] = [
         Self::Brightness,
         Self::DistancePreset,
-        Self::LookAround,
-        Self::TapSensitivity,
         Self::WakeMode,
-        Self::HoldToOpen,
-        Self::LightHome,
-        Self::Parallax,
-        Self::DebugHud,
+        Self::Cifre,
         Self::Motion,
-        Self::FactoryDepth,
+        Self::Verso,
         Self::CrownFeel,
+        Self::TapSensitivity,
+        Self::LookAround,
+        Self::HoldToOpen,
         Self::ExtraMemory,
-        Self::Dashboard,
         Self::AboutSystem,
         Self::StockRollback,
     ];
@@ -126,20 +114,17 @@ impl SettingRow {
     #[inline]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Brightness => "Luminosità",
+            Self::Brightness => "Luce",
             Self::DistancePreset => "Distanza",
-            Self::LookAround => "Guarda intorno",
-            Self::TapSensitivity => "Sensibilità tocco",
             Self::WakeMode => "Accensione",
-            Self::HoldToOpen => "Guarda per aprire",
-            Self::LightHome => "Home essenziale",
-            Self::Parallax => "Profondità",
-            Self::DebugHud => "Dati tecnici",
-            Self::Motion => "Animazioni",
-            Self::FactoryDepth => "Misure di fabbrica",
-            Self::CrownFeel => "Rotella",
+            Self::Cifre => "Numeri",
+            Self::Motion => "Movimento",
+            Self::Verso => "Verso",
+            Self::CrownFeel => "Scatto",
+            Self::TapSensitivity => "Tocco",
+            Self::LookAround => "Guardati intorno",
+            Self::HoldToOpen => "Apri quando mi fermo",
             Self::ExtraMemory => "Memoria extra",
-            Self::Dashboard => "Schermata",
             Self::AboutSystem => "Informazioni",
             Self::StockRollback => "Torna a RayNeo",
         }
@@ -150,18 +135,15 @@ impl SettingRow {
         match self {
             Self::Brightness => MenuIcon::Brightness,
             Self::DistancePreset => MenuIcon::Focus,
-            Self::LookAround => MenuIcon::LookAround,
-            Self::TapSensitivity => MenuIcon::Tap,
             Self::WakeMode => MenuIcon::Wake,
-            Self::HoldToOpen => MenuIcon::Hold,
-            Self::LightHome => MenuIcon::Quiet,
-            Self::Parallax => MenuIcon::Parallax,
-            Self::DebugHud => MenuIcon::Debug,
+            Self::Cifre => MenuIcon::Dashboard,
             Self::Motion => MenuIcon::Motion,
-            Self::FactoryDepth => MenuIcon::Focus,
-            Self::CrownFeel => MenuIcon::RollBack,
+            Self::Verso => MenuIcon::Parallax,
+            Self::CrownFeel => MenuIcon::Settings,
+            Self::TapSensitivity => MenuIcon::Tap,
+            Self::LookAround => MenuIcon::LookAround,
+            Self::HoldToOpen => MenuIcon::Hold,
             Self::ExtraMemory => MenuIcon::Apps,
-            Self::Dashboard => MenuIcon::Quiet,
             Self::AboutSystem => MenuIcon::About,
             Self::StockRollback => MenuIcon::RollBack,
         }
@@ -170,89 +152,17 @@ impl SettingRow {
     #[inline]
     pub const fn kind(self) -> RowKind {
         match self {
-            Self::LookAround
-            | Self::HoldToOpen
-            | Self::LightHome
-            | Self::DebugHud
-            | Self::Motion
-            | Self::FactoryDepth
-            | Self::ExtraMemory => RowKind::Switch,
-            Self::Brightness
-            | Self::DistancePreset
-            | Self::TapSensitivity
-            | Self::WakeMode
-            | Self::Parallax
-            | Self::CrownFeel
-            | Self::Dashboard => RowKind::Value,
+            Self::LookAround | Self::HoldToOpen | Self::Motion | Self::Verso | Self::ExtraMemory => RowKind::Switch,
+            Self::Brightness | Self::DistancePreset | Self::TapSensitivity | Self::WakeMode | Self::Cifre | Self::CrownFeel => RowKind::Value,
             Self::AboutSystem | Self::StockRollback => RowKind::Other,
         }
     }
 
-    /// How full the row's meter is, for the two rows that have one.
+    /// How full the row's meter is, for the one row that has it.
     fn meter(self, sys: &SystemSnapshot) -> Option<f32> {
         match self {
             Self::Brightness => Some(sys.brightness as f32 / 255.0),
-            Self::Parallax => Some(sys.parallax_pct as f32 / 160.0),
             _ => None,
-        }
-    }
-}
-
-/// The values on show, kept so that [`IoLocalApp::state_hash`] can tell when one changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Shown {
-    wake_mode: WakeMode,
-    distance_preset: u8,
-    brightness: u8,
-    parallax_pct: u8,
-    light_home: bool,
-    tap_sensitivity: u8,
-    look_around: bool,
-    dwell_open: bool,
-    motion_full: bool,
-    factory_depth: bool,
-    crown_level: u8,
-    extra_memory: bool,
-    extra_memory_note: u8,
-    dashboard: u8,
-    dashboards: u8,
-    /// Of the name of the one that is home, which comes a moment after its number.
-    dashboard_name: u32,
-    debug_hud: bool,
-    ble_connected: bool,
-    font_ready: bool,
-    battery_left_pct: u8,
-    battery_right_pct: u8,
-    compass_deg: Option<u16>,
-    compass_set_up: bool,
-}
-
-impl Shown {
-    fn of(sys: &SystemSnapshot) -> Self {
-        Self {
-            wake_mode: sys.wake_mode,
-            distance_preset: sys.distance_preset,
-            brightness: sys.brightness,
-            parallax_pct: sys.parallax_pct,
-            light_home: sys.light_home,
-            tap_sensitivity: sys.tap_sensitivity,
-            look_around: sys.look_around,
-            dwell_open: sys.dwell_open,
-            motion_full: sys.motion_full,
-            factory_depth: sys.factory_depth,
-            crown_level: sys.crown_level,
-            extra_memory: sys.extra_memory,
-            extra_memory_note: sys.extra_memory_note,
-            dashboard: sys.dashboard,
-            dashboards: sys.dashboards,
-            dashboard_name: sys.dashboard_name.bytes().fold(5381, |sum: u32, byte| sum.wrapping_mul(33) ^ byte as u32),
-            debug_hud: sys.debug_hud,
-            ble_connected: sys.ble_connected,
-            font_ready: sys.font_ready,
-            battery_left_pct: sys.battery_left_pct,
-            battery_right_pct: sys.battery_right_pct,
-            compass_deg: sys.compass_deg,
-            compass_set_up: sys.compass_set_up,
         }
     }
 }
@@ -263,8 +173,8 @@ pub struct SettingsApp {
     tilt: TiltSelect,
     /// The chosen row's value is open for the crown.
     editing: bool,
-    /// Where the caret is drawn, in rows: the head's position, eased when it jumps.
-    caret: f32,
+    /// Dove sta il rullo: segue la testa e gli scatti.
+    rullo: Rullo,
     /// Roll Back's two choices are open: Cancel, which is chosen as they open, and Roll back.
     rollback_armed: bool,
     /// "Roll back" is the one chosen.
@@ -272,7 +182,8 @@ pub struct SettingsApp {
     /// Seconds the two choices have been left alone.
     rollback_idle_s: f32,
     about_show_ble: bool,
-    shown: Option<Shown>,
+    /// Un segno di tutti i valori: si ridisegna quando cambia.
+    shown: u64,
     /// Before the last press: the value open, Roll Back's choices open, its choice, and what
     /// About showed. See `undo_press`.
     before: (bool, bool, bool, bool),
@@ -281,7 +192,6 @@ pub struct SettingsApp {
     /// The time, in milliseconds since the app was made, for the glide.
     now: Ms,
     part_ms: f32,
-    policy: MotionPolicy,
 }
 
 impl Default for SettingsApp {
@@ -300,17 +210,16 @@ impl SettingsApp {
         Self {
             tilt: TiltSelect::new(LIST),
             editing: false,
-            caret: 0.0,
+            rullo: Rullo::at(0.0),
             rollback_armed: false,
             rollback_chosen: false,
             rollback_idle_s: 0.0,
             about_show_ble: false,
-            shown: None,
+            shown: 0,
             before: (false, false, false, false),
             apre: Glide::at(0.0),
             now: 0,
             part_ms: 0.0,
-            policy: MotionPolicy::Full,
         }
     }
 
@@ -390,7 +299,19 @@ impl SettingsApp {
 
     #[inline]
     pub fn sync_snapshot(&mut self, sys: &SystemSnapshot) {
-        self.shown = Some(Shown::of(sys));
+        let mut segno = StateHasher::new();
+        for n in [
+            sys.wake_mode.to_u8(), sys.distance_preset, sys.brightness, sys.tap_sensitivity, sys.look_around as u8, sys.dwell_open as u8,
+            sys.motion_full as u8, sys.crown_level, sys.verso, sys.cifre, sys.extra_memory as u8, sys.extra_memory_note,
+            sys.ble_connected as u8, sys.battery_left_pct, sys.battery_right_pct, sys.compass_set_up as u8, sys.compass_true as u8,
+        ] {
+            segno.write_u8(n);
+        }
+        // La bussola si legge solo sotto Informazioni.
+        if self.selected_row() == SettingRow::AboutSystem {
+            segno.write_u32(sys.compass_deg.map_or(u32::MAX, u32::from));
+        }
+        self.shown = segno.finish();
     }
 
     fn chose(&mut self, moved: bool) {
@@ -401,8 +322,7 @@ impl SettingsApp {
     }
 
     fn easing(&self) -> bool {
-        libm::fabsf(self.tilt.position() - self.caret) > 0.002
-            || self.apre.wants_frame(self.now)
+        self.rullo.muove() || self.tilt.position() != self.rullo.verso() || self.apre.wants_frame(self.now)
     }
 
     /// Steps of the crown on a row whose value is open.
@@ -412,10 +332,6 @@ impl SettingsApp {
                 let next = (sys.brightness as i16 + delta.saturating_mul(BRIGHTNESS_CROWN_STEP)).clamp(15, 255) as u8;
                 (next != sys.brightness).then_some(SettingDelta::SetBrightness(next))
             }
-            SettingRow::Parallax => {
-                let next = (sys.parallax_pct as i16 + delta.saturating_mul(PARALLAX_CROWN_STEP)).clamp(0, 160) as u8;
-                (next != sys.parallax_pct).then_some(SettingDelta::SetParallaxPct(next))
-            }
             SettingRow::DistancePreset => {
                 let next = (sys.distance_preset as i16 + delta).clamp(0, 2) as u8;
                 (next != sys.distance_preset).then_some(SettingDelta::SetDistancePreset(next))
@@ -424,25 +340,13 @@ impl SettingsApp {
                 let next = (sys.tap_sensitivity as i16 + delta).clamp(0, 2) as u8;
                 (next != sys.tap_sensitivity).then_some(SettingDelta::SetTapSensitivity(next))
             }
+            SettingRow::Cifre => {
+                let next = (sys.cifre as i16).saturating_add(delta).clamp(0, 2) as u8;
+                (next != sys.cifre).then_some(SettingDelta::SetCifre(next))
+            }
             SettingRow::CrownFeel => {
                 let next = (sys.crown_level as i16).saturating_add(delta).clamp(0, 2) as u8;
                 (next != sys.crown_level).then_some(SettingDelta::SetCrownLevel(next))
-            }
-            SettingRow::Dashboard => {
-                // The built-in one and the full slots, in their order; it stops at both ends.
-                let there = |slot: i16| slot == 0 || sys.dashboards & 1 << (slot - 1) != 0;
-                let step = delta.signum();
-                let mut at = sys.dashboard as i16;
-                for _ in 0..delta.unsigned_abs().min(8) {
-                    let mut next = at + step;
-                    while (0..=8).contains(&next) && !there(next) {
-                        next += step;
-                    }
-                    if (0..=8).contains(&next) {
-                        at = next;
-                    }
-                }
-                (at as u8 != sys.dashboard).then_some(SettingDelta::SetDashboard(at as u8))
             }
             SettingRow::WakeMode => {
                 let now = match sys.wake_mode {
@@ -461,6 +365,9 @@ impl SettingsApp {
         };
         if let Some(setting) = setting {
             let _ = cmds.push(ShellCmd::UpdateSetting(setting));
+        } else {
+            // Più di così non va: il valore cede e torna.
+            self.rullo.tira(delta > 0, 0.08);
         }
     }
 
@@ -469,12 +376,10 @@ impl SettingsApp {
         self.before = (self.editing, self.rollback_armed, self.rollback_chosen, self.about_show_ble);
         let setting = match self.selected_row() {
             SettingRow::LookAround => Some(SettingDelta::ToggleLookAround),
+            SettingRow::Verso => Some(SettingDelta::ToggleVerso),
             SettingRow::HoldToOpen => Some(SettingDelta::ToggleDwellOpen),
             SettingRow::Motion => Some(SettingDelta::ToggleMotion),
-            SettingRow::FactoryDepth => Some(SettingDelta::ToggleFactoryDepth),
             SettingRow::ExtraMemory => Some(SettingDelta::ToggleExtraMemory),
-            SettingRow::LightHome => Some(SettingDelta::ToggleLightHome),
-            SettingRow::DebugHud => Some(SettingDelta::ToggleDebugHud),
             SettingRow::AboutSystem => {
                 self.about_show_ble = !self.about_show_ble;
                 None
@@ -498,9 +403,8 @@ impl SettingsApp {
             | SettingRow::DistancePreset
             | SettingRow::TapSensitivity
             | SettingRow::WakeMode
-            | SettingRow::Parallax
-            | SettingRow::CrownFeel
-            | SettingRow::Dashboard => {
+            | SettingRow::Cifre
+            | SettingRow::CrownFeel => {
                 self.editing = !self.editing;
                 // The head was free to move while the value was open: start from where it is.
                 self.tilt.let_go();
@@ -520,50 +424,26 @@ impl SettingsApp {
                 let _ = write!(out, "{}%", Self::brightness_to_pct(sys.brightness));
                 return;
             }
-            SettingRow::Parallax => {
-                let _ = write!(out, "{}%", sys.parallax_pct);
-                return;
-            }
             SettingRow::AboutSystem if !self.about_show_ble => {
                 let _ = write!(out, "Batterie {}% e {}%", sys.battery_left_pct.min(100), sys.battery_right_pct.min(100));
                 return;
             }
-            SettingRow::Dashboard if sys.dashboard == 0 => "Di serie",
-            SettingRow::Dashboard => sys.dashboard_name.as_str(),
             SettingRow::AboutSystem => {
                 if sys.ble_connected { "Collegati" } else { "Scollegati" }
             }
-            SettingRow::DistancePreset => match sys.distance_preset {
-                0 => "1,5 m",
-                2 => "5 m",
-                _ => "2,5 m",
-            },
-            SettingRow::TapSensitivity => match sys.tap_sensitivity {
-                0 => "Bassa",
-                2 => "Alta",
-                _ => "Media",
-            },
-            SettingRow::CrownFeel => match sys.crown_level {
-                0 => "Leggera",
-                2 => "Dura",
-                _ => "Media",
-            },
-            SettingRow::WakeMode => match sys.wake_mode {
-                WakeMode::HeadUp => "Testa su",
-                WakeMode::HeadDown => "Testa giù",
-                WakeMode::Off => "No",
-            },
+            SettingRow::DistancePreset => sys.distanza(),
+            // Poco sensibile vuol dire che il tocco dev'essere deciso.
+            SettingRow::TapSensitivity => ["Deciso", "Medio", "Leggero"][sys.tap_sensitivity.min(2) as usize],
+            SettingRow::CrownFeel => ["Leggero", "Medio", "Duro"][sys.crown_level.min(2) as usize],
+            SettingRow::Cifre => ["Alti", "Pieni", "Tondi"][sys.cifre.min(2) as usize],
+            SettingRow::Verso => ["Naturale", "Inverso"][sys.verso.min(1) as usize],
+            SettingRow::WakeMode => sys.accensione(),
             SettingRow::LookAround => on_off(sys.look_around),
             SettingRow::HoldToOpen => on_off(sys.dwell_open),
-            SettingRow::DebugHud => on_off(sys.debug_hud),
-            SettingRow::FactoryDepth => on_off(sys.factory_depth),
             SettingRow::ExtraMemory if sys.extra_memory && sys.extra_memory_note >= 16 => "Non c'è",
             SettingRow::ExtraMemory => on_off(sys.extra_memory),
             SettingRow::Motion => {
-                if sys.motion_full { "Complete" } else { "Ridotte" }
-            }
-            SettingRow::LightHome => {
-                if sys.light_home { "Sì" } else { "No" }
+                if sys.motion_full { "Completo" } else { "Ridotto" }
             }
             SettingRow::StockRollback => "Il sistema originale",
         };
@@ -606,7 +486,7 @@ impl IoLocalApp for SettingsApp {
         // The row last chosen is kept; where the head is now is its middle.
         let at = self.tilt.selected();
         self.tilt.open(SETTINGS_COUNT as u8, at);
-        self.caret = at as f32;
+        self.rullo.metti(at as f32);
         self.apre.snap(0.0);
         self.editing = false;
         self.cancel_rollback();
@@ -636,6 +516,9 @@ impl IoLocalApp for SettingsApp {
                 } else {
                     let moved = self.tilt.step(i32::from(steps));
                     self.chose(moved);
+                    if !moved {
+                        self.rullo.tira(steps > 0, 0.12);
+                    }
                 }
             }
             AppInput::CrownPress | AppInput::TempleTap => self.press(cmds),
@@ -647,9 +530,6 @@ impl IoLocalApp for SettingsApp {
                 // The sensor's pitch grows upward; the rows run downward.
                 let moved = self.tilt.motion(-pitch_deg, -pitch_rate_dps, pitch_rate_dps);
                 self.chose(moved);
-                if libm::fabsf(self.tilt.position() - self.caret) < 0.08 {
-                    self.caret = self.tilt.position();
-                }
             }
             _ => {}
         }
@@ -672,8 +552,9 @@ impl IoLocalApp for SettingsApp {
                 self.cancel_rollback();
             }
         }
-        self.policy = sys.motion;
-        self.part_ms += dt_s.min(3600.0) * 1000.0;
+        let policy = sys.motion_mano();
+        let dt = if self.apre.wants_frame(self.now) { io_local_anim::passo(dt_s, false) } else { dt_s };
+        self.part_ms += dt.min(3600.0) * 1000.0;
         let whole = self.part_ms as u32;
         self.part_ms -= whole as f32;
         self.now += whole as Ms;
@@ -681,54 +562,23 @@ impl IoLocalApp for SettingsApp {
         self.chose(moved);
         let aperta = if self.editing || self.rollback_armed { 1.0 } else { 0.0 };
         if self.apre.target() != aperta {
-            self.apre.set(self.now, aperta, self.policy);
+            self.apre.set(self.now, aperta, policy);
         }
-        let k = if self.policy == MotionPolicy::Reduced { 1.0 } else { part(dt_s, EASE_TAU_S) };
-        let caret = self.tilt.position();
-        self.caret += (caret - self.caret) * k;
-        if !self.easing() {
-            self.caret = caret;
-        }
+        self.rullo.vai(self.tilt.position());
+        self.rullo.passa(dt_s, policy);
     }
 
     fn state_hash(&self, hasher: &mut StateHasher) {
         hasher.write_u8(AppId::Settings.as_u8());
         hasher.write_u8(self.tilt.selected());
-        hasher.write_f32_quantized(self.caret, 0.01);
+        hasher.write_f32_quantized(self.rullo.dove(), 0.004);
         hasher.write_f32_quantized(self.apre.value(self.now), 0.01);
         hasher.write_bool(self.editing);
         hasher.write_bool(self.rollback_armed);
         hasher.write_bool(self.rollback_chosen);
         hasher.write_bool(self.about_show_ble);
         hasher.write_bool(self.tilt.walking());
-        if let Some(shown) = self.shown {
-            hasher.write_u8(shown.wake_mode.to_u8());
-            hasher.write_u8(shown.distance_preset);
-            hasher.write_u8(shown.brightness);
-            hasher.write_u8(shown.parallax_pct);
-            hasher.write_u8(shown.tap_sensitivity);
-            hasher.write_bool(shown.light_home);
-            hasher.write_bool(shown.look_around);
-            hasher.write_bool(shown.dwell_open);
-            hasher.write_bool(shown.motion_full);
-            hasher.write_bool(shown.factory_depth);
-            hasher.write_u8(shown.crown_level);
-            hasher.write_bool(shown.extra_memory);
-            hasher.write_u8(shown.extra_memory_note);
-            hasher.write_u8(shown.dashboard);
-            hasher.write_u8(shown.dashboards);
-            hasher.write_u32(shown.dashboard_name);
-            hasher.write_bool(shown.debug_hud);
-            hasher.write_bool(shown.ble_connected);
-            hasher.write_bool(shown.font_ready);
-            // The heading is on show only in the line under the About row.
-            if self.selected_row() == SettingRow::AboutSystem {
-                hasher.write_bool(shown.compass_set_up);
-                hasher.write_u32(shown.compass_deg.map_or(u32::MAX, u32::from));
-            }
-            hasher.write_u8(shown.battery_left_pct);
-            hasher.write_u8(shown.battery_right_pct);
-        }
+        hasher.write_u64(self.shown);
     }
 
     fn render<B: RenderBackend>(
@@ -747,7 +597,7 @@ impl IoLocalApp for SettingsApp {
             return self.draw_ritorno(painter, apre);
         }
         for row in SettingRow::ALL {
-            let d = row.index() as f32 - self.caret;
+            let d = row.index() as f32 - self.rullo.dove();
             let on = row == chosen;
             if libm::fabsf(d) > 1.7 || (on && apre > 0.002) {
                 continue;
@@ -765,7 +615,8 @@ impl IoLocalApp for SettingsApp {
             painter.with_opacity(1.0 - apre, |p| standby::voce(p, d, standby::Segno::Menu(row.icon()), row.label(), under));
         }
         if apre > 0.002 {
-            standby::aperta(painter, apre, chosen.icon(), chosen.label(), &value, chosen.meter(sys));
+            let cede = self.rullo.dove() - self.rullo.verso();
+            painter.with_offset(0.0, -cede * standby::PASSO, |painter| standby::aperta(painter, apre, chosen.icon(), chosen.label(), &value, chosen.meter(sys)));
         }
     }
 }

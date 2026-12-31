@@ -13,13 +13,12 @@ const DT: f32 = 1.0 / 60.0;
 const DASH: MenuTarget = MenuTarget::App(AppId::Dashboard);
 const TODOS: MenuTarget = MenuTarget::View(DashboardView::Todos);
 const LIVE: MenuTarget = MenuTarget::View(DashboardView::Live);
-const AGENTS: MenuTarget = MenuTarget::View(DashboardView::Agents);
 const DAY: MenuTarget = MenuTarget::View(DashboardView::Day);
 const NAV: MenuTarget = MenuTarget::App(AppId::Nav);
 const READER: MenuTarget = MenuTarget::App(AppId::Reader);
 const SETTINGS: MenuTarget = MenuTarget::App(AppId::Settings);
 const APPS: MenuTarget = MenuTarget::App(AppId::Hosted);
-const ORDER: [MenuTarget; 9] = [DASH, TODOS, LIVE, AGENTS, DAY, NAV, READER, APPS, SETTINGS];
+const ORDER: [MenuTarget; 8] = [DASH, TODOS, LIVE, DAY, NAV, READER, APPS, SETTINGS];
 
 #[derive(Debug, Clone, PartialEq)]
 enum Cmd {
@@ -213,7 +212,7 @@ fn the_one_menu_lists_home_the_dashboards_views_the_apps_and_settings_last() {
     let targets: Vec<MenuTarget> = MENU_ITEMS.iter().map(|item| item.target).collect();
     assert_eq!(targets, ORDER);
     let labels: Vec<&str> = MENU_ITEMS.iter().map(|item| item.label).collect();
-    assert_eq!(labels, ["Home", "Da fare", "Dal vivo", "Agenti", "Giornata", "Strada", "Testi", "Le mie app", "Impostazioni"]);
+    assert_eq!(labels, ["Home", "Da fare", "Dal vivo", "Giornata", "Strada", "Testi", "Le mie app", "Impostazioni"]);
     // No speaker, no Music; and the menu does not list itself.
     assert!(!targets.contains(&MenuTarget::App(AppId::Music)));
     assert!(!targets.contains(&MenuTarget::App(AppId::Hub)));
@@ -230,12 +229,12 @@ fn the_one_menu_lists_home_the_dashboards_views_the_apps_and_settings_last() {
 fn crown_steps_walk_the_row_both_ways_and_come_round_its_ends() {
     let mut rig = Rig::new();
     let mut seen = vec![rig.at()];
-    for _ in 0..9 {
+    for _ in 0..8 {
         rig.input(AppInput::CrownRotate(1));
         seen.push(rig.at());
     }
-    assert_eq!(seen[..9], ORDER);
-    assert_eq!(seen[9], DASH, "round the end to the start");
+    assert_eq!(seen[..8], ORDER);
+    assert_eq!(seen[8], DASH, "round the end to the start");
     // One step back from the first item is Settings: press, one step back, press.
     rig.input(AppInput::CrownRotate(-1));
     assert_eq!(rig.at(), SETTINGS);
@@ -266,7 +265,7 @@ fn a_press_or_a_tap_opens_what_is_chosen_and_a_nod_does_not() {
 #[test]
 fn the_dashboards_views_are_opened_through_the_dashboard_app() {
     let mut rig = Rig::new();
-    rig.input(AppInput::CrownRotate(4));
+    rig.input(AppInput::CrownRotate(3));
     rig.input(AppInput::CrownPress);
     assert!(matches!(rig.cmds[0], ShellCmd::OpenDashboard(DashboardView::Day)));
     let mut rig = Rig::new();
@@ -314,7 +313,7 @@ fn turning_the_head_chooses_with_hysteresis_seven_degrees_an_item() {
     assert_eq!(rig.opened(), None, "turning the head opens nothing");
 }
 
-/// The row is 49 degrees long: the head moves the choice two items at most from where it
+/// The row is long: the head moves the choice two items at most from where it
 /// last rested, and after 0.6 s of rest that place is the new middle.
 #[test]
 fn the_head_reaches_two_items_from_where_it_rested_and_no_further() {
@@ -324,10 +323,10 @@ fn the_head_reaches_two_items_from_where_it_rested_and_no_further() {
     rig.rest(0.8);
     assert_eq!(rig.hub.menu().position(), 2.0);
     rig.turn(40.0, 30.0);
-    assert_eq!(rig.at(), DAY);
+    assert_eq!(rig.at(), NAV);
     rig.rest(0.8);
     rig.turn(-8.0, 30.0);
-    assert_eq!(rig.at(), AGENTS);
+    assert_eq!(rig.at(), DAY);
 }
 
 /// Was `hub_virtual_screen_wall_reanchoring_moves_back_immediately`.
@@ -582,7 +581,7 @@ fn coming_back_to_the_menu_starts_it_again_on_the_first_item() {
 #[test]
 fn at_rest_the_chosen_item_is_big_in_the_middle_with_its_neighbours_dimmer() {
     let mut rig = Rig::new();
-    rig.input(AppInput::CrownRotate(5));
+    rig.input(AppInput::CrownRotate(4));
     rig.rest(0.8);
     let frame = rig.draw();
 
@@ -610,26 +609,28 @@ fn at_rest_the_chosen_item_is_big_in_the_middle_with_its_neighbours_dimmer() {
 }
 
 #[test]
-fn the_menu_opens_with_the_first_item_in_the_middle_and_the_last_not_above_it() {
+fn the_menu_opens_with_the_first_item_in_the_middle_and_the_last_above_it() {
     let mut rig = Rig::new();
     let frame = rig.draw();
     let (_, base, h, luma) = frame.text("Home").unwrap();
     assert!(luma == 255 && (base - h * 0.5 - MID_Y).abs() < 0.5);
     assert!(frame.text("Da fare").unwrap().1 > base);
-    assert_eq!(frame.boxes().len(), 2, "the list has a top: {:?}", frame.boxes());
+    // Gira in tondo: uno scatto indietro è Impostazioni, e si vede che è lì.
+    assert!(frame.text("Impostazioni").unwrap().1 < base);
+    assert_eq!(frame.boxes().len(), 3, "{:?}", frame.boxes());
 }
 
 #[test]
 fn mid_tilt_the_roller_is_between_two_items_and_has_moved_with_the_head() {
     let mut rig = Rig::new();
-    rig.input(AppInput::CrownRotate(5));
+    rig.input(AppInput::CrownRotate(4));
     rig.rest(0.8);
     let rest = rig.draw();
     rig.turn(3.85, 10.0); // 55 % of the way to Reader
     // The roller follows the head smoothed, a moment behind it.
     rig.rest(0.3);
     assert_eq!(rig.at(), NAV);
-    let y = rig.hub.item_y(5);
+    let y = rig.hub.item_y(4);
     assert!(y < MID_Y - 20.0 && y > MID_Y - PASSO, "gone up under the head: {y}");
     let frame = rig.draw();
     // The chosen word has shrunk and dimmed, the next one has grown and lit up.
@@ -685,9 +686,9 @@ fn the_picture_keeps_to_the_panels_rules() {
 #[test]
 fn the_roller_glides_to_the_item_chosen_and_does_not_shake_with_the_head() {
     let mut rig = Rig::new();
-    rig.input(AppInput::CrownRotate(5));
+    rig.input(AppInput::CrownRotate(4));
     rig.rest(0.8);
-    assert_eq!(rig.hub.item_y(5), MID_Y);
+    assert_eq!(rig.hub.item_y(4), MID_Y);
 
     // One step of the crown: the roller sets off from where it was, passes between the two
     // items, and the new one is in the middle when everything has settled.
@@ -697,20 +698,20 @@ fn the_roller_glides_to_the_item_chosen_and_does_not_shake_with_the_head() {
     for _ in 0..22 {
         rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
         assert!(rig.hub.capabilities().continuous_render);
-        // In items: from Navigation (5) towards Reader (6).
-        seen.push(6.0 + (MID_Y - rig.hub.item_y(6)) / PASSO);
+        // In items: from Navigation (4) towards Reader (5).
+        seen.push(5.0 + (MID_Y - rig.hub.item_y(5)) / PASSO);
     }
-    assert!(seen[0] > 5.0 && seen[0] < 5.5, "{seen:?}");
+    assert!(seen[0] > 4.0 && seen[0] < 4.5, "{seen:?}");
     assert!(seen.windows(2).all(|pair| pair[1] >= pair[0]), "{seen:?}");
-    assert!(seen[21] > 5.99, "{seen:?}");
+    assert!(seen[21] > 4.97, "{seen:?}");
     rig.rest(0.8);
-    assert_eq!(rig.hub.item_y(6), MID_Y);
+    assert_eq!(rig.hub.item_y(5), MID_Y);
     assert!(!rig.hub.capabilities().continuous_render);
 
     // The head going down steadily, as the sensor reports it: nothing for a frame or two, then
     // a step of a tenth to three tenths of a degree at once. Unsmoothed the roller would stand
     // still and then jump up to 4 px; smoothed it moves every frame, by about as much.
-    let mut last = rig.hub.item_y(6);
+    let mut last = rig.hub.item_y(5);
     let (mut wait, mut owed, mut steps) = (0u32, 0.0f32, Vec::new());
     for n in 0u32..66 {
         owed += 6.0 / 60.0;
@@ -724,7 +725,7 @@ fn the_roller_glides_to_the_item_chosen_and_does_not_shake_with_the_head() {
             wait -= 1;
         }
         rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
-        let y = rig.hub.item_y(6);
+        let y = rig.hub.item_y(5);
         steps.push(last - y);
         last = y;
     }
@@ -738,6 +739,7 @@ fn the_roller_glides_to_the_item_chosen_and_does_not_shake_with_the_head() {
 
     // With motion reduced the new item is in the middle at once.
     rig.sys.motion = io_local_ui::motion::MotionPolicy::Reduced;
+    rig.sys.motion_full = false;
     rig.rest(0.5);
     rig.input(AppInput::CrownRotate(-1));
     rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
@@ -769,4 +771,87 @@ fn la_fila_segue_l_ordine_scelto_sul_telefono() {
         ]
     );
     assert!(!hub.focus(MenuTarget::App(AppId::Nav)), "tolta dalla fila non c'è più");
+}
+
+#[test]
+fn una_fila_di_prima_con_gli_agenti_vale_lo_stesso_e_quella_voce_si_salta() {
+    use io_local_protocol::system::OrdineMenu;
+    let mut sys = SystemSnapshot::default();
+    sys.menu = OrdineMenu::new(&[0, 3, 1, 9, 8]);
+    let mut hub = HubApp::new();
+    hub.on_enter(&sys);
+    let voci: Vec<&str> = hub.items.iter().map(|item| item.label).collect();
+    assert_eq!(voci, ["Home", "Da fare", "IA", "Impostazioni"]);
+    // Tutti i numeri che ci sono hanno la loro voce.
+    let nomi: Vec<Option<&str>> = (0..=11).map(|n| voce(n).map(|item| item.label)).collect();
+    let attesi = ["Home", "Da fare", "Dal vivo", "", "Giornata", "Strada", "Testi", "Le mie app", "Impostazioni", "IA", "Traduci", ""];
+    assert_eq!(nomi, attesi.map(|nome| (!nome.is_empty()).then_some(nome)));
+}
+
+/// Quanto si muove il rullo a ogni fotogramma, in voci, facendo uno scatto ogni `ogni` ms.
+fn scatti(rig: &mut Rig, quanti: i32, ogni: u32, prima_volta_dt: f32) -> Vec<f32> {
+    let mut mosse = Vec::new();
+    let mut dove = rig.hub.rullo.dove();
+    for n in 0..quanti {
+        rig.input(AppInput::CrownRotate(1));
+        let mut passati = 0.0;
+        while passati < ogni as f32 / 1000.0 - 0.001 {
+            let dt = if n == 0 && passati == 0.0 { prima_volta_dt } else { DT };
+            rig.hub.tick(dt, &rig.sys, &mut rig.anim, &mut rig.cmds);
+            passati += DT;
+            mosse.push(rig.hub.rullo.dove() - dove);
+            dove = rig.hub.rullo.dove();
+        }
+    }
+    mosse
+}
+
+/// I primi tre scatti saltavano: gli occhiali dormono finché non cambia niente, e tutto quel tempo finiva nel primo
+/// fotogramma, che portava il rullo già all'arrivo.
+#[test]
+fn ogni_scatto_si_muove_anche_il_primo_dopo_che_gli_occhiali_dormivano() {
+    for sonno in [0.016, 0.04, 0.12, 0.3, 0.5] {
+        for ogni in [16, 40, 120, 300, 700] {
+            let mut rig = Rig::new();
+            // Camminando, o con poca batteria, il sistema toglie i suoi movimenti: il rullo sotto le dita resta vivo.
+            rig.sys.motion = io_local_ui::motion::MotionPolicy::Reduced;
+            let mosse = scatti(&mut rig, 6, ogni, sonno);
+            assert!(mosse[0] > 0.005 && mosse[0] < 0.2, "il primo, dopo {sonno} s, ogni {ogni} ms: {mosse:?}");
+            assert!(mosse.iter().all(|m| *m < 0.6), "un salto, dopo {sonno} s, ogni {ogni} ms: {mosse:?}");
+            // Sotto una raffica non si ferma mai a metà.
+            let arrivo = 6.0 - 0.01;
+            let mut dove = 0.0;
+            if ogni < 300 {
+                for m in &mosse {
+                    dove += m;
+                    assert!(*m > 0.0 || dove > arrivo, "fermo a {dove}: {mosse:?}");
+                }
+            }
+            rig.rest(0.8);
+            assert_eq!(rig.hub.item_y(6), MID_Y);
+        }
+    }
+}
+
+#[test]
+fn oltre_la_fine_il_rullo_va_avanti_e_non_torna_indietro_per_tutta_la_fila() {
+    let mut rig = Rig::new();
+    rig.input(AppInput::CrownRotate(-1));
+    assert_eq!(rig.at(), SETTINGS);
+    let mut prima = rig.hub.rullo.dove();
+    for _ in 0..60 {
+        rig.tick();
+        let dove = rig.hub.rullo.dove();
+        assert!(dove <= prima && dove >= -1.0, "{dove}");
+        prima = dove;
+    }
+    assert_eq!(rig.hub.item_y(7), MID_Y);
+    // Con tre voci la fila non fa il tondo.
+    use io_local_protocol::system::OrdineMenu;
+    rig.sys.menu = OrdineMenu::new(&[0, 1, 8]);
+    rig.hub.on_enter(&rig.sys);
+    rig.input(AppInput::CrownRotate(-1));
+    rig.rest(1.0);
+    assert_eq!((rig.at(), rig.hub.item_y(2)), (SETTINGS, MID_Y));
+    assert_eq!(rig.draw().boxes().len(), 2);
 }

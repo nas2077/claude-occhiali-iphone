@@ -1270,12 +1270,11 @@ fn main() {
                     "open" | "home" => &[],
                     "todos" => &[Press, Turn(1), Press],
                     "live" => &[Press, Turn(2), Press],
-                    "agents" => &[Press, Turn(3), Press],
-                    "day" => &[Press, Turn(4), Press],
+                    "day" => &[Press, Turn(3), Press],
                     // What the app menu has no item for: on the resting dashboard, a turn of
                     // the crown past the to-dos that have a row (done below, as many as it takes).
                     "more" => &[],
-                    "apps" => &[Press, Turn(7), Press],
+                    "apps" => &[Press, Turn(6), Press],
                     "double" => &[ShellInput::CrownDoubleClick],
                     "shake" => &[ShellInput::ShakeSleep],
                     "wake" => &[ShellInput::WakeGesture],
@@ -1290,7 +1289,7 @@ fn main() {
                         &[]
                     }
                 };
-                if matches!(word, "open" | "home" | "todos" | "live" | "agents" | "day" | "more" | "apps") {
+                if matches!(word, "open" | "home" | "todos" | "live" | "day" | "more" | "apps") {
                     let on_dashboard = shell.active_app() == io_local_app_sdk::AppId::Dashboard;
                     if !on_dashboard {
                         // From another app: the menu, whose first item is the dashboard.

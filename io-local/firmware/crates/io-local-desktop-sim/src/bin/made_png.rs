@@ -55,10 +55,8 @@ fn day(name: &str) -> (IoLocalShell, IoLocalAppSet) {
         "long" => song("1,1.0,0", "An Evening Walk Along the Old Harbour Wall (Live at the Town Hall, 1998)", "Marguerite Oakenfield and the Thornbury Players of the North", "The Complete Town Hall Recordings, Second Part of Three"),
         _ => song(if name == "busy" { "0,0,0" } else { "1,1.0,0" }, "Slow Tide", "Juno Marsh", "Harbour Lights"),
     }
-    update_feed(FIELD_AGENTS, b"2 at work, 1 done");
     update_feed(FIELD_AGENDA, b"690 750 - Design review\n840 900 - Supplier call\n990 1020 - Walk-through");
     let todos = ["Send the revised drawing\x1f", "Book the van for Friday\x1f", "Order sample tiles\x1f", "Reply about access\x1f", "Renew the parking permit\x1f"];
-    let agents = ["working\x1fAtlas: refactor the parser", "working\x1fBirch: write the docs", "done\x1fCedar: tidy the imports"];
     // Oldest first: how long ago, and what.
     let mut notes: Vec<(u16, &str, &str, &str)> = Vec::new();
     let usual = [
@@ -75,8 +73,6 @@ fn day(name: &str) -> (IoLocalShell, IoLocalAppSet) {
             update_feed(FIELD_RAIN, b"684 001355420000");
             update_feed(FIELD_NEXT_REMINDER, "Next: Call the dentist \u{b7} Tue, 11:04 AM".as_bytes());
             rows(FIELD_TODO, &todos);
-            rows(FIELD_AGENT, &["blocked\x1fBuild: release 14", agents[0], agents[1], agents[2]]);
-            update(FIELD_AGENT_NEEDS, 0, 4, 1, b"1\x1fYes,No\x1fRun the tests again?");
             update_feed(FIELD_TIMERS, b"41040\x1f41340 Tea");
             update_feed(FIELD_HIGHLIGHT, b"The supplier moved the call to 2:15 once before.");
             notes.extend(usual);
@@ -91,8 +87,6 @@ fn day(name: &str) -> (IoLocalShell, IoLocalAppSet) {
             let mut all = vec!["Compare the three quotes for the kitchen window frames\x1foverdue 2h", "Write to the council about the parking permit renewal\x1ftmrw"];
             all.extend(todos);
             rows(FIELD_TODO, &all);
-            rows(FIELD_AGENT, &["blocked\x1fRelease build: wait for the approval of the stor", agents[0], agents[1], agents[2]]);
-            update(FIELD_AGENT_NEEDS, 0, 4, 1, b"1\x1fYes,No\x1fRun the database migration on staging and then restart the service?");
             update_feed(FIELD_TIMERS, b"46080\x1f55980 Slow roast");
             update_feed(FIELD_HIGHLIGHT, b"The council says the permit is renewed each March and that the form needs a proof of address no older than three months.");
             notes.push((700 + 7 * 60, "Chat", "Pip Larkin", "Thanks!"));
@@ -104,14 +98,12 @@ fn day(name: &str) -> (IoLocalShell, IoLocalAppSet) {
         "walk" => {
             update_feed(FIELD_WEATHER, "61\u{b0}F Sunny".as_bytes());
             rows(FIELD_TODO, &todos[..2]);
-            update_feed(FIELD_AGENTS, b"");
             update_feed(FIELD_NAV, b"350 ft\x1fLeft onto Old Market St\x1f0.4 mi, 8 min, there at 9:49\x1f\x1f\x1fleft");
         }
         _ => {
             update_feed(FIELD_WEATHER, "54\u{b0}F Partly Cloudy".as_bytes());
             update_feed(FIELD_NEXT_REMINDER, "Next: Call the dentist \u{b7} Tue, 1:00 PM".as_bytes());
             rows(FIELD_TODO, &todos[..3]);
-            rows(FIELD_AGENT, &agents);
             update_feed(FIELD_HIGHLIGHT, b"Thursday 10:00 is free for both of you.");
         }
     }

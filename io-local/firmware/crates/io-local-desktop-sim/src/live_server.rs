@@ -475,28 +475,17 @@ impl LiveSimulator {
                 self.imu_pitch_deg = pitch;
                 self.imu_roll_deg = roll;
 
-                if self.shell.pointer().enabled
-                    && let (Some(sx), Some(sy)) =
-                        (query_f32(&params, "sx"), query_f32(&params, "sy"))
-                {
-                    let _ = self.shell.set_pointer_screen_pos(
-                        sx.clamp(0.0, CANVAS_W as f32),
-                        sy.clamp(0.0, CANVAS_H as f32),
+                self.shell.handle_input(
+                    ShellInput::ImuMotion {
+                        yaw_deg: yaw,
+                        pitch_deg: pitch,
+                        roll_deg: roll,
+                        yaw_rate_dps,
+                        pitch_rate_dps,
                         dt_s,
-                    );
-                } else {
-                    self.shell.handle_input(
-                        ShellInput::ImuMotion {
-                            yaw_deg: yaw,
-                            pitch_deg: pitch,
-                            roll_deg: roll,
-                            yaw_rate_dps,
-                            pitch_rate_dps,
-                            dt_s,
-                        },
-                        &mut self.apps,
-                    );
-                }
+                    },
+                    &mut self.apps,
+                );
             }
             "toast" => {
                 let toast = self.next_mock_toast();
@@ -551,10 +540,9 @@ impl LiveSimulator {
         let power = power_name(self.shell.power_state());
         let app = app_name(self.shell.active_app());
         let body = format!(
-            r#"{{"ok":true,"power":"{power}","app":"{app}","display_on":{display_on},"stereo":{},"quick_panel":{},"pointer_active":{},"toast_visible":{}}}"#,
+            r#"{{"ok":true,"power":"{power}","app":"{app}","display_on":{display_on},"stereo":{},"quick_panel":{},"toast_visible":{}}}"#,
             self.stereo,
             self.shell.quick_panel().is_open(),
-            self.shell.pointer().enabled,
             self.shell.toast().is_visible(),
         );
 
@@ -726,14 +714,6 @@ impl LiveSimulator {
             (
                 String::from("X-Quick-Panel"),
                 String::from(if self.shell.quick_panel().is_open() {
-                    "1"
-                } else {
-                    "0"
-                }),
-            ),
-            (
-                String::from("X-Pointer-Active"),
-                String::from(if self.shell.pointer().enabled {
                     "1"
                 } else {
                     "0"

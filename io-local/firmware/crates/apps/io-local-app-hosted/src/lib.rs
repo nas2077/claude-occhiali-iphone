@@ -16,7 +16,6 @@
 
 use heapless::Vec;
 use io_local_anim::DefaultAnimBank;
-use io_local_app_sdk::tilt::part;
 use io_local_app_sdk::{
     AppCapabilities, AppId, AppInput, IoLocalApp, ShellCmd, ShellCmdQueue, SystemSnapshot,
 };
@@ -26,6 +25,7 @@ use io_local_protocol::hosted::{
     MAX_FRAME_BYTES, Op, Ops, StatusNote, Tone,
 };
 use io_local_ui::motion::MotionPolicy;
+use io_local_ui::rullo::Rullo;
 use io_local_ui::stroke::{draw_numerals, numeral_stroke};
 use io_local_ui::{
     HitTable, MenuIcon, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign,
@@ -83,11 +83,8 @@ pub struct HostedAppHost {
     owes: Option<StatusNote>,
     connected: bool,
     /// Dove sta il rullo dell'elenco, in voci: segue quella scelta.
-    posto: f32,
+    posto: Rullo,
 }
-
-/// Il rullo va come quello del menu.
-const SCORRE_TAU_S: f32 = 0.3 / (2.0 * core::f32::consts::PI);
 
 impl Default for HostedAppHost {
     fn default() -> Self {
@@ -113,7 +110,7 @@ impl HostedAppHost {
             gap_ms: GAP_FULL_MS,
             owes: None,
             connected: false,
-            posto: 0.0,
+            posto: Rullo::at(0.0),
         }
     }
 
@@ -221,7 +218,7 @@ impl HostedAppHost {
             return standby::voce(p, 0.0, standby::Segno::Menu(MenuIcon::Apps), title, line);
         }
         for (row, app) in self.apps.iter().enumerate() {
-            standby::voce(p, row as f32 - self.posto, standby::Segno::Menu(icon(app.icon)), &app.name, "");
+            standby::voce(p, row as f32 - self.posto.dove(), standby::Segno::Menu(icon(app.icon)), &app.name, "");
         }
     }
 }
@@ -349,7 +346,7 @@ impl IoLocalApp for HostedAppHost {
     }
 
     fn capabilities(&self) -> AppCapabilities {
-        AppCapabilities { continuous_render: self.phase == Phase::List && self.posto != self.selected as f32, ..AppCapabilities::default() }
+        AppCapabilities { continuous_render: self.phase == Phase::List && self.posto.muove(), ..AppCapabilities::default() }
     }
 
     /// An app is given single presses and no other: the first of two would be one it was never
@@ -384,7 +381,12 @@ impl IoLocalApp for HostedAppHost {
         match (self.phase, input) {
             (Phase::List, HostedInput::Turn(steps)) => {
                 let last = self.apps.len().saturating_sub(1) as i32;
+                let prima = self.selected;
                 self.selected = (self.selected as i32 + steps as i32).clamp(0, last) as u8;
+                self.posto.vai(self.selected as f32);
+                if self.selected == prima {
+                    self.posto.tira(steps > 0, 0.12);
+                }
             }
             (Phase::List, HostedInput::Press) => self.open(cmds),
             (Phase::Opening, _) => {}
@@ -404,7 +406,7 @@ impl IoLocalApp for HostedAppHost {
                 self.apps.clone_from(apps);
                 let at = self.apps.iter().position(|app| Some(app.id) == was);
                 self.selected = at.unwrap_or(0) as u8;
-                self.posto = self.selected as f32;
+                self.posto.metti(self.selected as f32);
             }
             HostedMessage::FramePart { session, rev, index, count, total, data } if mine(session) => {
                 self.part(*rev, *index, *count, *total, data);
@@ -429,8 +431,7 @@ impl IoLocalApp for HostedAppHost {
         self.connected = sys.ble_connected;
         self.gap_ms = if sys.motion == MotionPolicy::Reduced { GAP_REDUCED_MS } else { GAP_FULL_MS };
         if self.phase == Phase::List {
-            let manca = self.selected as f32 - self.posto;
-            self.posto = if sys.motion == MotionPolicy::Reduced || manca * manca < 1.6e-5 { self.selected as f32 } else { self.posto + manca * part(dt_s, SCORRE_TAU_S) };
+            self.posto.passa(dt_s, sys.motion_mano());
             return;
         }
         self.since_shown_s += dt_s;
@@ -462,7 +463,7 @@ impl IoLocalApp for HostedAppHost {
         match self.phase {
             Phase::List => {
                 hasher.write_u8(self.selected);
-                hasher.write_f32_quantized(self.posto, 0.005);
+                hasher.write_f32_quantized(self.posto.dove(), 0.004);
                 hasher.write_bool(self.connected);
                 for app in &self.apps {
                     hasher.write_u8(app.icon);

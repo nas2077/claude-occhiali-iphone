@@ -113,7 +113,6 @@ fn focus(out: &std::path::Path, backend: &mut SoftBackend) {
     let (mut shell, mut apps) = day(11, 22);
     dashboard::update_feed(dashboard::FIELD_NEXT_REMINDER, "Next: Call the dentist \u{b7} Tue, 11:02 AM".as_bytes());
     rows(dashboard::FIELD_TODO, 2, &TODOS);
-    dashboard::update_feed(dashboard::FIELD_AGENTS, b"Needs you: Atlas - 2 working");
     dashboard::update_feed(dashboard::FIELD_TIMERS, b"40920\x1f41192 Tea");
     dashboard::clock(11, 22);
     dashboard::notified_now("Messages", "Priya", "Running five minutes late");
@@ -134,10 +133,6 @@ fn focus(out: &std::path::Path, backend: &mut SoftBackend) {
     dashboard::update_feed(dashboard::FIELD_WEATHER, "48\u{b0}F Cloudy".as_bytes());
     dashboard::update(dashboard::FIELD_TODO, 0, 0, 2, b"");
     after(90, "05_evening_all_done", &mut shell, &mut apps);
-
-    let (mut shell, mut apps) = day(9, 41);
-    dashboard::update_feed(dashboard::FIELD_AGENTS, b"Needs you: Atlas - 2 working");
-    after(90, "06_agent_needs_you", &mut shell, &mut apps);
 
     let (mut shell, mut apps) = day(9, 41);
     dashboard::update_feed(
@@ -267,13 +262,11 @@ fn main() {
     shell.system_mut().day = 22;
     shell.system_mut().weekday = 2;
     dashboard::update_feed(dashboard::FIELD_TALLY, b"4 to-dos - 1 meeting written up today");
-    dashboard::update_feed(dashboard::FIELD_AGENTS, b"2 working - 1 done");
     dashboard::update_feed(dashboard::FIELD_AGENDA, b"600 630 - Standup\n960 1020 935 Roadmap review");
     dashboard::update_feed(dashboard::FIELD_SUN, b"991");
     dashboard::update_feed(dashboard::FIELD_PLACE, b"Portland");
     dashboard::update_feed(dashboard::FIELD_HIGHLIGHT, b"Idempotent: doing it twice has the same effect as doing it once.");
     dashboard::update_feed(dashboard::FIELD_NEXT_EVENT, b"Roadmap review at 4:00 PM - leave by 3:35");
-    dashboard::update_feed(dashboard::FIELD_QUICK_REPLIES, b"Yes\x1fContinue\x1fNo\x1fStop");
     rows(
         dashboard::FIELD_TODO,
         1,
@@ -289,15 +282,6 @@ fn main() {
         1,
         &["Tue 3:00 PM\x1fRoadmap review\x1fWe agreed to ship the relay first and hold the firmware until it has booted on real glasses. Sam owns the rollout plan and will share it on Thursday."],
     );
-    rows(dashboard::FIELD_AGENT, 1, &["blocked\x1frelay", "working\x1fglasses firmware"]);
-    dashboard::update(
-        dashboard::FIELD_AGENT_REPLY,
-        0,
-        2,
-        1,
-        b"Needs you: wants to restart the relay service to pick up the new route. Nothing is recording right now.",
-    );
-
     let mut step = |name: &str, inputs: &[ShellInput], shell: &mut IoLocalShell, apps: &mut IoLocalAppSet| {
         for input in inputs {
             // Each turn is one of its own: the crown has stopped before it.
@@ -321,23 +305,20 @@ fn main() {
     };
     use ShellInput::{CrownLongPressEnd as Release, CrownLongPressStart as Hold, CrownRotate as Turn, CrownShortPress as Press};
     // As on the glasses: the dashboard is home. One press is the app menu, whose items after
-    // the first are To-dos, Live, Agents and the day; a long press goes home again; and a turn
+    // the first are To-dos, Live and the day; a long press goes home again; and a turn
     // of the crown at home brings the short list of what the menu has no item for.
     shell.set_home(io_local_app_sdk::AppId::Dashboard, &mut apps);
     step("01_home", &[], &mut shell, &mut apps);
     step("02_app_menu", &[Press], &mut shell, &mut apps);
     step("03_todos", &[Turn(1), Press], &mut shell, &mut apps);
-    step("04_day", &[Hold, Release, Press, Turn(4), Press], &mut shell, &mut apps);
+    step("04_day", &[Hold, Release, Press, Turn(3), Press], &mut shell, &mut apps);
     step("05_meeting", &[Turn(1)], &mut shell, &mut apps);
     step("06_meeting_actions", &[Press], &mut shell, &mut apps);
-    step("07_agents", &[Hold, Release, Press, Turn(3), Press], &mut shell, &mut apps);
-    step("08_agent", &[Press], &mut shell, &mut apps);
-    step("08a_agent_past_the_top", &[Turn(-1)], &mut shell, &mut apps);
     dashboard::update_feed(dashboard::FIELD_LIVE, b"200\x1fh\x1f54200\x1fso the plan is to ship the relay first");
     dashboard::update_feed(dashboard::FIELD_LIVE, b"201\x1fc\x1f54205\x1fIdempotent: doing it twice has the same effect as doing it once.");
     dashboard::update_feed(dashboard::FIELD_LIVE, b"202\x1ft\x1f54210\x1fSam: send the deck by Thursday");
     step("09_live", &[Hold, Release, Press, Turn(2), Press], &mut shell, &mut apps);
-    step("10_more", &[Press, Turn(1), Turn(1), Turn(1), Turn(1), Turn(1)], &mut shell, &mut apps);
+    step("10_more", &[Hold, Release, Turn(1), Turn(1), Turn(1), Turn(1), Turn(1)], &mut shell, &mut apps);
     dashboard::notified("Teams", "Priya", "Can you join the 4pm early?", 902);
     step("11_notifications", &[Press], &mut shell, &mut apps);
     // Past the top, once: it asks. Again, and it is the list.

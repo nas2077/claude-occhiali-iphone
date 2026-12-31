@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 //! The dashboard: what the phone knows, on the glasses, and a way to act on it with the crown.
 //!
-//! Turn the crown to move, press to choose, tap the temple to leave. Turning back past the first
+//! Turn the crown to move, press (or tap the temple) to choose, hold to go home. Turning back past the first
 //! row of anything goes up a level, but only when it is meant: the list stops, and after a rest
 //! one turn asks and a second one leaves (`io_local_app_sdk::edge`). The phone (Lens) sends every word shown here and does every
 //! lookup; the glasses keep what they were last told and report what the wearer did.
@@ -157,7 +157,7 @@ fn timer_words() -> String<24> {
 }
 
 /// What turning the crown on the resting dashboard brings up: the things the app menu (one
-/// press from there) has no item for. To-dos, Live, Agents and the day are opened from it.
+/// press from there) has no item for. To-dos, Live and the day are opened from it.
 const MENU: [&str; 4] = ["Notifiche", "IA", "Traduci", "Pausa 30 min"];
 const MENU_NOTICES: u8 = 0;
 const MENU_ASK: u8 = 1;
@@ -167,15 +167,11 @@ const MENU_TRANSLATE: u8 = 2;
 const MENU_PAUSE: u8 = 3;
 /// Minutes the menu's pause lasts.
 pub const PAUSE_MINUTES: u8 = 30;
-/// Seconds after an agent says what it is waiting on before a press can answer it, so a press
-/// meant for what was on the screen a moment before answers nothing.
-pub const NEEDS_SETTLE_S: f32 = 1.0;
+/// Quanto si aspetta che il telefono cominci ad ascoltare, prima di dire che non risponde.
+const ATTESA_S: f32 = 4.0;
 
-/// `Listen` argument: a question for the assistant, or a prompt for an agent.
+/// `Listen` argument: a question for the assistant.
 const LISTEN_ASK: u8 = 0;
-const LISTEN_AGENT: u8 = 1;
-/// Lines the crown moves an agent's output by.
-const OUTPUT_STEP: u8 = 3;
 /// Seconds one click of the crown goes back through what was heard on the Live page.
 pub const REWIND_STEP_S: u32 = 15;
 /// Seconds a rewound Live page waits for the crown before it follows what is said again.
@@ -188,11 +184,6 @@ const TEXT_WIDTH: f32 = 492.0;
 const RULE_TOP_Y: f32 = 27.0;
 const RULE_BOTTOM_Y: f32 = 176.0;
 const BODY_SIZE: u8 = 15;
-const SMALL_SIZE: u8 = 13;
-/// What an agent is waiting on, when it is too long for four lines of the usual size: five
-/// smaller ones, which hold the most the phone sends.
-const NEEDS_SMALL_SIZE: u8 = SMALL_SIZE;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
     #[default]
@@ -200,11 +191,6 @@ pub enum View {
     Menu,
     Todos,
     Meetings,
-    Agents,
-    /// One agent: what it last said, and the ways to answer it.
-    Agent,
-    /// The open agent's terminal output, scrolled with the crown.
-    Output,
     Translate,
     Ask,
     /// Phone notifications that came in lately, newest first.
@@ -257,14 +243,8 @@ pub struct DashboardApp {
     view: View,
     /// Selected row in the menu.
     menu_at: u8,
-    /// Selected row in the list on screen (to-dos, meetings or agents).
+    /// Selected row in the list on screen (to-dos or meetings).
     at: u8,
-    /// The agent that is open.
-    agent: u8,
-    /// Selected answer for the open agent: 0 is "Parla", then the one-press answers.
-    option: u8,
-    /// First line shown of the open agent's output.
-    scroll: u8,
     show_actions: bool,
     /// A short message from the glasses themselves, shown on the bottom line for a moment.
     flash: String<64>,
@@ -273,6 +253,8 @@ pub struct DashboardApp {
     refresh_due: bool,
     /// Claude was called with a double press: start listening at the next chance.
     speak_due: bool,
+    /// Chiesto al telefono di ascoltare o di smettere: cosa faceva, e quanto lo si aspetta ancora.
+    attesa: Option<(Voice, f32)>,
     /// Whether a route was running when last looked in on.
     on_the_way: bool,
     /// The clock and link state last seen, so the screen redraws when they change.
@@ -287,13 +269,6 @@ pub struct DashboardApp {
     /// How many Live lines had arrived at the last look, and how long ago the last one came.
     live_seen: u32,
     live_quiet_s: f32,
-    /// What the open agent was last known to be waiting on (see `Agent::needs_serial`), whether
-    /// the page was showing that, and for how long it has.
-    needs_seen: u8,
-    needs_shown: bool,
-    needs_age_s: f32,
-    /// The answer sent to what the open agent is waiting on, until the phone says more.
-    sent: Option<u8>,
     /// "Look around": whether the wearer has it on, where the view is, and what is to the left
     /// and to the right of home.
     look_on: bool,
@@ -304,6 +279,8 @@ pub struct DashboardApp {
     /// The to-do chosen on the resting dashboard, and the one ticked off there a moment ago.
     tick_off: focus::TickOff,
     policy: MotionPolicy,
+    /// Come `policy`, per quello che risponde a una mano: vedi `SystemSnapshot::motion_mano`.
+    mano: MotionPolicy,
     /// So that turning a little too far does not leave a page.
     edge: EdgeGuard,
     /// With a made dashboard as home: a mark of all it shows, and what the crown is on.
@@ -311,6 +288,8 @@ pub struct DashboardApp {
     made_at: made::Choice,
     /// The driving screen, asked for from a made dashboard that shows the route itself.
     driving: bool,
+    /// Aperta, e non ancora lasciata per un'altra.
+    davanti: bool,
     /// The time at the last tick, for [`Self::look_in_ms`].
     now_ms: u32,
     /// How things were before the last press; see `undo_press`.
@@ -323,15 +302,8 @@ struct Before {
     view: View,
     menu_at: u8,
     at: u8,
-    agent: u8,
-    option: u8,
-    scroll: u8,
     show_actions: bool,
     rewind: u8,
-    needs_seen: u8,
-    needs_shown: bool,
-    needs_age_s: f32,
-    sent: Option<u8>,
     unread: u8,
     tick_off: focus::TickOff,
     made_at: made::Choice,
@@ -348,25 +320,18 @@ fn pause_words(sys: &SystemSnapshot) -> String<16> {
     words
 }
 
-/// The answers that can be given to what an agent is waiting on, by their numbers.
-fn answers(needs: &Needs<'_>) -> Vec<u8, 4> {
-    (0..ANSWERS_SHOWN.len() as u8).filter(|answer| needs.answers & (1 << answer) != 0).collect()
-}
-
 impl DashboardApp {
     pub const fn new() -> Self {
         Self {
             view: View::Glance,
             menu_at: 0,
             at: 0,
-            agent: 0,
-            option: 0,
-            scroll: 0,
             show_actions: false,
             flash: String::new(),
             flash_left_s: 0.0,
             refresh_due: false,
             speak_due: false,
+            attesa: None,
             on_the_way: false,
             seen: (0, 0, false),
             home_mark: None,
@@ -375,34 +340,25 @@ impl DashboardApp {
             rewind_idle_s: 0.0,
             live_seen: 0,
             live_quiet_s: LIVE_AWAKE_S,
-            needs_seen: 0,
-            needs_shown: false,
-            needs_age_s: 0.0,
-            sent: None,
             look_on: false,
             look: look::LookAround::new(),
             look_pages: [None, None],
             moves: focus::HomeMotion::new(),
             tick_off: focus::TickOff::new(),
             policy: MotionPolicy::Full,
+            mano: MotionPolicy::Full,
             edge: EdgeGuard::new(),
             made_mark: None,
             made_at: made::Choice::NONE,
             driving: false,
+            davanti: false,
             now_ms: 0,
             before: Before {
                 view: View::Glance,
                 menu_at: 0,
                 at: 0,
-                agent: 0,
-                option: 0,
-                scroll: 0,
                 show_actions: false,
                 rewind: 0,
-                needs_seen: 0,
-                needs_shown: false,
-                needs_age_s: 0.0,
-                sent: None,
                 unread: 0,
                 tick_off: focus::TickOff::new(),
                 made_at: made::Choice::NONE,
@@ -416,15 +372,8 @@ impl DashboardApp {
             view: self.view,
             menu_at: self.menu_at,
             at: self.at,
-            agent: self.agent,
-            option: self.option,
-            scroll: self.scroll,
             show_actions: self.show_actions,
             rewind: self.rewind,
-            needs_seen: self.needs_seen,
-            needs_shown: self.needs_shown,
-            needs_age_s: self.needs_age_s,
-            sent: self.sent,
             unread: board().unread() as u8,
             tick_off: self.tick_off.clone(),
             made_at: self.made_at,
@@ -528,8 +477,6 @@ impl DashboardApp {
             made::Act::Todo(at) => (View::Todos, at),
             made::Act::Todos => (View::Todos, 0),
             made::Act::Agenda => (View::Meetings, 0),
-            made::Act::Agent(at) => (View::Agents, at),
-            made::Act::Agents => (View::Agents, 0),
             made::Act::Cards => (View::Live, 0),
             made::Act::Notice(at) => (View::Notices, at),
             made::Act::Notices => (View::Notices, 0),
@@ -554,57 +501,6 @@ impl DashboardApp {
         self.at = at;
         self.view = view;
         true
-    }
-
-    /// What the open agent is waiting on the wearer for, if anything.
-    fn open_needs(&self) -> Option<Needs<'static>> {
-        board().agents().get(self.agent as usize).and_then(|agent| agent.needs())
-    }
-
-    /// Where the selection rests on the open agent's page. When the agent is waiting on an
-    /// answer that is No, or failing that Stop, or its output: never an answer that lets it go on.
-    fn resting_option(&self) -> u8 {
-        let Some(needs) = self.open_needs() else {
-            return 0;
-        };
-        let answers = answers(&needs);
-        let on = |wanted: u8| answers.iter().position(|answer| *answer == wanted);
-        on(ANSWER_NO).or_else(|| on(ANSWER_STOP)).unwrap_or(answers.len()) as u8
-    }
-
-    /// Start the open agent's page afresh, as it now is.
-    fn rest_agent(&mut self) {
-        self.needs_seen = board().agents().get(self.agent as usize).map_or(0, |agent| agent.needs_serial());
-        self.needs_shown = self.open_needs().is_some();
-        self.needs_age_s = 0.0;
-        self.sent = None;
-        self.option = self.resting_option();
-    }
-
-    /// The phone said again what the open agent is waiting on: whatever was chosen or sent was
-    /// about something else. A page that neither showed nor shows such a thing is left alone.
-    fn sync_needs(&mut self) {
-        if !matches!(self.view, View::Agent | View::Output) {
-            return;
-        }
-        if self.needs_changed() {
-            self.rest_agent();
-        }
-        self.needs_seen = board().agents().get(self.agent as usize).map_or(0, |agent| agent.needs_serial());
-    }
-
-    /// Whether the phone has said again what the open agent is waiting on since this page was
-    /// last put in order, in a way that matters to it.
-    fn needs_changed(&self) -> bool {
-        let serial = board().agents().get(self.agent as usize).map_or(0, |agent| agent.needs_serial());
-        serial != self.needs_seen && (self.needs_shown || self.open_needs().is_some())
-    }
-
-    /// The selection and the answer sent, as they are to be shown. What the phone said a moment
-    /// ago may not have been taken in yet (that happens on the next tick or turn of the crown):
-    /// the screen must not show the old selection against the new words even for one frame.
-    fn chosen(&self) -> (u8, Option<u8>) {
-        if self.needs_changed() { (self.resting_option(), None) } else { (self.option, self.sent) }
     }
 
     /// How far back the Live page is rewound, in seconds; 0 when it follows what is said.
@@ -698,9 +594,9 @@ impl DashboardApp {
     /// The resting dashboard, and with "Look around" on what is beside it: home slid aside by
     /// as much as the head has turned, the side page coming in after it.
     fn draw_strip<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot) {
-        let home = focus::focus(board(), sys, self.tick_off.shown(self.policy));
+        let home = focus::focus(board(), sys, self.tick_off.shown(self.mano));
         let mut moves = self.moves.frame(self.policy);
-        moves.ticking = self.tick_off.ticking(&home.choosable(), self.policy);
+        moves.ticking = self.tick_off.ticking(&home.choosable(), self.mano);
         if !self.look_live() {
             focus::draw_moving(painter, &home, &moves);
             return;
@@ -740,7 +636,7 @@ impl DashboardApp {
     }
 
     fn stage(&self) -> Stage {
-        if !matches!(self.view, View::Ask | View::Agent) {
+        if self.view != View::Ask {
             return Stage::Idle;
         }
         let board = board();
@@ -789,6 +685,15 @@ impl DashboardApp {
         true
     }
 
+    /// Il telefono ci mette un momento a rispondere, e può non rispondere: intanto la pagina dice che il gesto è arrivato.
+    fn chiede(&mut self, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue, kind: DashboardActionKind, arg: u8) {
+        let adesso = board().voice();
+        let gia_chiesto = self.attesa.is_some_and(|(prima, _)| prima == adesso);
+        if !gia_chiesto && self.act(sys, cmds, kind, 0, Some(0), arg) {
+            self.attesa = Some((adesso, ATTESA_S));
+        }
+    }
+
     fn open_menu(&mut self, row: u8) {
         self.view = View::Menu;
         self.menu_at = row;
@@ -796,10 +701,12 @@ impl DashboardApp {
 
     /// Stop anything the phone is doing for the view being left.
     fn leave(&mut self, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) {
-        if self.stage() != Stage::Idle {
+        // Anche quello chiesto un attimo fa e non ancora cominciato: se no il microfono si accende a pagina chiusa.
+        let chiesto = self.attesa.take().is_some_and(|(prima, _)| prima == Voice::Idle);
+        if self.stage() != Stage::Idle || (self.view == View::Ask && chiesto) {
             self.act(sys, cmds, DashboardActionKind::DiscardDraft, 0, Some(0), 0);
         }
-        if self.view == View::Translate && board().voice() == Voice::Translating {
+        if self.view == View::Translate && (board().voice() == Voice::Translating || chiesto) {
             self.act(sys, cmds, DashboardActionKind::Translate, 0, Some(0), 0);
         }
     }
@@ -819,12 +726,12 @@ impl DashboardApp {
         // At the end of a page this is asked first; anything else is a move on it.
         let at_end = match self.view {
             View::Menu => back && self.menu_at == 0,
-            View::Todos | View::Meetings | View::Agents | View::Notices => back && self.at == 0,
-            // Once an answer is sent there is nothing left to choose.
-            View::Agent => back && (self.option == 0 || self.sent.is_some()),
+            View::Todos | View::Meetings | View::Notices => back && self.at == 0,
             // Nothing to move on: either way is out.
             View::Translate | View::Ask => true,
-            View::Glance | View::Output | View::Live => false,
+            // In avanti c'è solo adesso; senza niente di detto non c'è neanche un indietro.
+            View::Live => self.rewind == 0 && (!back || board().live().is_empty()),
+            View::Glance => false,
         };
         if at_end {
             if self.leaves(back, sys) {
@@ -847,40 +754,45 @@ impl DashboardApp {
             // rest there is nothing. (While a route runs, or a side page is in front, there are no rows.)
             View::Glance => {
                 let rows = board().nav().is_empty() && self.look_page().is_none();
-                let choosable = if rows { focus::focus(board(), sys, self.tick_off.shown(self.policy)).choosable() } else { Vec::new() };
+                let prima = self.tick_off.clone();
+                let choosable = if rows { focus::focus(board(), sys, self.tick_off.shown(self.mano)).choosable() } else { Vec::new() };
                 if self.tick_off.turn(back, &choosable, new_turn) {
                     self.open_menu(0);
+                } else if self.tick_off.chosen(&choosable) == prima.chosen(&choosable) {
+                    self.moves.tira(!back, self.tick_off.chosen(&choosable).is_none(), self.mano);
                 }
             }
-            View::Menu => self.menu_at = stepped(self.menu_at, back, MENU.len()),
-            View::Todos | View::Meetings | View::Agents => {
+            View::Menu => {
+                let prima = self.menu_at;
+                self.menu_at = stepped(prima, back, MENU.len());
+                if self.menu_at == prima {
+                    self.moves.tira(!back, false, self.mano);
+                }
+            }
+            View::Todos | View::Meetings => {
                 let count = match self.view {
                     View::Todos => board().todos().len(),
                     // The day's agenda comes first, then each meeting written up.
-                    View::Meetings => board().meetings().len() + 1,
-                    _ => board().agents().len(),
+                    _ => board().meetings().len() + 1,
                 };
                 self.show_actions = false;
-                self.at = stepped(self.at, back, count);
-            }
-            View::Agent => {
-                let count = match self.open_needs() {
-                    Some(needs) => answers(&needs).len() + 1,
-                    None => 2 + board().quick_replies().len(),
-                };
-                if self.sent.is_none() {
-                    self.option = stepped(self.option, back, count);
-                }
-            }
-            View::Output => {
-                let last = board().output().len().saturating_sub(BODY_LINES) as u8;
-                let now = self.scroll.min(last);
-                self.scroll = if back { now.saturating_sub(OUTPUT_STEP) } else { now.saturating_add(OUTPUT_STEP).min(last) };
+                self.scorri(back, count);
             }
             // Left either way: nothing here to move on.
             View::Translate | View::Ask => {}
-            View::Notices => self.at = stepped(self.at, back, board().notices().len()),
-            View::Live => self.rewind_by(back),
+            View::Notices => self.scorri(back, board().notices().len()),
+            View::Live => {
+                self.rewind_by(back);
+                self.moves.tira(!back, true, self.mano);
+            }
+        }
+    }
+
+    fn scorri(&mut self, back: bool, quante: usize) {
+        let prima = self.at;
+        self.at = stepped(prima, back, quante);
+        if self.at == prima {
+            self.moves.tira(!back, self.view != View::Todos || quante == 0, self.mano);
         }
     }
 
@@ -888,21 +800,20 @@ impl DashboardApp {
     fn turn_out(&mut self, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) {
         match self.view {
             // These were opened from the app menu, or by a turn at home.
-            View::Menu | View::Todos | View::Meetings | View::Agents => {
+            View::Menu | View::Todos | View::Meetings | View::Live => {
                 self.show_actions = false;
                 self.view = View::Glance;
-            }
-            View::Agent => {
-                self.sent = None;
-                self.view = View::Agents;
             }
             View::Translate => {
                 self.leave(sys, cmds);
                 self.open_menu(MENU_TRANSLATE);
             }
-            View::Ask => self.open_menu(MENU_ASK),
+            View::Ask => {
+                self.leave(sys, cmds);
+                self.open_menu(MENU_ASK);
+            }
             View::Notices => self.open_menu(MENU_NOTICES),
-            View::Glance | View::Output | View::Live => {}
+            View::Glance => {}
         }
     }
 
@@ -934,12 +845,14 @@ impl DashboardApp {
                 }
             }
             View::Glance => {
-                let choosable = focus::focus(board(), sys, self.tick_off.shown(self.policy)).choosable();
-                if self.tick_off.press(&choosable, board().todos()) == focus::Pressed::Menu {
+                let choosable = focus::focus(board(), sys, self.tick_off.shown(self.mano)).choosable();
+                // In cammino le cose da fare non si vedono: il clic apre il menu, e quella spuntata prima resta spuntata.
+                if !board().nav().is_empty() || self.tick_off.press(&choosable, board().todos()) == focus::Pressed::Menu {
                     let _ = cmds.push(ShellCmd::OpenMenu);
                 }
             }
-            View::Notices => self.view = View::Glance,
+            // Un clic sceglie, e qui non c'è niente da scegliere: se ne esce tenendo premuto, come da ogni pagina.
+            View::Notices => {}
             View::Menu if self.menu_at == MENU_PAUSE => {
                 let paused = !pause_words(sys).is_empty();
                 let minutes = if paused { 0 } else { PAUSE_MINUTES };
@@ -971,72 +884,20 @@ impl DashboardApp {
                 let rev = board().todo_rev();
                 if self.act(sys, cmds, DashboardActionKind::TodoDone, self.at, rev, 0) {
                     board_mut().drop_todo(at);
+                    self.moves.togli(self.at, self.mano);
                     self.at = self.at.min(board().todos().len().saturating_sub(1) as u8);
                     self.say(&done);
                 }
             }
             View::Meetings if self.at == 0 => {}
             View::Meetings => self.show_actions = !self.show_actions,
-            View::Agents => {
-                if (self.at as usize) >= board().agents().len() {
-                    return;
-                }
-                let rev = board().agent_rev();
-                if self.act(sys, cmds, DashboardActionKind::AgentOpen, self.at, rev, 0) {
-                    self.agent = self.at;
-                    self.view = View::Agent;
-                    self.rest_agent();
-                }
-            }
-            View::Agent => {
-                let rev = board().agent_rev();
-                if let Some(needs) = self.open_needs() {
-                    let answers = answers(&needs);
-                    if self.sent.is_some() {
-                        self.say("Inviato. Aspetto l'agente.");
-                    } else if let Some(answer) = answers.get(self.option as usize).copied() {
-                        if self.needs_age_s < NEEDS_SETTLE_S {
-                            self.say("Leggi, poi premi ancora.");
-                        } else if self.act(sys, cmds, DashboardActionKind::AgentApprove, self.agent, rev, needs.tag << 2 | answer) {
-                            self.sent = Some(answer);
-                        }
-                    } else {
-                        self.scroll = u8::MAX;
-                        self.view = View::Output;
-                    }
-                } else if self.option == 0 {
-                    self.act(sys, cmds, DashboardActionKind::Listen, self.agent, rev, LISTEN_AGENT);
-                } else if self.option as usize == 1 + board().quick_replies().len() {
-                    // Start at the end: the newest output is what the wearer came for.
-                    self.scroll = u8::MAX;
-                    self.view = View::Output;
-                } else {
-                    let choice = self.option - 1;
-                    let Some(reply) = board().quick_replies().get(choice as usize) else {
-                        return;
-                    };
-                    let mut sent = String::<64>::new();
-                    push_clipped(&mut sent, "Inviato: ");
-                    push_clipped(&mut sent, reply);
-                    if self.act(sys, cmds, DashboardActionKind::AgentReply, self.agent, rev, choice) {
-                        self.say(&sent);
-                    }
-                }
-            }
-            View::Output => {
-                self.option = self.resting_option();
-                self.view = View::Agent;
-            }
             View::Translate => {
                 let on = board().voice() == Voice::Translating;
-                self.act(sys, cmds, DashboardActionKind::Translate, 0, Some(0), u8::from(!on));
+                self.chiede(sys, cmds, DashboardActionKind::Translate, u8::from(!on));
             }
-            View::Ask => {
-                self.act(sys, cmds, DashboardActionKind::Listen, 0, Some(0), LISTEN_ASK);
-            }
-            // Rewound, a press comes back to now; following, it leaves.
-            View::Live if self.rewind > 0 => self.rewind = 0,
-            View::Live => self.view = View::Glance,
+            View::Ask => self.chiede(sys, cmds, DashboardActionKind::Listen, LISTEN_ASK),
+            // Rewound, a press comes back to now.
+            View::Live => self.rewind = 0,
         }
     }
 
@@ -1051,13 +912,7 @@ impl DashboardApp {
         let paused = board.paused(sys.hour as u16 * 60 + sys.minute as u16);
 
         if stage != Stage::Idle {
-            let target = if self.view == View::Ask {
-                "IA"
-            } else {
-                board.agents().get(self.agent as usize).map_or("AGENTE", |a| a.title.as_str())
-            };
-            push_clipped(&mut screen.header, "PARLA - ");
-            push_clipped(&mut screen.header, target);
+            push_clipped(&mut screen.header, "PARLA - IA");
             match stage {
                 Stage::Listening => {
                     wrap(&mut screen.lines, "Ti ascolto...", Tone::Bright, 1, measure);
@@ -1118,7 +973,7 @@ impl DashboardApp {
                             wrap(&mut screen.lines, waiting, Tone::Dim, 2, measure);
                         }
                     }
-                    hint = text(FIELD_AGENTS);
+                    hint = "";
                 }
                 View::Menu => {
                     push_clipped(&mut screen.header, "ALTRO");
@@ -1186,128 +1041,6 @@ impl DashboardApp {
                         }
                     }
                 }
-                View::Agents => {
-                    let agents = board.agents();
-                    let _ = write!(screen.header, "AGENTI - {}", agents.len());
-                    if agents.is_empty() {
-                        wrap(&mut screen.lines, "Nessun agente al lavoro.", Tone::Dim, 1, measure);
-                        hint = "Gira su: home";
-                    } else {
-                        list(&mut screen.lines, agents.len(), self.at as usize, measure, |row, out| {
-                            push_clipped(out, &agents[row].title);
-                            push_clipped(out, " - ");
-                            push_clipped(out, status_words(&agents[row].status));
-                        });
-                        hint = "Premi: apri - gira su: home";
-                    }
-                }
-                View::Agent => match board.agents().get(self.agent as usize) {
-                    None => {
-                        push_clipped(&mut screen.header, "AGENTE");
-                        wrap(&mut screen.lines, "Quell'agente ha finito.", Tone::Dim, 1, measure);
-                        hint = "Gira su: agenti";
-                    }
-                    Some(agent) if agent.needs().is_some() => {
-                        let needs = agent.needs().unwrap_or(Needs { text: "", answers: 0, tag: 0 });
-                        push_clipped(&mut screen.header, &agent.title);
-                        push_clipped(&mut screen.header, " - Serve la tua risposta:");
-                        // The very thing being approved, as the agent put it. The words only:
-                        // the lens draws a long one smaller, so that all of it shows (see `render`).
-                        wrap(&mut screen.lines, needs.text, Tone::Bright, BODY_LINES, measure);
-                        if screen.lines.len() == BODY_LINES {
-                            let small = |text: &str| measure(text) * NEEDS_SMALL_SIZE as f32 / BODY_SIZE as f32;
-                            screen.lines.clear();
-                            wrap(&mut screen.lines, needs.text, Tone::Bright, BODY_LINES - 1, &small);
-                        }
-                        let mut options = String::<96>::new();
-                        let (option, sent) = self.chosen();
-                        if let Some(sent) = sent {
-                            push_clipped(&mut options, "Inviato: ");
-                            for c in ANSWERS_SHOWN[sent as usize % ANSWERS_SHOWN.len()].chars() {
-                                let _ = options.push(c.to_ascii_lowercase());
-                            }
-                            hint = "Aspetto l'agente - gira su: agenti";
-                        } else {
-                            let answers = answers(&needs);
-                            for choice in 0..=answers.len() {
-                                let label = answers.get(choice).map_or("Schermo", |answer| ANSWERS_SHOWN[*answer as usize]);
-                                if choice > 0 {
-                                    push_clipped(&mut options, "  ");
-                                }
-                                if choice == option as usize {
-                                    push_clipped(&mut options, "[");
-                                    push_clipped(&mut options, label);
-                                    push_clipped(&mut options, "]");
-                                } else {
-                                    push_clipped(&mut options, label);
-                                }
-                            }
-                            hint = if answers.is_empty() {
-                                "Rispondi dal computer - gira su: agenti"
-                            } else {
-                                "Gira: scegli - premi: invia"
-                            };
-                        }
-                        let _ = screen.lines.push(Line {
-                            text: options,
-                            tone: Tone::Normal,
-                        });
-                    }
-                    Some(agent) => {
-                        push_clipped(&mut screen.header, &agent.title);
-                        push_clipped(&mut screen.header, " - ");
-                        push_clipped(&mut screen.header, status_words(&agent.status));
-                        let reply = if agent.reply.is_empty() {
-                            "Leggo cosa ha detto..."
-                        } else {
-                            agent.reply.as_str()
-                        };
-                        wrap(&mut screen.lines, reply, Tone::Normal, BODY_LINES - 1, measure);
-                        let mut options = String::<96>::new();
-                        let (option, _) = self.chosen();
-                        let replies = board.quick_replies();
-                        for choice in 0..=replies.len() + 1 {
-                            let label = match choice {
-                                0 => "Parla",
-                                more if more > replies.len() => "Schermo",
-                                _ => replies[choice - 1].as_str(),
-                            };
-                            if choice > 0 {
-                                push_clipped(&mut options, "  ");
-                            }
-                            if choice == option as usize {
-                                push_clipped(&mut options, "[");
-                                push_clipped(&mut options, label);
-                                push_clipped(&mut options, "]");
-                            } else {
-                                push_clipped(&mut options, label);
-                            }
-                        }
-                        let _ = screen.lines.push(Line {
-                            text: options,
-                            tone: Tone::Bright,
-                        });
-                        hint = "Premi: scegli - gira su: agenti";
-                    }
-                },
-                View::Output => {
-                    let rows = board.output();
-                    let title = board.agents().get(self.agent as usize).map_or("AGENTE", |agent| agent.title.as_str());
-                    push_clipped(&mut screen.header, title);
-                    if rows.is_empty() {
-                        wrap(&mut screen.lines, "Leggo la sua finestra...", Tone::Dim, 1, measure);
-                    } else {
-                        let first = (self.scroll as usize).min(rows.len().saturating_sub(BODY_LINES));
-                        let end = rows.len().min(first + BODY_LINES);
-                        let _ = write!(screen.header, " - righe {}-{} di {}", first + 1, end, rows.len());
-                        for row in &rows[first..end] {
-                            let mut text = String::<96>::new();
-                            fit(&mut text, row, measure);
-                            let _ = screen.lines.push(Line { text, tone: Tone::Normal });
-                        }
-                    }
-                    hint = "Gira: scorri - premi: indietro";
-                }
                 View::Translate => {
                     let on = board.voice() == Voice::Translating;
                     push_clipped(
@@ -1364,7 +1097,7 @@ impl DashboardApp {
                                 wrap(&mut screen.lines, &notice.body, Tone::Normal, rows, measure);
                             }
                         }
-                        hint = "Gira: avanti - premi: home";
+                        hint = "Gira: avanti - tieni premuto: home";
                     }
                 }
                 View::Live => {
@@ -1380,12 +1113,12 @@ impl DashboardApp {
                         home::clock_words(until, true, &mut words);
                         push_clipped(&mut words, ". Riprendi dal menu.");
                         wrap(&mut screen.lines, &words, Tone::Dim, 3, measure);
-                        hint = if board.live().is_empty() { "Premi: home" } else { "Gira su: indietro 15 s - premi: home" };
+                        hint = if board.live().is_empty() { "Tieni premuto: home" } else { "Gira su: indietro 15 s - tieni premuto: home" };
                     } else if board.live().is_empty() {
                         wrap(&mut screen.lines, "Non ho ancora sentito niente.", Tone::Normal, 1, measure);
                         let idle = "Qui appare quello che si dice vicino a te.";
                         wrap(&mut screen.lines, idle, Tone::Dim, 3, measure);
-                        hint = "Premi: home";
+                        hint = "Tieni premuto: home";
                     } else {
                         // The words only: the lens draws this page itself (see `live::draw`).
                         let rows = live::rows(self.live_lines(), measure, measure, TEXT_WIDTH, TEXT_WIDTH);
@@ -1401,7 +1134,7 @@ impl DashboardApp {
                         hint = if self.rewind > 0 {
                             "Gira: passi di 15 s - premi: dal vivo"
                         } else {
-                            "Gira su: indietro 15 s - premi: home"
+                            "Gira su: indietro 15 s - tieni premuto: home"
                         };
                     }
                 }
@@ -1455,14 +1188,6 @@ fn stepped(at: u8, back: bool, count: usize) -> u8 {
         at.saturating_sub(1)
     } else {
         (at as usize + 1).min(count.saturating_sub(1)) as u8
-    }
-}
-
-fn status_words(status: &str) -> &str {
-    match status {
-        "blocked" => "ti aspetta",
-        "" => "fermo",
-        other => other,
     }
 }
 
@@ -1571,7 +1296,7 @@ fn list(
 impl DashboardApp {
     /// La schermata dell'ora, ferma: nessun menu aperto e niente in corso.
     pub fn sull_ora(&self) -> bool {
-        self.view == View::Glance && self.stage() == Stage::Idle && self.at == 0
+        self.view == View::Glance && self.stage() == Stage::Idle && self.at == 0 && self.look_page().is_none()
     }
 }
 
@@ -1606,7 +1331,12 @@ impl IoLocalApp for DashboardApp {
             return true;
         }
         if self.view == View::Glance && self.stage() == Stage::Idle {
-            return false;
+            // Con una pagina di lato davanti si torna prima al centro, che è la Home.
+            let di_lato = self.look_page().is_some();
+            if di_lato {
+                self.look = look::LookAround::new();
+            }
+            return di_lato;
         }
         self.leave(sys, cmds);
         self.flash.clear();
@@ -1620,7 +1350,7 @@ impl IoLocalApp for DashboardApp {
     /// What only opens, closes or moves something here acts at once; so does ticking off a
     /// to-do on the resting dashboard, which the phone hears of only after three seconds. What
     /// the phone acts on waits: a question or a translation begun, a draft sent, a to-do done
-    /// in the list, an answer to an agent, a pause.
+    /// in the list, a pause.
     fn press_waits(&self, _sys: &SystemSnapshot) -> bool {
         if self.stage() != Stage::Idle {
             return true;
@@ -1628,14 +1358,7 @@ impl IoLocalApp for DashboardApp {
         match self.view {
             View::Menu => self.menu_at == MENU_PAUSE,
             View::Todos | View::Translate | View::Ask => true,
-            View::Agent => {
-                let output = match self.open_needs() {
-                    Some(needs) => answers(&needs).len(),
-                    None => 1 + board().quick_replies().len(),
-                };
-                self.needs_changed() || self.sent.is_some() || self.option as usize != output
-            }
-            View::Glance | View::Meetings | View::Agents | View::Output | View::Notices | View::Live => false,
+            View::Glance | View::Meetings | View::Notices | View::Live => false,
         }
     }
 
@@ -1647,31 +1370,37 @@ impl IoLocalApp for DashboardApp {
         self.view = before.view;
         self.menu_at = before.menu_at;
         self.at = before.at;
-        self.agent = before.agent;
-        self.option = before.option;
-        self.scroll = before.scroll;
         self.show_actions = before.show_actions;
         self.rewind = before.rewind;
-        self.needs_seen = before.needs_seen;
-        self.needs_shown = before.needs_shown;
-        self.needs_age_s = before.needs_age_s;
-        self.sent = before.sent;
         self.tick_off = before.tick_off;
         self.made_at = before.made_at;
         self.driving = before.driving;
     }
 
+    fn on_exit(&mut self) {
+        self.davanti = false;
+    }
+
     fn on_enter(&mut self, sys: &SystemSnapshot) {
         // Always start on the dashboard, with whatever the phone last said, and ask for the rest:
         // unless the app menu asked for one of the views.
+        // Se era già davanti (due clic dalla Home, per parlare con Claude) la pagina nuova arriva come le altre.
+        let prima = self.davanti.then(|| core::mem::replace(&mut self.moves, focus::HomeMotion::new()));
         *self = Self::new();
+        self.davanti = true;
+        let gia_davanti = prima.is_some();
+        if let Some(prima) = prima {
+            self.moves = prima;
+        }
         self.edge.entered(sys.now_ms);
         self.policy = sys.motion;
-        self.moves.wake();
+        self.mano = sys.motion_mano();
+        if !gia_davanti {
+            self.moves.wake();
+        }
         self.view = match sys.launch_view {
             Some(DashboardView::Todos) => View::Todos,
             Some(DashboardView::Live) => View::Live,
-            Some(DashboardView::Agents) => View::Agents,
             Some(DashboardView::Day) => View::Meetings,
             Some(DashboardView::Claude) => View::Ask,
             Some(DashboardView::Traduci) => View::Translate,
@@ -1686,6 +1415,8 @@ impl IoLocalApp for DashboardApp {
         // asking for it all again would have the lists change under the wearer's first press.
         self.refresh_due = sys.launch_view.is_none();
         self.speak_due = self.view == View::Ask;
+        // Una strada che c'era già non è la risposta che arriva adesso: due clic aprono Claude anche in cammino.
+        self.on_the_way = !board().nav().is_empty();
         // Lines that came while the app was shut are not people talking now.
         self.live_seen = board().live_count();
     }
@@ -1694,13 +1425,12 @@ impl IoLocalApp for DashboardApp {
         &mut self,
         input: AppInput,
         sys: &SystemSnapshot,
-        _anim: &mut DefaultAnimBank,
+        anim: &mut DefaultAnimBank,
         cmds: &mut ShellCmdQueue,
     ) {
         if matches!(input, AppInput::CrownRotate(_) | AppInput::CrownPress) {
             // What the last press said is old news once the wearer does something else.
             self.flash.clear();
-            self.sync_needs();
         }
         if input == AppInput::CrownPress {
             self.edge.cancel();
@@ -1718,11 +1448,10 @@ impl IoLocalApp for DashboardApp {
             // it used to stop a translation a second after the press that started it. So while
             // the phone is listening, translating or holding something said, a tap does nothing.
             AppInput::TempleTap if board().voice() != Voice::Idle || self.stage() != Stage::Idle => {}
-            AppInput::TempleTap => {
-                self.leave(sys, cmds);
-                self.flash.clear();
-                let _ = cmds.push(ShellCmd::CloseApp);
-            }
+            // Aggiustandosi gli occhiali si tocca la tempia: una cosa da fare non si segna fatta così, il telefono non la ridà.
+            AppInput::TempleTap if self.view == View::Todos => {}
+            // Per il resto un tocco è come un clic.
+            AppInput::TempleTap => self.on_input(AppInput::CrownPress, sys, anim, cmds),
             _ => {}
         }
     }
@@ -1740,6 +1469,7 @@ impl IoLocalApp for DashboardApp {
         // What the resting dashboard shows, for `state_hash`: it is drawn again when that
         // changes, not whenever the phone says something that is not on it.
         self.policy = sys.motion;
+        self.mano = sys.motion_mano();
         // A to-do ticked off on the resting dashboard: once it can no longer be had back the
         // phone is told, with the row it has in the list as the list is now.
         if self.tick_off.tick(dt_s) {
@@ -1758,13 +1488,21 @@ impl IoLocalApp for DashboardApp {
             self.tick_off = focus::TickOff::new();
         }
         board_mut().age_notices();
+        // Il telefono può mandare un elenco più corto di quello che si stava guardando: si resta sull'ultima pagina che c'è.
+        let quante = match self.view {
+            View::Todos => board().todos().len(),
+            View::Meetings => board().meetings().len() + 1,
+            View::Notices => board().notices().len(),
+            _ => usize::MAX,
+        };
+        self.at = (self.at as usize).min(quante.saturating_sub(1)) as u8;
         self.made_at.tick(dt_s);
         if board().nav().is_empty() {
             self.driving = false;
         }
         let on_made = self.on_made();
         self.made_mark = on_made.then(|| self.mark_made(sys));
-        let home = (self.view == View::Glance && !on_made).then(|| focus::focus(board(), sys, self.tick_off.shown(self.policy)));
+        let home = (self.view == View::Glance && !on_made).then(|| focus::focus(board(), sys, self.tick_off.shown(self.mano)));
         self.home_mark = home.as_ref().map(|home| {
             let mut mark = StateHasher::new();
             home.mark(&mut mark);
@@ -1780,6 +1518,13 @@ impl IoLocalApp for DashboardApp {
         let turn = if driving && self.view == View::Glance && !on_made { turn_mark(board().nav()) } else { 0 };
         let arrow = if turn != 0 { walking_arrow(board().nav(), sys) } else { None };
         self.moves.tick(dt_s, resting, card, turn, speech, arrow, self.policy);
+        // La pagina, cosa sta facendo la voce, se la Home è la strada, e se c'è «Fatto» davanti.
+        let fatto = !driving && !on_made && self.tick_off.ticked().is_some();
+        let quale = self.view as u8 | (self.stage() as u8) << 4 | ((driving && self.view == View::Glance && !on_made) as u8) << 6 | (fatto as u8) << 7;
+        if self.look_px() != 0.0 && self.view == View::Glance && self.moves.davanti().is_some_and(|prima| prima & 15 == 0) {
+            // Con una pagina di lato davanti quello che succede alla Home non si vede, e non la fa ripartire.
+            self.moves.sta_su(quale);
+        }
         let riga = resting.map_or(-1.0, |home| {
             let choosable = home.choosable();
             match self.tick_off.chosen(&choosable) {
@@ -1787,13 +1532,13 @@ impl IoLocalApp for DashboardApp {
                 None => -1.0,
             }
         });
-        self.moves.gira(riga, self.view as u8, self.scelta() as f32, self.policy);
+        self.moves.gira(riga, quale, self.scelta() as f32, self.mano);
         if self.look_on && !sys.look_around {
             // Switched off from the phone, perhaps with a side page in front: back to home.
             self.look = look::LookAround::new();
         }
         self.look_on = sys.look_around;
-        self.look.set_at_once(self.policy == MotionPolicy::Reduced);
+        self.look.set_at_once(self.mano == MotionPolicy::Reduced);
         if self.look_on {
             // What is beside home is chosen while home is in front, and kept while it is not:
             // a page being read is not swapped for another.
@@ -1808,6 +1553,16 @@ impl IoLocalApp for DashboardApp {
             let sides = self.look_sides();
             self.look.tick(dt_s, !self.look_live() || sys.hold_still, sides);
         }
+        if let Some((prima, resta)) = &mut self.attesa {
+            *resta -= dt_s;
+            let scaduta = *resta <= 0.0;
+            if board().voice() != *prima || !matches!(self.view, View::Ask | View::Translate) {
+                self.attesa = None;
+            } else if scaduta {
+                self.attesa = None;
+                self.say("Il telefono non risponde.");
+            }
+        }
         if self.flash_left_s > 0.0 {
             self.flash_left_s -= dt_s;
             if self.flash_left_s <= 0.0 {
@@ -1820,10 +1575,6 @@ impl IoLocalApp for DashboardApp {
             self.live_quiet_s = 0.0;
         } else if self.live_quiet_s < LIVE_AWAKE_S {
             self.live_quiet_s += dt_s;
-        }
-        self.sync_needs();
-        if self.needs_age_s < NEEDS_SETTLE_S {
-            self.needs_age_s += dt_s;
         }
         if self.rewind > 0 {
             self.rewind_idle_s += dt_s;
@@ -1842,7 +1593,7 @@ impl IoLocalApp for DashboardApp {
         if self.speak_due {
             self.speak_due = false;
             if self.view == View::Ask && self.stage() == Stage::Idle {
-                self.act(sys, cmds, DashboardActionKind::Listen, 0, Some(0), LISTEN_ASK);
+                self.chiede(sys, cmds, DashboardActionKind::Listen, LISTEN_ASK);
             }
         }
         if self.refresh_due && sys.ble_connected {
@@ -1862,13 +1613,10 @@ impl IoLocalApp for DashboardApp {
         hasher.write_u8(self.view as u8);
         hasher.write_u8(self.menu_at);
         hasher.write_u8(self.at);
-        hasher.write_u8(self.agent);
-        hasher.write_u8(self.option);
-        hasher.write_u8(self.scroll);
         hasher.write_bool(self.show_actions);
         hasher.write_u8(self.rewind);
-        hasher.write_u8(self.sent.map_or(u8::MAX, |answer| answer));
         hasher.write_str(&self.flash);
+        hasher.write_bool(self.attesa.is_some());
         hasher.write_bool(self.edge.hint().is_some());
         hasher.write_u8(self.seen.0);
         hasher.write_u8(self.seen.1);
@@ -1914,6 +1662,20 @@ impl IoLocalApp for DashboardApp {
         _anim: &mut DefaultAnimBank,
         _hits: &mut HitTable<32>,
     ) {
+        let moves = self.moves.frame(self.policy);
+        let ((arrivata, da), cede) = (moves.pagina, moves.cede);
+        if arrivata >= 1.0 && cede == 0.0 {
+            return self.disegna(painter, sys);
+        }
+        // Una pagina che prende il posto di un'altra arriva dalla parte in cui si va, e si accende arrivando. Una dove non c'è altro cede
+        // un poco allo scatto e torna.
+        let come = io_local_ui::VisualProps::IDENTITY.with_offset(0.0, da * 56.0 * (1.0 - arrivata) - cede).with_opacity((0.15 + arrivata * 1.6).min(1.0));
+        painter.with_layer(come, |painter| self.disegna(painter, sys));
+    }
+}
+
+impl DashboardApp {
+    fn disegna<B: RenderBackend>(&mut self, painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot) {
         if self.on_made() {
             self.moves.drew(self.policy);
             self.draw_made(painter, sys);
@@ -1930,16 +1692,12 @@ impl IoLocalApp for DashboardApp {
             } else {
                 let moves = self.moves.frame(self.policy);
                 pagine::draw_strada(painter, moves.turn, moves.arrow, &screen.timer);
-                pagine::avviso(painter, &screen.avviso);
+                pagine::avviso(painter, &screen.avviso, pagine::AVVISO_STRADA);
             }
             return;
         }
         self.draw_pagina(painter, &screen, sys);
-        if self.stage() != Stage::Draft {
-            // Su ogni pagina si vede se il telefono non sta ascoltando, e quanto manca al timer.
-            pagine::angolo(painter, &screen.timer, sys);
-        }
-        pagine::avviso(painter, &screen.avviso);
+        pagine::avviso(painter, &screen.avviso, pagine::AVVISO);
     }
 }
 

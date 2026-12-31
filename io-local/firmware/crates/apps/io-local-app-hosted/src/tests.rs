@@ -316,13 +316,17 @@ fn the_list_asks_for_frames_only_while_it_moves_to_the_app_chosen() {
     let there = rig.hash();
     rig.wait(1_000);
     assert_eq!(rig.hash(), there, "at rest nothing changes");
-    // At the end of the list a turn moves nothing.
+    // Alla fine dell'elenco cede un poco e torna dov'era.
     rig.input(AppInput::CrownRotate(5));
     rig.wait(1_000);
+    let fine = rig.hash();
     rig.input(AppInput::CrownRotate(1));
-    assert!(!rig.host.capabilities().continuous_render);
+    rig.wait(50);
+    assert!(rig.host.capabilities().continuous_render && rig.hash() != fine);
+    rig.wait(1_000);
+    assert!(!rig.host.capabilities().continuous_render && rig.hash() == fine);
     // With motion reduced it is there at the next look.
-    rig.sys.motion = MotionPolicy::Reduced;
+    (rig.sys.motion, rig.sys.motion_full) = (MotionPolicy::Reduced, false);
     rig.input(AppInput::CrownRotate(-2));
     rig.wait(10);
     assert!(!rig.host.capabilities().continuous_render);

@@ -74,8 +74,6 @@ pub enum Act {
     Todo(u8),
     Todos,
     Agenda,
-    Agent(u8),
-    Agents,
     Cards,
     Notice(u8),
     Notices,
@@ -90,9 +88,6 @@ pub(crate) enum Mark {
     Todo,
     /// Struck through: ticked off a moment ago.
     Done,
-    AgentWaits,
-    AgentDone,
-    Agent,
 }
 
 /// A row of a list.
@@ -187,26 +182,6 @@ impl<'a> Facts<'a> {
         self.wait().is_some_and(|wait| wait <= SOON_MIN)
     }
 
-    /// The first agent that waits for an answer.
-    fn waits(&self) -> Option<&'a Agent> {
-        self.board.agents().iter().find(|agent| agent.status == "blocked")
-    }
-
-    /// The phone's one line about its agents, up to the first dash, if it says that one waits.
-    fn waits_line(&self) -> Option<&'a str> {
-        let line = self.text(FIELD_AGENTS);
-        let line = home::cut_once(line, " - ").map_or(line, |(first, _)| first);
-        (line.starts_with("Needs you") || line.ends_with("need you")).then_some(line)
-    }
-
-    pub fn agents_wait(&self) -> u16 {
-        let counted = self.board.agents().iter().filter(|agent| agent.status == "blocked").count() as u16;
-        match self.waits_line() {
-            Some(line) if counted == 0 => line.split(' ').next().and_then(|count| count.parse().ok()).unwrap_or(1),
-            _ => counted,
-        }
-    }
-
     pub fn late_reminder(&self) -> bool {
         self.reminder.as_ref().is_some_and(|row| row.late)
     }
@@ -235,7 +210,6 @@ impl<'a> Facts<'a> {
             field::TEMP => self.degrees.parse().ok()?,
             field::RAIN_IN_MIN => self.rain.as_ref()?.bars.iter().position(|bar| *bar > 0)? as i32 * 5,
             field::SUNSET => self.text(FIELD_SUN).parse::<u16>().ok().filter(|minute| *minute < DAY_MIN)? as i32,
-            field::AGENTS_WAITING if phone => self.agents_wait() as i32,
             field::BATTERY => self.sys.battery_left_pct.min(self.sys.battery_right_pct) as i32,
             field::PHONE_BATTERY if phone => self.sys.phone_battery_pct as i32,
             field::LINKED => phone as i32,
@@ -292,14 +266,6 @@ impl<'a> Facts<'a> {
             }
             field::SKY => fold(&self.sky, out),
             field::PLACE => fold(self.text(FIELD_PLACE), out),
-            field::AGENTS_LINE if self.linked() => {
-                fold(self.text(FIELD_AGENTS), out);
-                if out.len() == before {
-                    let _ = out.push_str("Nessun agente al lavoro");
-                }
-            }
-            field::AGENT_NEEDS => self.needs(out),
-            field::AGENT_WHAT => fold(self.waits().and_then(|agent| agent.needs()).map_or("", |needs| needs.text), out),
             field::CARD => match self.board.last_card() {
                 Some((_, words)) => fold(&words, out),
                 None => fold(self.text(FIELD_HIGHLIGHT), out),
@@ -338,23 +304,6 @@ impl<'a> Facts<'a> {
         crate::playing().is_something()
     }
 
-    /// "Atlas needs you", if one does.
-    fn needs<const N: usize>(&self, out: &mut String<N>) {
-        if let Some(agent) = self.waits() {
-            let name = agent.title.split(':').next().unwrap_or("");
-            fold(if name.is_empty() { "Un agente" } else { name }, out);
-            let _ = out.push_str(" ti aspetta");
-        } else if let Some(line) = self.waits_line() {
-            match line.strip_prefix("Needs you: ") {
-                Some(name) => {
-                    fold(name, out);
-                    let _ = out.push_str(" ti aspetta");
-                }
-                None => fold(line, out),
-            }
-        }
-    }
-
     pub fn known(&self, field: u8) -> Known {
         if let Some(number) = self.number(field) {
             return Known::Number(number);
@@ -391,16 +340,13 @@ impl<'a> Facts<'a> {
                         || widget.text.into_iter().flat_map(|text| layout.pieces(text)).any(|piece| matches!(piece, Piece::Field(field) if (from..=to).contains(&field)))
                 };
                 (self.soon() && uses(field::NEXT_TITLE, field::NEXT_LEAVE))
-                    || (uses(field::AGENT_NEEDS, field::AGENT_WHAT) && self.agents_wait() > 0)
                     || (uses(field::REMINDER, field::REMINDER_LATE) && self.late_reminder())
             }
             Kind::Focus => self.soon() && self.linked(),
-            Kind::Live => self.linked() && self.agents_wait() > 0,
             Kind::Turn => {
                 let distance = self.board.nav().split('\u{1f}').next().unwrap_or("");
                 distance.strip_suffix(" ft").and_then(|feet| feet.parse::<u16>().ok()).is_some_and(|feet| feet < 100)
             }
-            Kind::List if widget.field == field::AGENTS => self.agents_wait() > 0,
             Kind::List => self.rows(widget).0.iter().any(|row| row.late),
             _ => false,
         }
@@ -417,22 +363,8 @@ impl<'a> Facts<'a> {
             }
         };
         let list = widget.field;
+        // Gli agenti sugli occhiali non ci sono: una schermata fatta quando c'erano ha qui un elenco vuoto.
         if list == field::AGENTS {
-            for waiting in [true, false] {
-                for (at, agent) in self.board.agents().iter().enumerate().filter(|(_, agent)| (agent.status == "blocked") == waiting) {
-                    add(&|| {
-                        let (mut title, mut due) = (String::new(), String::new());
-                        fold(&agent.title, &mut title);
-                        fold(crate::status_words(&agent.status), &mut due);
-                        let mark = match agent.status.as_str() {
-                            "blocked" => Mark::AgentWaits,
-                            "done" => Mark::AgentDone,
-                            _ => Mark::Agent,
-                        };
-                        Row { mark, title, due, at: String::new(), late: waiting, act: Act::Agent(at as u8) }
-                    });
-                }
-            }
             return (out, count);
         }
         let (events, todos, times) = (list != field::TODOS, list != field::AGENDA, widget.extra == 1);
@@ -470,12 +402,6 @@ impl<'a> Facts<'a> {
     /// What is going on now.
     pub fn going(&self, all: bool) -> Vec<Going, 3> {
         let mut out = Vec::new();
-        if self.linked() && self.agents_wait() > 0 {
-            let mut words = String::new();
-            self.needs(&mut words);
-            let at = self.board.agents().iter().position(|agent| agent.status == "blocked").unwrap_or(0) as u8;
-            let _ = out.push(Going { icon: Glyph::Spark, words, act: Act::Agent(at) });
-        }
         if all {
             if let Some(line) = focus::timer_line(self.board) {
                 let mut words = String::new();

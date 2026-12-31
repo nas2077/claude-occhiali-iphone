@@ -104,7 +104,7 @@ impl Slide {
     /// Go on by `dt_s` seconds. Returns where it is.
     pub fn step(&mut self, dt_s: f32) -> f32 {
         if self.moving() {
-            self.gone_s += dt_s;
+            self.gone_s += io_local_anim::passo(dt_s, self.gone_s == 0.0);
             if self.gone_s >= self.length_s {
                 self.snap(self.to);
             } else {
@@ -358,6 +358,14 @@ impl Glide {
         (self.from, self.speed) = sprung(self.from, self.to, self.speed, &self.run, now);
         self.to = to;
         self.run = Run::begin(now, length, policy);
+    }
+
+    /// Fermo dov'è, cede di `quanto` e torna: oltre la fine non c'è altro.
+    pub fn tira(&mut self, now: Ms, quanto: f32, policy: MotionPolicy) {
+        let w = 2.0 * core::f32::consts::PI * EaseKind::SMOOTH_WINDOW / (ms::IN as f32 / 1000.0);
+        self.from = self.value(now);
+        self.speed = quanto * core::f32::consts::E * w;
+        self.run = Run::begin(now, ms::IN, policy);
     }
 
     /// Be at `value`, without moving there.

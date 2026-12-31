@@ -271,34 +271,37 @@ impl Rig {
 }
 
 // ---------------------------------------------------------------------------------------
-// Nothing the grid did is lost
+// What there is
 // ---------------------------------------------------------------------------------------
 
-/// The ten tiles of the 5 x 2 grid this list replaces, by the labels they had.
-const FORMER_TILES: [&str; 10] = [
-    "Accensione",
-    "Distanza",
-    "Luminosità",
-    "Profondità",
-    "Home essenziale",
-    "Sensibilità tocco",
-    "Guarda intorno",
-    "Dati tecnici",
-    "Informazioni",
-    "Torna a RayNeo",
-];
-
+/// Poche e chiare, con gli stessi nomi dell'app sul telefono: solo la prima lettera è maiuscola, nei nomi e nei valori.
 #[test]
-fn every_former_tile_has_a_row_and_there_are_three_new_ones() {
-    let labels: Vec<&str> = SettingRow::ALL.iter().map(|row| row.label()).collect();
-    for tile in FORMER_TILES {
-        assert!(labels.contains(&tile), "no row for the old tile {tile:?}");
+fn le_righe_sono_poche_e_scritte_tutte_nello_stesso_modo() {
+    let nomi: Vec<&str> = SettingRow::ALL.iter().map(|row| row.label()).collect();
+    assert_eq!(
+        nomi,
+        [
+            "Luce", "Distanza", "Accensione", "Numeri", "Movimento", "Verso", "Scatto", "Tocco", "Guardati intorno",
+            "Apri quando mi fermo", "Memoria extra", "Informazioni", "Torna a RayNeo",
+        ]
+    );
+    let app = SettingsApp::new();
+    let mut sys = SystemSnapshot::default();
+    for n in 0..3u8 {
+        (sys.distance_preset, sys.cifre, sys.crown_level, sys.tap_sensitivity, sys.verso) = (n, n, n, n, n % 2);
+        (sys.motion_full, sys.look_around, sys.dwell_open, sys.extra_memory) = (n == 0, n == 0, n == 0, n == 0);
+        sys.wake_mode = [WakeMode::Off, WakeMode::HeadUp, WakeMode::HeadDown][n as usize];
+        for row in SettingRow::ALL {
+            let mut valore = String::<24>::new();
+            app.value(row, &sys, &mut valore);
+            for scritta in [row.label(), valore.as_str()] {
+                let resto = scritta.chars().skip(1).collect::<std::string::String>().replace("RayNeo", "");
+                let prima = scritta.chars().next().unwrap();
+                assert!(prima.is_uppercase() || prima.is_ascii_digit(), "{scritta}");
+                assert!(!resto.chars().any(char::is_uppercase), "{scritta}");
+            }
+        }
     }
-    let new: Vec<&&str> = labels.iter().filter(|label| !FORMER_TILES.contains(label)).collect();
-    assert_eq!(new, [&"Guarda per aprire", &"Animazioni", &"Misure di fabbrica", &"Rotella", &"Memoria extra", &"Schermata"]);
-    assert_eq!(labels.len(), SETTINGS_COUNT);
-    // The first four are those of the approved mock-up, in its order.
-    assert_eq!(labels[..4], ["Luminosità", "Distanza", "Guarda intorno", "Sensibilità tocco"]);
 }
 
 /// Was `widget_id_roundtrip_for_all_rows` (there are no pointer targets any more).
@@ -316,10 +319,8 @@ fn a_press_flips_each_switch() {
     for (row, delta) in [
         (SettingRow::LookAround, SettingDelta::ToggleLookAround),
         (SettingRow::HoldToOpen, SettingDelta::ToggleDwellOpen),
-        (SettingRow::LightHome, SettingDelta::ToggleLightHome),
-        (SettingRow::DebugHud, SettingDelta::ToggleDebugHud),
+        (SettingRow::Verso, SettingDelta::ToggleVerso),
         (SettingRow::Motion, SettingDelta::ToggleMotion),
-        (SettingRow::FactoryDepth, SettingDelta::ToggleFactoryDepth),
         (SettingRow::ExtraMemory, SettingDelta::ToggleExtraMemory),
     ] {
         assert_eq!(row.kind(), RowKind::Switch);
@@ -332,17 +333,26 @@ fn a_press_flips_each_switch() {
     }
 }
 
-/// Off as it comes, and drawn again when it changes.
 #[test]
-fn factory_depth_comes_off_and_says_so() {
-    let mut rig = Rig::on(SettingRow::FactoryDepth);
-    assert!(!rig.sys.factory_depth);
-    let off = (rig.draw(), rig.hash());
-    assert!(off.0.text("No").is_some());
-    rig.sys.factory_depth = true;
+fn il_verso_e_i_numeri_si_vedono_e_si_cambiano() {
+    let mut rig = Rig::on(SettingRow::Verso);
+    let prima = rig.hash();
+    assert!(rig.draw().text("Naturale").is_some());
+    rig.sys.verso = 1;
     rig.tick();
-    assert!(rig.draw().text("Sì").is_some());
-    assert_ne!(rig.hash(), off.1, "drawn again when it changes");
+    assert!(rig.draw().text("Inverso").is_some());
+    assert_ne!(rig.hash(), prima, "si ridisegna");
+
+    let mut rig = Rig::on(SettingRow::Cifre);
+    assert!(rig.draw().text("Alti").is_some());
+    rig.input(AppInput::CrownPress);
+    rig.input(AppInput::CrownRotate(1));
+    assert_eq!(rig.asked(), Some(SettingDelta::SetCifre(1)));
+    rig.sys.cifre = 2;
+    rig.tick();
+    assert!(rig.draw().text("Tondi").is_some());
+    rig.input(AppInput::CrownRotate(1));
+    assert_eq!(rig.asked(), None, "già in fondo");
 }
 
 #[test]
@@ -360,14 +370,14 @@ fn the_extra_memory_row_says_when_there_is_none() {
 fn the_crown_row_sets_how_far_a_step_is() {
     let mut rig = Rig::on(SettingRow::CrownFeel);
     let before = (rig.draw(), rig.hash());
-    assert!(before.0.text("Media").is_some());
+    assert!(before.0.text("Medio").is_some());
     rig.input(AppInput::CrownPress);
     assert!(rig.app.is_editing());
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), Some(SettingDelta::SetCrownLevel(2)));
     rig.sys.crown_level = 2;
     rig.tick();
-    assert!(rig.draw().text("Dura").is_some());
+    assert!(rig.draw().text("Duro").is_some());
     assert_ne!(rig.hash(), before.1);
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), None, "already at the end");
@@ -375,33 +385,10 @@ fn the_crown_row_sets_how_far_a_step_is() {
     assert_eq!(rig.asked(), Some(SettingDelta::SetCrownLevel(0)));
 }
 
-#[test]
-fn the_dashboard_row_goes_through_the_built_in_one_and_those_there_are() {
-    let mut rig = Rig::on(SettingRow::Dashboard);
-    assert!(rig.draw().text("Di serie").is_some());
-    rig.input(AppInput::CrownPress);
-    rig.input(AppInput::CrownRotate(1));
-    assert_eq!(rig.asked(), None, "none is stored");
-    rig.sys.dashboards = 0b1000_0010;
-    rig.input(AppInput::CrownRotate(1));
-    assert_eq!(rig.asked(), Some(SettingDelta::SetDashboard(2)));
-    rig.sys.dashboard = 2;
-    rig.tick();
-    let before = rig.hash();
-    rig.sys.dashboard_name = "Focus + list".try_into().unwrap();
-    rig.tick();
-    assert_ne!(rig.hash(), before, "its name has come");
-    assert!(rig.draw().text("Focus + list").is_some());
-    rig.input(AppInput::CrownRotate(3));
-    assert_eq!(rig.asked(), Some(SettingDelta::SetDashboard(8)), "the last there is");
-    rig.input(AppInput::CrownRotate(-1));
-    assert_eq!(rig.asked(), Some(SettingDelta::SetDashboard(0)));
-}
-
 /// Was `crown_rotate_adjusts_hovered_brightness_and_parallax`: the value is opened with a
 /// press where it used to be pointed at.
 #[test]
-fn an_open_value_is_changed_by_the_crown_brightness_and_parallax() {
+fn an_open_value_is_changed_by_the_crown_brightness() {
     let mut rig = Rig::on(SettingRow::Brightness);
     rig.input(AppInput::CrownPress);
     assert!(rig.app.is_editing());
@@ -422,10 +409,6 @@ fn an_open_value_is_changed_by_the_crown_brightness_and_parallax() {
     assert_eq!(rig.app.selected_row(), SettingRow::DistancePreset);
     assert_eq!(rig.asked(), None);
 
-    let mut rig = Rig::on(SettingRow::Parallax);
-    rig.input(AppInput::TempleTap);
-    rig.input(AppInput::CrownRotate(-3));
-    assert_eq!(rig.asked(), Some(SettingDelta::SetParallaxPct(70)));
 }
 
 /// Was `crown_rotate_adjusts_discrete_and_toggle_settings`. The switches it turned with the
@@ -639,10 +622,10 @@ fn crown_steps_move_the_rows_and_make_the_head_the_middle_of_the_new_one() {
     let mut rig = Rig::new();
     rig.nod(2.0, 5.0); // half way to the second row
     rig.input(AppInput::CrownRotate(2));
-    assert_eq!(rig.app.selected_row(), SettingRow::LookAround);
+    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
     assert_eq!(rig.app.tilt().position(), 2.0);
     rig.nod(2.0, 5.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::LookAround, "a whole 60 % again from here");
+    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode, "a whole 60 % again from here");
     rig.input(AppInput::CrownRotate(-9));
     assert_eq!(rig.app.selected_index(), 0, "the list has ends");
     rig.input(AppInput::CrownRotate(40));
@@ -652,12 +635,12 @@ fn crown_steps_move_the_rows_and_make_the_head_the_middle_of_the_new_one() {
 #[test]
 fn nothing_changes_or_opens_by_resting_on_a_row() {
     let mut rig = Rig::new();
-    rig.sys.dwell_open = true; // "Guarda per aprire" is for the app menu only
+    rig.sys.dwell_open = true; // "Apri quando mi fermo" is for the app menu only
     rig.nod(8.0, 10.0);
     rig.rest(10.0);
     assert_eq!(rig.asked(), None);
     assert!(!rig.app.is_editing());
-    assert_eq!(rig.app.selected_row(), SettingRow::LookAround);
+    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
 }
 
 #[test]
@@ -671,7 +654,7 @@ fn while_a_value_is_open_the_head_moves_nothing_and_starts_afresh_after() {
     rig.read(0.0);
     assert_eq!(rig.app.selected_row(), SettingRow::DistancePreset, "no jump for the head having moved");
     rig.nod(2.6, 5.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::LookAround);
+    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
 }
 
 /// Looking up to wake the display and the nod that confirms a banner are both pitch. Neither
@@ -735,7 +718,7 @@ fn the_chosen_row_is_big_in_the_middle_with_its_value_under_it() {
     assert!(((base - h + vbase) * 0.5 - MID_Y).abs() < 6.0, "{base} {h} {vbase}");
 
     // The rows before and after wait above and below, small, dimmer, with no value.
-    for (name, side) in [("Luminosità", -1.0), ("Guarda intorno", 1.0)] {
+    for (name, side) in [("Luce", -1.0), ("Accensione", 1.0)] {
         let (_, nbase, nh, nluma) = frame.text(name).unwrap();
         assert!((nbase - nh * 0.5 - (MID_Y + side * PASSO)).abs() < 0.5, "{name}: {nbase} {nh}");
         assert!(nh * 1.5 < h && nluma < MEDIA, "{name}: {nh} {nluma}");
@@ -762,9 +745,9 @@ fn an_open_value_takes_the_lens_under_the_name_of_its_row() {
     assert_eq!(frame.texts().len(), 2, "{:?}", frame.texts());
 
     // What is measured has a bar under it, filled as far as it goes.
-    for (row, part) in [(SettingRow::Brightness, 200.0 / 255.0), (SettingRow::Parallax, 100.0 / 160.0)] {
+    for (row, part) in [(SettingRow::Brightness, 200.0 / 255.0)] {
         let mut rig = Rig::on(row);
-        (rig.sys.brightness, rig.sys.parallax_pct) = (200, 100);
+        rig.sys.brightness = 200;
         rig.input(AppInput::CrownPress);
         rig.rest(0.8);
         let frame = rig.draw();
@@ -856,5 +839,38 @@ fn the_picture_keeps_to_the_panels_rules() {
                 assert!(*right <= *l || *r <= *left || *base <= *t || *b <= *top, "{row:?}: {text} over {other}");
             }
         }
+    }
+}
+
+/// Come nel menu: il primo scatto dopo che gli occhiali dormivano si muove come gli altri, e una raffica non si ferma.
+#[test]
+fn ogni_scatto_si_muove_anche_il_primo_e_camminando() {
+    for sonno in [0.016, 0.12, 0.3, 0.5] {
+        let mut rig = Rig::new();
+        rig.sys.motion = io_local_ui::motion::MotionPolicy::Reduced;
+        rig.input(AppInput::CrownRotate(1));
+        rig.app.tick(sonno, &rig.sys, &mut rig.anim, &mut rig.cmds);
+        let primo = rig.app.rullo.dove();
+        assert!(primo > 0.005 && primo < 0.2, "dopo {sonno} s: {primo}");
+        let mut dove = primo;
+        for _ in 0..4 {
+            rig.input(AppInput::CrownRotate(1));
+            for _ in 0..3 {
+                rig.tick();
+                let ora = rig.app.rullo.dove();
+                assert!(ora > dove && ora - dove < 0.6, "{dove} {ora}");
+                dove = ora;
+            }
+        }
+        rig.rest(0.8);
+        assert_eq!(rig.app.rullo.dove(), 5.0);
+        // Anche aprire un valore dopo un sonno si vede per strada.
+        rig.app.select_row(SettingRow::Brightness);
+        rig.rest(1.0);
+        rig.input(AppInput::CrownPress);
+        rig.app.tick(sonno, &rig.sys, &mut rig.anim, &mut rig.cmds);
+        rig.tick();
+        let aperta = rig.app.apre.value(rig.app.now);
+        assert!(aperta < 0.4, "dopo {sonno} s: {aperta}");
     }
 }

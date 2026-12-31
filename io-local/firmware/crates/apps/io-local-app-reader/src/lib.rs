@@ -1392,7 +1392,9 @@ impl ReaderApp {
             let sotto = libm::floorf((BOTTOM_PROGRESS_Y - 4.0 - mezza - accesa) / self.line_height());
             (accesa - self.line_height() - mezza, accesa + sotto * self.line_height() + mezza)
         } else {
-            (HEADER_HAIRLINE_Y + 1.0, BOTTOM_PROGRESS_Y - 6.0)
+            // In basso c'è l'arco della velocità col suo numero, o la riga che dice che è una prova: il testo finisce sopra, non ci passa sotto.
+            let fondo = if self.mode == ReaderMode::AutoRollSpeed || self.is_sample { 192.0 } else { BOTTOM_PROGRESS_Y - 6.0 };
+            (HEADER_HAIRLINE_Y + 1.0, fondo)
         };
         // Col leggio la riga che si legge è la seconda: sopra resta quella appena detta.
         let base = CONTENT_FIRST_LINE_Y + if self.leggio.is_some() { self.line_height() * 1.3 } else { 0.0 };

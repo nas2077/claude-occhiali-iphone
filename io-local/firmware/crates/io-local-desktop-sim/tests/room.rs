@@ -94,9 +94,6 @@ fn busy() {
     for (index, todo) in ["Compare the three quotes for the kitchen window frames\x1foverdue 2h", "Write to the council about the parking permit renewal\x1ftmrw", "Send the revised drawing\x1f", "Book the van for Friday\x1f"].iter().enumerate() {
         update(FIELD_TODO, index as u8, 4, 1, todo.as_bytes());
     }
-    for (index, agent) in ["blocked\x1fRelease build: wait for the approval", "working\x1fAtlas: refactor the parser"].iter().enumerate() {
-        update(FIELD_AGENT, index as u8, 2, 5, agent.as_bytes());
-    }
     update_feed(FIELD_TIMERS, b"41040\x1f41340 Slow roast");
     for at in 0..8 {
         notified("Neighbourhood", "Marguerite Oakenfield-Thornbury", "The street is closed from Monday", 600 + at);

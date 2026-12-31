@@ -45,8 +45,6 @@ pub enum Rule {
     Soon,
     /// An event is on now.
     Meeting,
-    /// An agent is waiting for an answer.
-    Agent,
     /// Rain starts, or stops, within [`RAIN_MIN`].
     Rain,
     /// The next event, later today.
@@ -363,20 +361,6 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
         let _ = write!(number, "{}", minutes);
         number
     };
-    let agents = text(FIELD_AGENTS);
-    let waiting = home::cut_once(agents, " - ").map_or(agents, |(first, _)| first);
-    let evening = sys.hour >= EVENING_H && current.is_none() && next.is_none();
-    let needs = sys.ble_connected && !evening && (waiting.starts_with("Needs you") || waiting.ends_with("need you"));
-    let mut needs_words = String::<32>::new();
-    if needs {
-        match waiting.strip_prefix("Needs you: ") {
-            Some(name) => {
-                home::plain(name, &mut needs_words);
-                let _ = needs_words.push_str(" ti aspetta");
-            }
-            None => home::plain(waiting, &mut needs_words),
-        }
-    }
     let soon_rain = rain.as_ref().filter(|rain| {
         let first = rain.bars.iter().position(|bar| *bar > 0).unwrap_or(12) as u16;
         let dry = rain.bars.iter().position(|bar| *bar == 0).unwrap_or(12) as u16;
@@ -425,12 +409,6 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
             let _ = out.detail.push_str(" \u{b7} poi ");
             home::plain(next.title, &mut out.detail);
         }
-    } else if needs {
-        out.rule = Rule::Agent;
-        out.peak = true;
-        out.big = Big::Icon(Glyph::Spark);
-        let _ = out.title.push_str(&needs_words);
-        let _ = out.detail.push_str("aspetta la tua risposta");
     } else if let Some(rain) = soon_rain {
         out.rule = Rule::Rain;
         out.big = Big::Icon(Glyph::Rain);
@@ -472,9 +450,6 @@ pub fn focus(board: &Board, sys: &SystemSnapshot, ticked: Ticked<'_>) -> Focus {
     }
 
     // What is going on now, beside the focus: at most three lines.
-    if needs && out.rule != Rule::Agent {
-        let _ = out.live.push(LiveLine { icon: Glyph::Spark, words: needs_words, peak: true });
-    }
     if let Some(words) = timer_line(board) {
         let _ = out.live.push(LiveLine { icon: Glyph::Timer, words, peak: false });
     }
@@ -587,11 +562,17 @@ pub struct Moves<'a> {
     pub riga: f32,
     /// Dove sta il rullo dell'elenco aperto.
     pub elenco: f32,
+    /// Di quanti punti tutta la pagina sta cedendo a uno scatto a vuoto.
+    pub cede: f32,
+    /// Da che voce in poi l'elenco è ancora più in basso, e di quanto: ne è appena stata tolta una.
+    pub vuoto: (u8, f32),
+    /// Quanto è arrivata la pagina che ha preso il posto di un'altra, e da che parte: -1 dall'alto, 1 dal basso.
+    pub pagina: (f32, f32),
 }
 
 impl Moves<'_> {
     /// Nothing moving: everything where it rests.
-    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", count: 1.0, live: 1.0, bars: None, edge: 0.0, turn: 1.0, arrow: None, ticking: Ticking::REST, riga: -1.0, elenco: 0.0 };
+    pub const REST: Self = Self { clock: ClockFrame::Rest, clock_was: "", count: 1.0, live: 1.0, bars: None, edge: 0.0, turn: 1.0, arrow: None, ticking: Ticking::REST, riga: -1.0, elenco: 0.0, cede: 0.0, vuoto: (0, 0.0), pagina: (1.0, 1.0) };
 }
 
 /// Draw the resting dashboard, at rest.
@@ -653,7 +634,7 @@ fn draw_ora<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, home: &Focus, 
         painter.with_layer(VisualProps::IDENTITY.with_offset(entra * 3.0 * motion::TRAVEL_PX, 0.0).with_opacity(1.0 - entra), |painter| {
             let luce = if line.peak { tier::PEAK } else { tier::TEXT };
             stroke::draw_glyph_stroked(painter, line.icon, x + 12.0, y - 10.0, 24.0, 2.6, luce);
-            standby::riga_stretta(painter, &line.words, x + 32.0, y, 24.0, largo - 32.0, luce);
+            standby::riga_col_numero(painter, &line.words, x + 32.0, y, 24.0, largo - 32.0, luce);
         });
     }
     let mut dopo = x;
@@ -868,7 +849,10 @@ impl TickOff {
         }
         match &mut self.ticked {
             Some(ticked) => {
-                ticked.ms = ticked.ms.saturating_add((dt_s.min(60.0) * 1000.0) as u32);
+                // Mentre la riga si barra e se ne va, lo stesso passo di ogni movimento.
+                let si_muove = ticked.ms < motion::ms::IN + motion::ms::OUT + motion::ms::IN;
+                let dt_s = if si_muove { io_local_anim::passo(dt_s, ticked.ms == 0) } else { dt_s.min(60.0) };
+                ticked.ms = ticked.ms.saturating_add((dt_s * 1000.0) as u32);
                 ticked.ms >= UNDO_MS
             }
             None => false,
@@ -939,8 +923,15 @@ pub struct HomeMotion {
     settle: Settle,
     riga: Glide,
     elenco: Glide,
-    /// Quale elenco è aperto: cambiandolo il rullo non corre, parte già al suo posto.
-    quale: u8,
+    /// Una pagina intera che cede a uno scatto a vuoto, in altezze di lente.
+    cede: Glide,
+    /// Il posto lasciato da una voce tolta, che si chiude da 1 a 0.
+    vuoto: Glide,
+    vuoto_da: u8,
+    /// Quale pagina è davanti: cambiandola il rullo non corre, parte già al suo posto, ed è la pagina che arriva.
+    quale: Option<u8>,
+    pagina: Run,
+    da_sotto: bool,
 }
 
 /// The walking arrow turns only when the way to go has moved by more than this (degrees): a
@@ -983,7 +974,12 @@ impl HomeMotion {
             settle: Settle::new(),
             riga: Glide::at(-1.0),
             elenco: Glide::at(0.0),
-            quale: 0,
+            cede: Glide::at(0.0),
+            vuoto: Glide::at(0.0),
+            vuoto_da: 0,
+            quale: None,
+            pagina: Run::REST,
+            da_sotto: true,
         }
     }
 
@@ -1005,6 +1001,8 @@ impl HomeMotion {
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, dt_s: f32, home: Option<&Focus>, card: u32, turn: u32, speech: u8, arrow: Option<f32>, policy: MotionPolicy) {
         if dt_s.is_finite() && dt_s > 0.0 {
+            // Finché qualcosa si muove, un fotogramma lento lo rallenta: non ne salta un pezzo.
+            let dt_s = if self.moving() { io_local_anim::passo(dt_s, false) } else { dt_s };
             self.part_ms += dt_s.min(3600.0) * 1000.0;
             let whole = self.part_ms as u32;
             self.part_ms -= whole as f32;
@@ -1076,14 +1074,51 @@ impl HomeMotion {
         self.settle.wants(moving);
     }
 
-    /// Dove deve andare il rullo della Home, e quello dell'elenco aperto.
+    /// Quale pagina è davanti.
+    pub const fn davanti(&self) -> Option<u8> {
+        self.quale
+    }
+
+    /// La pagina è questa, senza farla arrivare.
+    pub fn sta_su(&mut self, quale: u8) {
+        self.quale = Some(quale);
+    }
+
+    /// Uno scatto dove non c'è altro: quello che è davanti cede un poco e torna. Un rullo di un ottavo di voce, una
+    /// pagina intera di una decina di punti.
+    pub fn tira(&mut self, avanti: bool, pagina_intera: bool, policy: MotionPolicy) {
+        let quanto = if pagina_intera { 0.05 } else { 0.12 };
+        let quanto = if avanti { quanto } else { -quanto };
+        let chi = match self.quale {
+            _ if pagina_intera => &mut self.cede,
+            Some(quale) if quale & 15 == 0 => &mut self.riga,
+            _ => &mut self.elenco,
+        };
+        chi.tira(self.now, quanto, policy);
+        self.settle.wants(true);
+    }
+
+    /// La voce `da` dell'elenco non c'è più: quelle dopo salgono a prendere il suo posto, invece di trovarcisi.
+    pub fn togli(&mut self, da: u8, policy: MotionPolicy) {
+        self.vuoto_da = da;
+        self.vuoto.snap(self.vuoto.value(self.now) + 1.0);
+        self.vuoto.set(self.now, 0.0, policy);
+        self.settle.wants(true);
+    }
+
+    /// Dove deve andare il rullo della Home, e quello dell'elenco aperto. La pagina 0 è la Home: ci si torna dall'alto.
     pub fn gira(&mut self, riga: f32, quale: u8, elenco: f32, policy: MotionPolicy) {
         let now = self.now;
         if self.riga.target() != riga {
             self.riga.set(now, riga, policy);
         }
-        if self.quale != quale {
-            self.quale = quale;
+        if self.quale != Some(quale) {
+            // La prima è già arrivata con l'app.
+            if self.quale.is_some() {
+                self.pagina = Run::begin(now, motion::ms::IN, policy);
+                self.da_sotto = quale != 0;
+            }
+            self.quale = Some(quale);
             self.elenco.snap(elenco);
         } else if self.elenco.target() != elenco {
             self.elenco.set(now, elenco, policy);
@@ -1095,7 +1130,7 @@ impl HomeMotion {
     /// Whether anything is on its way: frames are wanted one after another only while it is.
     pub fn moving(&self) -> bool {
         let now = self.now;
-        self.riga.wants_frame(now) || self.elenco.wants_frame(now) || self.clock.wants_frame(now) || self.count.wants_frame(now) || self.live.wants_frame(now) || self.edge.wants_frame(now) || self.turn.wants_frame(now) || (self.arrow_on && self.arrow.wants_frame(now))
+        self.riga.wants_frame(now) || self.pagina.wants_frame(now) || self.elenco.wants_frame(now) || self.vuoto.wants_frame(now) || self.cede.wants_frame(now) || self.clock.wants_frame(now) || self.count.wants_frame(now) || self.live.wants_frame(now) || self.edge.wants_frame(now) || self.turn.wants_frame(now) || (self.arrow_on && self.arrow.wants_frame(now))
     }
 
     /// Where the walking arrow is going to, whole degrees, for the hash: it changes once for
@@ -1137,6 +1172,9 @@ impl HomeMotion {
             ticking: Ticking::REST,
             riga: self.riga.value(now),
             elenco: self.elenco.value(now),
+            cede: self.cede.value(now) * 220.0,
+            vuoto: (self.vuoto_da, self.vuoto.value(now)),
+            pagina: (if self.pagina.wants_frame(now) { self.pagina.eased(now) } else { 1.0 }, if self.da_sotto { 1.0 } else { -1.0 }),
         }
     }
 }

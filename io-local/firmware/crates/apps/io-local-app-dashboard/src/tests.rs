@@ -61,6 +61,14 @@ impl Glasses {
         self.app.tick(0.0, &self.sys, &mut self.anim, &mut ShellCmdQueue::new());
     }
 
+    /// `ms` di fotogrammi veri, uno dopo l'altro.
+    fn passano(&mut self, ms: u32) {
+        for _ in 0..ms / 16 {
+            self.sys.now_ms = self.sys.now_ms.wrapping_add(16);
+            self.app.tick(0.016, &self.sys, &mut self.anim, &mut ShellCmdQueue::new());
+        }
+    }
+
     /// From the resting dashboard, turn down past the to-dos that have a row to the list of
     /// what else there is.
     fn more(&mut self) {
@@ -83,7 +91,7 @@ impl Glasses {
     }
 
     /// From the resting dashboard, open what was once row `row` of the dashboard's own menu:
-    /// 1 Live, 2 To-dos, 3 the day and its meetings, 4 Agents as the app menu opens them, and
+    /// 1 Live, 2 To-dos, 3 the day and its meetings as the app menu opens them, and
     /// 5 Translate, 6 Ask, 7 Notifications, 8 Pause from the list a turn of the crown brings up.
     fn open(&mut self, row: u8) {
         assert_eq!(self.app.view(), View::Glance);
@@ -91,7 +99,6 @@ impl Glasses {
             1 => DashboardView::Live,
             2 => DashboardView::Todos,
             3 => DashboardView::Day,
-            4 => DashboardView::Agents,
             _ => {
                 // Past the to-dos that have a row.
                 while self.app.view() == View::Glance {
@@ -140,7 +147,6 @@ fn the_dashboard_shows_the_clock_what_lens_is_doing_and_the_top_todos() {
     let glasses = Glasses::new();
     update_feed(FIELD_MODE, b"REC 12m - Standup");
     update_feed(FIELD_TALLY, b"4 to-dos - 1 meeting written up today");
-    update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     update_feed(FIELD_NEXT_EVENT, b"Roadmap review at 4:00 PM");
     rows(FIELD_TODO, 1, &["Send the deck\x1fTue 3:00 PM", "Call Sam\x1f", "Book flights\x1f", "Renew passport\x1f"]);
     let screen = glasses.screen();
@@ -155,7 +161,7 @@ fn the_dashboard_shows_the_clock_what_lens_is_doing_and_the_top_todos() {
             "Roadmap review at 4:00 PM",
         ]
     );
-    assert_eq!(screen.footer, "Needs you: relay - 2 working");
+    assert_eq!(screen.footer, "");
 }
 
 #[test]
@@ -217,7 +223,6 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
     for (row, view, back) in [
         (2, View::Todos, View::Glance),
         (3, View::Meetings, View::Glance),
-        (4, View::Agents, View::Glance),
         (5, View::Translate, View::Menu),
         (6, View::Ask, View::Menu),
     ] {
@@ -236,7 +241,7 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
     glasses.sys.launch_view = Some(DashboardView::Live);
     glasses.app.on_enter(&glasses.sys);
     assert_eq!(glasses.app.view(), View::Live);
-    glasses.press();
+    glasses.out();
     assert_eq!(glasses.app.view(), View::Glance);
 }
 
@@ -311,50 +316,14 @@ fn a_meeting_shows_its_summary_and_a_press_swaps_to_its_action_items() {
     assert_eq!(glasses.body(), ["Standup", "Niente da fare dopo."]);
 }
 
-fn with_agents(glasses: &mut Glasses) {
-    rows(FIELD_AGENT, 5, &["blocked\x1frelay", "working\x1fglasses firmware"]);
-    update_feed(FIELD_QUICK_REPLIES, b"Yes\x1fContinue\x1fNo\x1fStop");
-    glasses.open(4);
-}
-
 #[test]
-fn opening_an_agent_asks_for_what_it_said_and_offers_ways_to_answer() {
+fn speaking_goes_listen_draft_send() {
     let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    assert_eq!(glasses.body(), ["> relay - ti aspetta", "  glasses firmware - working"]);
-    glasses.down();
-    assert_eq!(glasses.press(), [action(Kind::AgentOpen, 1, 5, 0)]);
-    assert_eq!(glasses.screen().header, "glasses firmware - working");
-    assert_eq!(glasses.body(), ["Leggo cosa ha detto...", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
-    update(FIELD_AGENT_REPLY, 1, 2, 5, b"All 14 emulator tests pass.");
-    assert_eq!(glasses.body()[0], "All 14 emulator tests pass.");
-
-    glasses.down();
-    glasses.down();
-    assert_eq!(glasses.body()[1], "Parla  Yes  [Continue]  No  Stop  Schermo");
-    assert_eq!(glasses.press(), [action(Kind::AgentReply, 1, 5, 1)]);
-    assert_eq!(glasses.footer(), "Inviato: Continue");
-    for _ in 0..9 {
-        glasses.down();
-    }
-    assert_eq!(glasses.body()[1], "Parla  Yes  Continue  No  Stop  [Schermo]");
-    for _ in 0..5 {
-        glasses.up();
-    }
-    assert_eq!(glasses.app.view(), View::Agent);
-    glasses.out();
-    assert_eq!(glasses.app.view(), View::Agents);
-}
-
-#[test]
-fn speaking_to_an_agent_goes_listen_draft_send() {
-    let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    glasses.press();
-    assert_eq!(glasses.press(), [action(Kind::Listen, 0, 5, 1)]);
+    glasses.open(6);
+    assert_eq!(glasses.press(), [action(Kind::Listen, 0, 0, 0)]);
 
     update_feed(FIELD_VOICE, b"listening");
-    assert_eq!(glasses.screen().header, "PARLA - relay");
+    assert_eq!(glasses.screen().header, "PARLA - IA");
     assert_eq!(glasses.body()[0], "Ti ascolto...");
     assert_eq!(glasses.press(), [action(Kind::StopListening, 0, 0, 0)]);
 
@@ -369,7 +338,7 @@ fn speaking_to_an_agent_goes_listen_draft_send() {
     assert_eq!(glasses.footer(), "Invio...");
 
     update_feed(FIELD_DRAFT, b"");
-    assert_eq!(glasses.screen().header, "relay - ti aspetta");
+    assert_eq!(glasses.screen().header, "IA");
 }
 
 #[test]
@@ -460,24 +429,21 @@ fn opening_the_app_asks_the_phone_for_everything_once_it_is_connected() {
 #[test]
 fn long_text_wraps_at_words_and_ends_with_dots_when_it_runs_out_of_room() {
     let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    glasses.press();
-    update(FIELD_AGENT_REPLY, 0, 2, 5, "word ".repeat(60).as_bytes());
+    glasses.open(6);
+    update_feed(FIELD_LAST_ANSWER, "word ".repeat(48).as_bytes());
     let body = glasses.body();
-    assert_eq!(body.len(), 5);
+    assert_eq!(body.len(), 4);
     for line in &body {
         assert!(measure(line) <= TEXT_WIDTH, "{line:?}");
         assert!(!line.starts_with(' ') && !line.ends_with(' '));
     }
     assert_eq!(body[0], "word ".repeat(12).trim_end());
-    assert!(body[3].starts_with("word word") && body[3].ends_with("..."));
-    assert!(body[4].starts_with("[Parla]"));
 
     // One unbroken run wider than the screen is cut, not dropped.
-    update(FIELD_AGENT_REPLY, 0, 2, 5, "x".repeat(200).as_bytes());
+    update_feed(FIELD_LAST_ANSWER, "x".repeat(200).as_bytes());
     let body = glasses.body();
     assert!(body[0].ends_with("...") && measure(&body[0]) <= TEXT_WIDTH);
-    assert_eq!(body.len(), 2);
+    assert_eq!(body.len(), 1);
 }
 
 #[test]
@@ -512,42 +478,6 @@ fn the_weather_icon_follows_the_words_and_the_time_of_day() {
     ] {
         assert_eq!(Sky::of(words, hour), sky, "{words} at {hour}");
     }
-}
-
-#[test]
-fn an_agents_output_opens_at_its_newest_lines_and_the_crown_scrolls_it() {
-    let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    glasses.press();
-    for _ in 0..5 {
-        glasses.down();
-    }
-    assert!(glasses.press().is_empty(), "the output is already on its way; opening it asks for nothing");
-    assert_eq!(glasses.app.view(), View::Output);
-    assert_eq!(glasses.body(), ["Leggo la sua finestra..."]);
-
-    let lines: std::vec::Vec<std::string::String> = (1..=12).map(|n| format!("line {n}")).collect();
-    let borrowed: std::vec::Vec<&str> = lines.iter().map(|line| line.as_str()).collect();
-    rows(FIELD_AGENT_OUTPUT, 1, &borrowed);
-    assert_eq!(glasses.screen().header, "relay - righe 8-12 di 12");
-    assert_eq!(glasses.body(), ["line 8", "line 9", "line 10", "line 11", "line 12"]);
-    glasses.up();
-    assert_eq!(glasses.body()[0], "line 5");
-    for _ in 0..5 {
-        glasses.up();
-    }
-    assert_eq!(glasses.body()[0], "line 1");
-    assert_eq!(glasses.app.view(), View::Output, "turning up past the top stays put");
-    for _ in 0..9 {
-        glasses.down();
-    }
-    assert_eq!(glasses.body()[4], "line 12");
-
-    // A newer, shorter window replaces the old one whole.
-    rows(FIELD_AGENT_OUTPUT, 2, &["only line"]);
-    assert_eq!(glasses.body(), ["only line"]);
-    glasses.press();
-    assert_eq!(glasses.app.view(), View::Agent);
 }
 
 #[test]
@@ -645,7 +575,6 @@ fn every_view_at_its_fullest_fits_the_glasses_command_buffer() {
     update_feed(FIELD_MODE, b"All-day listening on");
     update_feed(FIELD_WEATHER, b"Thunderstorms 58 - high 61 low 49");
     update_feed(FIELD_NEXT_EVENT, wide.as_bytes());
-    update_feed(FIELD_AGENTS, b"3 agents need you - 4 done - 2 working");
     let many: std::vec::Vec<std::string::String> = (0..12).map(|n| format!("{wide} {n}")).collect();
     let many: std::vec::Vec<&str> = many.iter().map(|row| &row[..60]).collect();
     rows(FIELD_TODO, 1, &many[..8]);
@@ -689,37 +618,6 @@ fn every_view_at_its_fullest_fits_the_glasses_command_buffer() {
     glasses.open(2);
     assert_eq!(glasses.app.view(), View::Todos);
     check(&mut glasses, "todos");
-    drop(glasses);
-    let mut glasses = Glasses::new();
-    let agents: std::vec::Vec<std::string::String> = (0..11).map(|n| format!("working\x1fAgent number {n} with a long name")).collect();
-    let agents: std::vec::Vec<&str> = agents.iter().map(|row| row.as_str()).collect();
-    rows(FIELD_AGENT, 5, &agents);
-    update_feed(FIELD_QUICK_REPLIES, b"Yes\x1fContinue\x1fNo\x1fStop");
-    glasses.open(4);
-    check(&mut glasses, "agents");
-    glasses.press();
-    let long: std::string::String = core::iter::repeat(wide).take(4).collect::<std::vec::Vec<_>>().join(" ");
-    update_feed(FIELD_AGENT_REPLY, &long.as_bytes()[..230]);
-    check(&mut glasses, "agent");
-    let command: std::string::String = core::iter::repeat("cargo build --release && ./deploy.sh --force").take(6).collect::<std::vec::Vec<_>>().join(" ");
-    update(FIELD_AGENT, 0, 11, 5, b"blocked\x1fAgent number 0 with a long name");
-    update(FIELD_AGENT_NEEDS, 0, 11, 5, format!("9\x1fyes,continue,no,stop\x1f{}", &command[..240]).as_bytes());
-    update_feed(FIELD_PAUSE, b"1000");
-    glasses.tick(0.5);
-    assert_eq!(glasses.body().len(), 5);
-    check(&mut glasses, "agent waiting on an answer, paused");
-    update(FIELD_AGENT_NEEDS, 0, 11, 5, b"");
-    update_feed(FIELD_PAUSE, b"");
-    glasses.tick(0.5);
-    for _ in 0..5 {
-        glasses.down();
-    }
-    glasses.press();
-    let output: std::vec::Vec<&str> = (0..60).map(|_| &wide[..64]).collect();
-    rows(FIELD_AGENT_OUTPUT, 1, &output);
-    assert_eq!(glasses.app.view(), View::Output);
-    check(&mut glasses, "output");
-
     drop(glasses);
     let mut glasses = Glasses::new();
     update_feed(FIELD_NAV, b"670 ft\x1fTurn left onto Northwest Something Boulevard\x1f2.7 mi - 8 min - ETA 10:53 PM\x1fright onto Oak Ave\x1fto City Library\x1fleft");
@@ -815,7 +713,7 @@ fn the_home_screen_leaves_out_what_is_as_usual() {
 }
 
 #[test]
-fn an_agent_that_is_waiting_comes_before_the_todos_and_new_notifications_before_notes() {
+fn new_notifications_come_before_notes() {
     let mut glasses = Glasses::new();
     rows(FIELD_TODO, 1, &["Send the deck\x1foverdue 2h", "Call Sam\x1ftmrw", "Book flights\x1f"]);
     update_feed(FIELD_HIGHLIGHT, b"Written up: Standup.");
@@ -824,12 +722,9 @@ fn an_agent_that_is_waiting_comes_before_the_todos_and_new_notifications_before_
     assert_eq!(home.rows.iter().map(|row| (row.text.as_str(), row.when.as_str())).collect::<std::vec::Vec<_>>(), [("Send the deck", "ritardo 2h"), ("Call Sam", "domani")]);
     assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("ADESSO", "Written up: Standup."));
 
-    update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     notified("Outlook", "Dana Wu", "Re: budget", 890);
     notified("Teams", "Priya", "Can you join the 4pm early?", 902);
     let home = at(&mut glasses, 15, 4);
-    assert_eq!(home.section, "TI ASPETTA");
-    assert_eq!((home.rows[0].urgent, home.rows[0].text.as_str(), home.rows[1].text.as_str()), (true, "relay ti aspetta", "Send the deck"));
     assert_eq!((home.foot_label.as_str(), home.foot.as_str()), ("2 NUOVE", "Teams: Priya, Outlook: Dana Wu"));
 
     // The history is the first thing past the to-dos: newest first, and counted read.
@@ -840,7 +735,10 @@ fn an_agent_that_is_waiting_comes_before_the_todos_and_new_notifications_before_
     assert_eq!(glasses.body(), ["> Teams - Priya - 2 min", "Can you join the 4pm early?", "  Outlook - Dana Wu - 14 min"]);
     glasses.down();
     assert_eq!(glasses.body(), ["  Teams - Priya - 2 min", "> Outlook - Dana Wu - 14 min", "Re: budget"]);
+    // Un clic non ne fa uscire: qui non c'è niente da scegliere. Tenere premuto sì.
     glasses.press();
+    assert_eq!(glasses.app.view(), View::Notices);
+    assert!(glasses.app.go_home(&glasses.sys, &mut ShellCmdQueue::new()));
     assert_eq!(glasses.app.view(), View::Glance);
     assert_eq!(at(&mut glasses, 15, 4).foot_label, "ADESSO");
     glasses.more();
@@ -897,12 +795,12 @@ impl Glasses {
         let mut left = seconds;
         while left > 0.0 {
             let mut cmds = ShellCmdQueue::new();
-            self.app.tick(left.min(0.5), &self.sys, &mut self.anim, &mut cmds);
+            self.app.tick(left.min(0.05), &self.sys, &mut self.anim, &mut cmds);
             sent.extend(cmds.iter().filter_map(|cmd| match cmd {
                 ShellCmd::SendDashboardAction(action) => Some(*action),
                 _ => None,
             }));
-            left -= 0.5;
+            left -= 0.05;
         }
         sent
     }
@@ -919,12 +817,11 @@ fn an_empty_live_page_says_what_will_show_there_and_how_to_leave() {
         glasses.body(),
         ["Non ho ancora sentito niente.", "Qui appare quello che si dice vicino a te."]
     );
-    assert_eq!(screen.footer, "Premi: home");
-    // Nothing to go back through: the crown does nothing, and a press leaves.
-    glasses.up();
-    glasses.down();
-    assert_eq!((glasses.app.view(), glasses.app.rewound_s()), (View::Live, 0));
+    assert_eq!(screen.footer, "Tieni premuto: home");
+    // Un clic non fa niente, e girare chiede prima di uscire, come sulle altre pagine senza un elenco.
     glasses.press();
+    assert_eq!(glasses.app.view(), View::Live);
+    glasses.out();
     assert_eq!(glasses.app.view(), View::Glance);
 }
 
@@ -947,7 +844,7 @@ fn the_live_page_shows_the_newest_lines_and_marks_the_cards() {
     );
     let tones: std::vec::Vec<Tone> = glasses.screen().lines.iter().map(|line| line.tone).collect();
     assert_eq!(tones, [Tone::Dim, Tone::Bright, Tone::Bright, Tone::Bright]);
-    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - premi: home");
+    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - tieni premuto: home");
     // More than the page holds: the oldest go off the top, whole lines at a time.
     talk();
     assert_eq!(glasses.body().last().unwrap(), "heard at 40");
@@ -1013,8 +910,10 @@ fn a_rewound_live_page_goes_back_to_now_by_a_press_or_by_itself() {
     glasses.tick(1.5);
     assert_eq!(glasses.app.rewound_s(), 0);
     assert_eq!(glasses.body().last().unwrap(), "heard at 40");
-    // Following, a press leaves for home.
+    // Following, a press does nothing: holding goes home.
     glasses.press();
+    assert_eq!(glasses.app.view(), View::Live);
+    assert!(glasses.app.go_home(&glasses.sys, &mut ShellCmdQueue::new()));
     assert_eq!(glasses.app.view(), View::Glance);
     // Opened again it follows, whatever it was left at.
     glasses.open(1);
@@ -1131,7 +1030,7 @@ fn every_page_counts_a_pause_down_by_the_glasses_own_clock() {
     let home = home::home(board(), &glasses.sys);
     assert_eq!((home.corner.as_str(), home.corner_bright), ("IN PAUSA 29m - REC 12m - Standup", true));
     update_feed(FIELD_MODE, b"");
-    for (row, header) in [(2, "COSE DA FARE - 0 - IN PAUSA 29m"), (3, "OGGI - IN PAUSA 29m"), (4, "AGENTI - 0 - IN PAUSA 29m"), (6, "IA - IN PAUSA 29m")] {
+    for (row, header) in [(2, "COSE DA FARE - 0 - IN PAUSA 29m"), (3, "OGGI - IN PAUSA 29m"), (6, "IA - IN PAUSA 29m")] {
         glasses.open(row);
         assert_eq!(glasses.screen().header, header);
         glasses.up();
@@ -1186,11 +1085,11 @@ fn the_live_page_says_listening_is_paused_and_still_rewinds() {
         glasses.body(),
         ["Ascolto in pausa.", "Non tengo e non invio niente fino alle 15:34. Riprendi dal", "menu."]
     );
-    assert_eq!(glasses.footer(), "Premi: home");
+    assert_eq!(glasses.footer(), "Tieni premuto: home");
     // What was heard before the pause can still be gone back through.
     talk();
     assert_eq!(glasses.body()[0], "Ascolto in pausa.");
-    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - premi: home");
+    assert_eq!(glasses.footer(), "Gira su: indietro 15 s - tieni premuto: home");
     glasses.up();
     assert_eq!(glasses.screen().header, "DAL VIVO - INDIETRO -15s - IN PAUSA 30m");
     assert!(glasses.body().iter().any(|row| row == "heard at 25"), "{:?}", glasses.body());
@@ -1199,145 +1098,6 @@ fn the_live_page_says_listening_is_paused_and_still_rewinds() {
     update_feed(FIELD_PAUSE, b"");
     assert_eq!(glasses.screen().header, "DAL VIVO");
     assert_eq!(glasses.body().last().unwrap(), "heard at 40");
-}
-
-/// The relay agent, open, and waiting on this.
-fn waiting_on(glasses: &mut Glasses, needs: &str) {
-    with_agents(glasses);
-    assert_eq!(glasses.press(), [action(Kind::AgentOpen, 0, 5, 0)]);
-    update(FIELD_AGENT_NEEDS, 0, 2, 5, needs.as_bytes());
-    glasses.tick(NEEDS_SETTLE_S + 0.5);
-}
-
-#[test]
-fn an_agent_that_needs_an_answer_shows_what_it_asks_and_rests_on_no() {
-    let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    assert_eq!(glasses.press(), [action(Kind::AgentOpen, 0, 5, 0)]);
-    update(FIELD_AGENT_REPLY, 0, 2, 5, b"Wants to rebuild.");
-    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
-    glasses.down();
-    assert_eq!(glasses.body()[1], "Parla  [Yes]  Continue  No  Stop  Schermo");
-    update(FIELD_AGENT_NEEDS, 0, 2, 5, b"7\x1fyes,no,stop\x1fBash: rm -rf build/ && cargo build --release");
-    // At once, before the app has had a tick: the selection is never left where it was, on Yes.
-    assert_eq!(glasses.screen().header, "relay - Serve la tua risposta:");
-    assert_eq!(glasses.body(), ["Bash: rm -rf build/ && cargo build --release", "Sì  [No]  Stop  Schermo"]);
-    glasses.tick(0.1);
-    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
-    assert_eq!(glasses.footer(), "Gira: scegli - premi: invia");
-    // A press that lands as it comes up was meant for what was there before: nothing is sent.
-    assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.footer(), "Leggi, poi premi ancora.");
-    glasses.tick(NEEDS_SETTLE_S);
-
-    // Turning chooses and never sends.
-    assert_eq!(glasses.up(), []);
-    assert_eq!(glasses.body()[1], "[Sì]  No  Stop  Schermo");
-    assert_eq!(glasses.down(), []);
-    assert_eq!(glasses.down(), []);
-    assert_eq!(glasses.body()[1], "Sì  No  [Stop]  Schermo");
-    assert_eq!(glasses.up(), []);
-    // A tap on the temple shuts the app, as on any page; it answers nothing.
-    assert_eq!(glasses.input(AppInput::TempleTap), []);
-    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
-    // The press sends the answer with the number the phone gave what was asked: 7, and 2 for no.
-    assert_eq!(glasses.press(), [action(Kind::AgentApprove, 0, 5, 7 << 2 | 2)]);
-    assert_eq!(glasses.body()[1], "Inviato: no");
-    assert_eq!(glasses.footer(), "Aspetto l'agente - gira su: agenti");
-    // Once only, whatever the crown does next.
-    assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.down(), []);
-    assert_eq!(glasses.press(), []);
-    assert_eq!(glasses.body()[1], "Inviato: no");
-
-    // The phone says again what it is waiting on (the answer did not go through): back to No.
-    update(FIELD_AGENT_NEEDS, 0, 2, 5, b"8\x1fyes,no,stop\x1fBash: rm -rf build/ && cargo build --release");
-    glasses.tick(NEEDS_SETTLE_S + 0.5);
-    assert_eq!(glasses.body()[1], "Sì  [No]  Stop  Schermo");
-    glasses.up();
-    assert_eq!(glasses.press(), [action(Kind::AgentApprove, 0, 5, 8 << 2)]);
-    assert_eq!(glasses.body()[1], "Inviato: sì");
-    // Answered: the agent is working again and its page is as it always was.
-    rows(FIELD_AGENT, 5, &["working\x1frelay", "working\x1fglasses firmware"]);
-    glasses.tick(0.1);
-    assert_eq!(glasses.screen().header, "relay - working");
-    assert_eq!(glasses.body(), ["Wants to rebuild.", "[Parla]  Yes  Continue  No  Stop  Schermo"]);
-}
-
-#[test]
-fn only_the_answers_the_agent_can_take_are_offered() {
-    for (answers, row, sent) in [
-        ("yes,no", "Sì  [No]  Schermo", Some(2)),
-        ("no,yes,maybe,YES", "Sì  [No]  Schermo", Some(2)),
-        ("yes,continue,no,stop", "Sì  Continua  [No]  Stop  Schermo", Some(2)),
-        // With no No to rest on: Stop, and failing that nothing that answers at all.
-        ("yes,stop", "Sì  [Stop]  Schermo", Some(3)),
-        ("yes,continue", "Sì  Continua  [Schermo]", None),
-        ("", "[Schermo]", None),
-    ] {
-        let mut glasses = Glasses::new();
-        waiting_on(&mut glasses, &format!("63\x1f{answers}\x1fAllow fetching example.com?"));
-        assert_eq!(glasses.body(), ["Allow fetching example.com?", row], "{answers}");
-        let pressed = glasses.press();
-        match sent {
-            Some(answer) => assert_eq!(pressed, [action(Kind::AgentApprove, 0, 5, 63 << 2 | answer)], "{answers}"),
-            None => assert_eq!((pressed.len(), glasses.app.view()), (0, View::Output), "{answers}"),
-        }
-    }
-    let mut glasses = Glasses::new();
-    waiting_on(&mut glasses, "1\x1f\x1fPick a plan in the terminal");
-    assert_eq!(glasses.footer(), "Rispondi dal computer - gira su: agenti");
-}
-
-#[test]
-fn what_an_agent_asks_is_shown_whole_and_bad_or_stale_rows_ask_nothing() {
-    let mut glasses = Glasses::new();
-    let command = "Bash: find . -name '*.log' -mtime +30 -delete && rsync -a --delete build/ deploy@prod.example.com:/srv/app/ && ssh deploy@prod.example.com 'systemctl restart app && systemctl status app --no-pager'";
-    assert!((180..=NEEDS_BYTES).contains(&command.len()), "{}", command.len());
-    waiting_on(&mut glasses, &format!("3\x1fyes,no\x1f{command}"));
-    let body = glasses.body();
-    assert_eq!(body.len(), 5);
-    assert_eq!(body[..4].join(" "), command);
-    assert_eq!(body[4], "Sì  [No]  Schermo");
-
-    let plain = ["Leggo cosa ha detto...", "[Parla]  Yes  Continue  No  Stop  Schermo"];
-    // Emptied by the phone.
-    update(FIELD_AGENT_NEEDS, 0, 2, 5, b"");
-    glasses.tick(0.1);
-    assert_eq!(glasses.body(), plain);
-    // For a list the glasses no longer hold, a row that is not there, a number that is none, no words.
-    for (index, rev, value) in [(0, 4, "3\x1fyes,no\x1fold list"), (2, 5, "3\x1fyes,no\x1fno such row"), (0, 5, "x\x1fyes\x1fbad number"), (0, 5, "64\x1fyes\x1ftoo big"), (0, 5, "3\x1fyes,no\x1f"), (0, 5, "3")] {
-        update(FIELD_AGENT_NEEDS, index, 2, rev, value.as_bytes());
-        glasses.tick(0.1);
-        assert_eq!(glasses.body(), plain, "{value}");
-    }
-    // Another agent takes the row: what the first was waiting on is not asked of it.
-    update(FIELD_AGENT_NEEDS, 0, 2, 5, b"3\x1fyes,no\x1fDelete the branch?");
-    glasses.tick(0.1);
-    assert_eq!(glasses.body()[0], "Delete the branch?");
-    rows(FIELD_AGENT, 6, &["blocked\x1fother", "working\x1fglasses firmware"]);
-    glasses.tick(0.1);
-    assert_eq!(glasses.body(), plain);
-}
-
-#[test]
-fn an_agent_that_needs_nothing_keeps_the_choice_the_wearer_made() {
-    let mut glasses = Glasses::new();
-    with_agents(&mut glasses);
-    glasses.down();
-    assert_eq!(glasses.press(), [action(Kind::AgentOpen, 1, 5, 0)]);
-    glasses.down();
-    glasses.down();
-    // The phone saying "nothing is asked", as it does with every summary, moves nothing.
-    update(FIELD_AGENT_NEEDS, 1, 2, 5, b"");
-    glasses.tick(0.1);
-    assert_eq!(glasses.body()[1], "Parla  Yes  [Continue]  No  Stop  Schermo");
-    assert_eq!(glasses.press(), [action(Kind::AgentReply, 1, 5, 1)]);
-    assert_eq!(glasses.footer(), "Inviato: Continue");
-    // And something asked of an agent that is not waiting is not shown.
-    update(FIELD_AGENT_NEEDS, 1, 2, 5, b"3\x1fyes,no\x1fDelete the branch?");
-    glasses.tick(0.1);
-    assert_eq!(glasses.screen().header, "glasses firmware - working");
 }
 
 #[test]
@@ -1658,28 +1418,10 @@ fn the_resting_dashboard_says_the_one_thing_that_matters_now() {
     let home = focus_at(&mut glasses, 13, 40);
     assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Leave, ("Supplier call".into(), "parti ora".into(), true), time("14:00")));
 
-    // An agent that waits takes the focus when nothing nearer does, and the next event is then
-    // the first row. Nearer things keep the focus, and the agent is a line beside them. Never
-    // away from the phone, or in the evening with the day's events over.
-    update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
-    let home = focus_at(&mut glasses, 9, 41);
-    assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Agent, ("relay ti aspetta".into(), "aspetta la tua risposta".into(), true), Big::Icon(Glyph::Spark)));
-    assert_eq!((home.rows[0].title.as_str(), home.live.len()), ("Design review", 0));
-    for (hour, minute, rule) in [(11, 48, Rule::Meeting), (11, 22, Rule::Soon)] {
-        let home = focus_at(&mut glasses, hour, minute);
-        assert_eq!(home.rule, rule);
-        assert_eq!((home.live[0].icon, home.live[0].words.as_str(), home.live[0].peak), (Glyph::Spark, "relay ti aspetta", true));
-    }
-    let home = focus_at(&mut glasses, 19, 0);
-    assert_eq!((home.rule, home.live.len()), (Rule::Quiet, 0));
-    glasses.sys.ble_connected = false;
-    assert_eq!(focus_at(&mut glasses, 9, 41).rule, Rule::Next);
-    glasses.sys.ble_connected = true;
-
-    // Rain on the way comes after the agent and before an event that is not near.
+    // Rain on the way comes before an event that is not near.
     update_feed(FIELD_RAIN, b"575 000233455420");
-    assert_eq!(focus_at(&mut glasses, 9, 41).rule, Rule::Agent);
-    update_feed(FIELD_AGENTS, b"2 working");
+    // Un telefono di prima parla ancora degli agenti: sulla lente non cambia niente.
+    update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     let home = focus_at(&mut glasses, 9, 41);
     assert_eq!((home.rule, said(&home), home.big.clone()), (Rule::Rain, ("Pioggia tra 10 min".into(), "per 40 min".into(), false), Big::Icon(Glyph::Rain)));
     update_feed(FIELD_RAIN, b"");
@@ -1950,6 +1692,9 @@ fn the_resting_dashboard_is_drawn_again_only_when_what_it_shows_changes() {
     let before = hash(&glasses.app);
     update_feed(FIELD_AGENTS, b"Needs you: relay - 2 working");
     glasses.tick(0.1);
+    assert_eq!(hash(&glasses.app), before, "degli agenti non si mostra niente");
+    rows(FIELD_TODO, 9, &["Una cosa nuova\x1f"]);
+    glasses.tick(0.1);
     assert_ne!(hash(&glasses.app), before);
 }
 
@@ -2069,7 +1814,12 @@ fn the_walking_arrow_turns_in_half_a_second_and_only_for_more_than_ten_degrees()
 
     // The head turns well to the right: the arrow swings left, once, in about half a second.
     glasses.sys.compass_deg = Some(130);
-    let tick = |glasses: &mut Glasses, seconds: f32| glasses.app.tick(seconds, &glasses.sys, &mut glasses.anim, &mut ShellCmdQueue::new());
+    // A fotogrammi: un passo solo da mezzo secondo la freccia non lo farebbe tutto.
+    let tick = |glasses: &mut Glasses, seconds: f32| {
+        for _ in 0..(seconds * 60.0).round() as u32 {
+            glasses.app.tick(1.0 / 60.0, &glasses.sys, &mut glasses.anim, &mut ShellCmdQueue::new());
+        }
+    };
     tick(&mut glasses, 1.0 / 60.0);
     assert_ne!(hash(&glasses.app), shown);
     let turning = hash(&glasses.app);
@@ -2109,7 +1859,12 @@ fn the_walking_arrow_turns_in_half_a_second_and_only_for_more_than_ten_degrees()
     glasses.sys.compass_true = true;
     glasses.sys.compass_deg = Some(60);
     glasses.app.on_enter(&glasses.sys);
-    let tick = |glasses: &mut Glasses, seconds: f32| glasses.app.tick(seconds, &glasses.sys, &mut glasses.anim, &mut ShellCmdQueue::new());
+    // A fotogrammi: un passo solo da mezzo secondo la freccia non lo farebbe tutto.
+    let tick = |glasses: &mut Glasses, seconds: f32| {
+        for _ in 0..(seconds * 60.0).round() as u32 {
+            glasses.app.tick(1.0 / 60.0, &glasses.sys, &mut glasses.anim, &mut ShellCmdQueue::new());
+        }
+    };
     tick(&mut glasses, 0.1);
     glasses.sys.compass_deg = Some(130);
     tick(&mut glasses, 0.1);
@@ -2118,12 +1873,10 @@ fn the_walking_arrow_turns_in_half_a_second_and_only_for_more_than_ten_degrees()
 
 /// A page that a turn past its top leaves, with the selection a few rows down where it has
 /// rows; and where that turn goes.
-const WAYS_OUT: [(View, View); 8] = [
+const WAYS_OUT: [(View, View); 6] = [
     (View::Menu, View::Glance),
     (View::Todos, View::Glance),
     (View::Meetings, View::Glance),
-    (View::Agents, View::Glance),
-    (View::Agent, View::Agents),
     (View::Notices, View::Menu),
     (View::Ask, View::Menu),
     (View::Translate, View::Menu),
@@ -2134,8 +1887,6 @@ fn page(view: View) -> Glasses {
     let mut glasses = Glasses::new();
     rows(FIELD_TODO, 1, &["a\x1f", "b\x1f", "c\x1f", "d\x1f", "e\x1f"]);
     rows(FIELD_MEETING, 1, &["Tue\x1fOne\x1fSaid.", "Mon\x1fTwo\x1fSaid."]);
-    rows(FIELD_AGENT, 5, &["working\x1frelay", "working\x1ffirmware", "idle\x1fsite"]);
-    update_feed(FIELD_QUICK_REPLIES, b"Yes\x1fContinue\x1fNo\x1fStop");
     for n in 0..5 {
         notified("Messages", "Jo", "Hello", 900 + n);
     }
@@ -2143,11 +1894,6 @@ fn page(view: View) -> Glasses {
         View::Menu => glasses.more(),
         View::Todos => glasses.open(2),
         View::Meetings => glasses.open(3),
-        View::Agents => glasses.open(4),
-        View::Agent => {
-            glasses.open(4);
-            glasses.press();
-        }
         View::Notices => glasses.open(7),
         View::Ask => glasses.open(6),
         View::Translate => glasses.open(5),
@@ -2298,4 +2044,103 @@ fn a_route_asked_for_by_voice_takes_the_place_of_the_answer() {
     glasses.open(6);
     glasses.rest(16);
     assert_eq!(glasses.app.view(), View::Ask);
+}
+
+/// Un clic su «Chiedi» si vede subito, anche se il telefono ci mette; e se non risponde proprio, lo dice.
+#[test]
+fn un_clic_che_aspetta_il_telefono_si_vede_subito() {
+    let mut glasses = Glasses::new();
+    glasses.open(6);
+    let ferma = hash(&glasses.app);
+    assert_eq!(glasses.press(), [action(Kind::Listen, 0, 0, 0)]);
+    assert_ne!(hash(&glasses.app), ferma);
+    assert!(glasses.press().is_empty(), "una volta sola");
+    update_feed(FIELD_VOICE, b"listening");
+    glasses.passano(1_000);
+    update_feed(FIELD_VOICE, b"idle");
+    glasses.passano(6_000);
+    assert_ne!(glasses.screen().footer, "Il telefono non risponde.");
+
+    glasses.press();
+    glasses.passano(3_000);
+    assert_ne!(glasses.screen().footer, "Il telefono non risponde.");
+    glasses.passano(1_500);
+    assert_eq!(glasses.screen().footer, "Il telefono non risponde.");
+
+    // Uscendo prima che cominci, il telefono sa che non serve più.
+    glasses.press();
+    assert_eq!(glasses.out(), [action(Kind::DiscardDraft, 0, 0, 0)]);
+}
+
+/// Dove non c'è altro lo scatto si vede lo stesso: la pagina cede un poco e torna com'era.
+#[test]
+fn alla_fine_di_ogni_elenco_lo_scatto_si_vede() {
+    let mut glasses = Glasses::new();
+    glasses.passano(1_000);
+    let prova = |glasses: &mut Glasses, avanti: bool| {
+        glasses.passano(1_000);
+        let ferma = glasses.app.moves.frame(MotionPolicy::Full);
+        let ferma = (ferma.riga, ferma.elenco, ferma.cede);
+        if avanti { glasses.down() } else { glasses.up() };
+        glasses.passano(48);
+        let ora = glasses.app.moves.frame(MotionPolicy::Full);
+        assert_ne!((ora.riga, ora.elenco, ora.cede), ferma);
+        glasses.passano(1_000);
+        let poi = glasses.app.moves.frame(MotionPolicy::Full);
+        assert_eq!((poi.riga, poi.elenco, poi.cede), ferma);
+    };
+    prova(&mut glasses, false);
+    glasses.open(7);
+    prova(&mut glasses, true);
+}
+
+/// Spuntata una cosa dall'elenco, quelle dopo salgono: prima si trovavano già al suo posto.
+#[test]
+fn spuntata_una_cosa_le_altre_salgono_a_prendere_il_posto() {
+    let mut glasses = Glasses::new();
+    rows(FIELD_TODO, 1, &["Uno\u{1f}", "Due\u{1f}", "Tre\u{1f}"]);
+    glasses.open(2);
+    glasses.passano(1_000);
+    glasses.press();
+    let mut prima = glasses.app.moves.frame(MotionPolicy::Full).vuoto;
+    assert_eq!(prima, (0, 1.0));
+    for _ in 0..50 {
+        glasses.passano(16);
+        let ora = glasses.app.moves.frame(MotionPolicy::Full).vuoto;
+        assert!(ora.1 <= prima.1 && prima.1 - ora.1 < 0.2, "{prima:?} {ora:?}");
+        prima = ora;
+    }
+    assert_eq!(prima.1, 0.0);
+}
+
+/// Una cosa spuntata un attimo prima che parta la strada non si prende il clic: in cammino apre il menu.
+#[test]
+fn in_cammino_il_clic_apre_sempre_il_menu() {
+    let mut glasses = Glasses::new();
+    rows(FIELD_TODO, 1, &["Uno\u{1f}", "Due\u{1f}"]);
+    glasses.down();
+    glasses.press();
+    assert!(glasses.app.tick_off.ticked().is_some());
+    update_feed(FIELD_NAV, "450 m\u{1f}Via Roma\u{1f}2 km\u{1f}\u{1f}Casa\u{1f}left".as_bytes());
+    glasses.passano(100);
+    let mut cmds = ShellCmdQueue::new();
+    glasses.app.on_input(AppInput::CrownPress, &glasses.sys, &mut glasses.anim, &mut cmds);
+    assert!(cmds.iter().any(|cmd| matches!(cmd, ShellCmd::OpenMenu)));
+    assert!(glasses.app.tick_off.ticked().is_some());
+}
+
+/// Mentre si guarda l'ultima riunione il telefono ne manda una in meno: prima restava una pagina vuota.
+#[test]
+fn se_l_elenco_si_accorcia_resta_l_ultima_pagina_che_c_e() {
+    let mut glasses = Glasses::new();
+    let una = "mar\u{1f}Riunione\u{1f}Detto questo e quello.";
+    rows(FIELD_MEETING, 1, &[una, una, una]);
+    glasses.open(3);
+    for _ in 0..3 {
+        glasses.down();
+    }
+    assert_eq!(glasses.app.at, 3);
+    rows(FIELD_MEETING, 2, &[una]);
+    glasses.passano(16);
+    assert_eq!(glasses.app.at, 1);
 }

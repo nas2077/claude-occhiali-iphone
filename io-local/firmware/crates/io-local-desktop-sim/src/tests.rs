@@ -23,7 +23,7 @@ use io_local_protocol::system::{
 };
 use io_local_shell::{
     HardwareSetting, LONG_PRESS_MIN_SCREEN_SCALE, IoLocalShell, PowerState, QuickAction,
-    QuickPanel, ShellInput, ShellOutbound,
+    ShellInput, ShellOutbound,
 };
 use io_local_ui::{RectF, RenderBackend, TextAlign, luma};
 
@@ -203,12 +203,12 @@ fn wake_hub_crown_opens_all_three_apps() {
     assert_eq!(shell.active_app(), AppId::Hub);
     warmup_frames(&mut shell, &mut apps, &backend, 25, FRAME_DT_S);
 
-    // The app menu's row: 0=Dashboard, 1..=4 the dashboard's views, 5=Navigation, 6=Reader,
+    // The app menu's row: 0=Dashboard, 1..=3 the dashboard's views, 4=Navigation, 5=Reader,
     // 7=Settings. (It was a constellation round a clock: 1=Nav, 2=Dashboard, 3=Reader.)
     let targets = [
-        (5i16, AppId::Nav),
+        (4i16, AppId::Nav),
         (0i16, AppId::Dashboard),
-        (6i16, AppId::Reader),
+        (5i16, AppId::Reader),
     ];
 
     for (steps, expected_app) in targets {
@@ -238,48 +238,23 @@ fn wake_hub_crown_opens_all_three_apps() {
 }
 
 #[test]
-fn quick_panel_pointer_hover_and_temple_tap_mutates_settings() {
+fn quick_panel_turns_and_a_tap_changes_the_setting_chosen() {
     let mut backend = SoftBackend::new();
     let mut apps = IoLocalAppSet::new();
     let mut shell = IoLocalShell::new_active(&mut apps);
     warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
+    let (luce, distanza) = (shell.system().brightness, shell.system().distance_preset);
 
-    let initial_brightness = shell.system().brightness;
-    let initial_distance = shell.system().distance_preset;
-
-    // Double-click opens Quick Control Panel & enables IMU radial pointer.
     shell.handle_input(ShellInput::CrownDoubleClick, &mut apps);
     assert!(shell.quick_panel().is_open());
-    assert!(shell.pointer().enabled);
-
-    // Hover over Brightness tile and tap temple -> mutates brightness!
-    let (bx, by) = QuickPanel::cell_center(QuickAction::Brightness);
-    for _ in 0..20 {
-        shell.set_pointer_screen_pos(bx, by, FRAME_DT_S);
-        warmup_frames(&mut shell, &mut apps, &backend, 1, FRAME_DT_S);
-    }
-    assert_eq!(shell.pointer().hovered(), Some(QuickAction::Brightness.widget_id()));
+    assert_eq!(shell.quick_panel().selected(), QuickAction::Luce);
     shell.handle_input(ShellInput::TempleTap, &mut apps);
-    assert_ne!(
-        shell.system().brightness,
-        initial_brightness,
-        "TempleTap on Brightness tile must mutate brightness"
-    );
-
-    // Hover over FocusDepth tile and tap temple -> cycles distance preset!
-    let (fx, fy) = QuickPanel::cell_center(QuickAction::FocusDepth);
-    for _ in 0..20 {
-        shell.set_pointer_screen_pos(fx, fy, FRAME_DT_S);
-        warmup_frames(&mut shell, &mut apps, &backend, 1, FRAME_DT_S);
-    }
-    assert_eq!(shell.pointer().hovered(), Some(QuickAction::FocusDepth.widget_id()));
+    assert_ne!(shell.system().brightness, luce);
+    shell.handle_input(ShellInput::CrownRotate(1), &mut apps);
     shell.handle_input(ShellInput::TempleTap, &mut apps);
-    assert_eq!(
-        shell.system().distance_preset,
-        (initial_distance + 1) % 3,
-        "TempleTap on FocusDepth tile must cycle distance preset"
-    );
+    assert_eq!(shell.system().distance_preset, (distanza + 1) % 3);
 
+    warmup_frames(&mut shell, &mut apps, &backend, 40, FRAME_DT_S);
     render_mono(&mut shell, &mut apps, &mut backend);
     assert!(backend.non_zero_pixels() > 500);
 }
@@ -340,7 +315,6 @@ fn shake_sleep_unconditionally_sleeps_from_quick_panel_plus_toast() {
     assert_eq!(shell.power_state(), PowerState::Off);
     assert!(!shell.quick_panel().is_open());
     assert!(!shell.toast().is_visible());
-    assert!(!shell.pointer().enabled);
 
     warmup_frames(&mut shell, &mut apps, &backend, 25, FRAME_DT_S);
     assert!(!shell.should_power_display());
@@ -497,7 +471,7 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         let (mut shell, mut apps) = make_clock_seeded_os();
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, &backend, 30, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(5), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
         assert_eq!(apps.hub.focused(), MenuTarget::App(AppId::Nav));
         assert_converges_to_zero_redraw("Hub focused", &mut shell, &mut apps, &backend, 120);
         assert!(shell.should_power_display());
@@ -513,8 +487,7 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         assert!(shell.should_power_display());
     }
 
-    // 4. Settings (the list moved on two rows, to Look Around; the grid's third tile was
-    //    Brightness)
+    // 4. Settings (the list moved on two rows)
     {
         let (mut shell, mut apps) = make_clock_seeded_os();
         shell.wake_to_active(&mut apps);
@@ -522,7 +495,7 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         shell.open_settings(&mut apps);
         assert_eq!(shell.active_app(), AppId::Settings);
         shell.handle_input(ShellInput::CrownRotate(2), &mut apps);
-        assert_eq!(apps.settings.selected_row(), SettingRow::LookAround);
+        assert_eq!(apps.settings.selected_row(), SettingRow::WakeMode);
         assert_converges_to_zero_redraw("Settings", &mut shell, &mut apps, &backend, 120);
         assert!(shell.should_power_display());
     }
@@ -748,10 +721,6 @@ fn unconditional_shake_sleep_from_every_os_state_clears_handoff_and_powers_off()
             !shell.toast().is_visible(),
             "ShakeSleep from {state_name} must clear Toast"
         );
-        assert!(
-            !shell.pointer().enabled,
-            "ShakeSleep from {state_name} must disable IMU pointer"
-        );
 
         let outbound = shell.drain_outbound();
         if expect_handoff_ended {
@@ -929,22 +898,21 @@ fn bidirectional_local_settings_sync_emits_without_echo_loop() {
     warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
     let _ = shell.drain_outbound();
 
-    // Step the list to Quiet Home and press. (It was a tile pointed at with the head.)
-    shell.handle_input(ShellInput::CrownRotate(SettingRow::LightHome.index() as i16), &mut apps);
-    warmup_frames(&mut shell, &mut apps, &backend, 4, FRAME_DT_S);
-    assert_eq!(apps.settings.selected_row(), SettingRow::LightHome);
-    assert!(!shell.system().light_home);
-
+    // Aperta la luce, uno scatto indietro la abbassa.
+    assert_eq!(apps.settings.selected_row(), SettingRow::Brightness);
+    let prima = shell.system().brightness;
     shell.handle_input(ShellInput::CrownShortPress, &mut apps);
-    assert!(shell.system().light_home);
+    shell.handle_input(ShellInput::CrownRotate(-1), &mut apps);
+    let adesso = shell.system().brightness;
+    assert!(adesso < prima);
     let expected_local_sync = shell.settings_sync();
 
     let out_local = shell.drain_outbound();
     assert!(
         out_local.contains(&ShellOutbound::ApplyHardwareSetting(
-            HardwareSetting::LightHome(true)
+            HardwareSetting::Brightness(adesso)
         )),
-        "SettingsApp toggle must emit ApplyHardwareSetting::LightHome(true)"
+        "SettingsApp must emit ApplyHardwareSetting::Brightness"
     );
     assert!(
         out_local.contains(&ShellOutbound::SyncSettings(expected_local_sync)),
@@ -993,119 +961,6 @@ fn bidirectional_local_settings_sync_emits_without_echo_loop() {
         &mut apps,
         &backend,
         120,
-    );
-}
-
-#[test]
-fn quick_panel_crown_rotate_reanchors_imu_against_stationary_jitter() {
-    let backend = SoftBackend::new();
-    let (mut shell, mut apps) = make_clock_seeded_os();
-    shell.wake_to_active(&mut apps);
-    warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
-
-    // Establish realistic non-zero head pose before opening Quick Panel.
-    let base_yaw = 14.0f32;
-    let base_pitch = -4.5f32;
-    shell.handle_input(
-        ShellInput::ImuMotion {
-            yaw_deg: base_yaw,
-            pitch_deg: base_pitch,
-            roll_deg: 0.0,
-            yaw_rate_dps: 0.0,
-            pitch_rate_dps: 0.0,
-            dt_s: FRAME_DT_S,
-        },
-        &mut apps,
-    );
-
-    // Open Quick Panel and settle (`ImuPointer` starts centered on `FocusDepth`).
-    shell.handle_input(ShellInput::CrownDoubleClick, &mut apps);
-    warmup_frames(&mut shell, &mut apps, &backend, 36, FRAME_DT_S);
-    assert!(shell.quick_panel().is_open());
-
-    // Move pointer off-center to Brightness and rotate crown to adjust brightness directly
-    // while keeping hover anchored against stationary MEMS IMU jitter.
-    let (bx, by) = QuickPanel::cell_center(QuickAction::Brightness);
-    shell.set_pointer_screen_pos(bx, by, FRAME_DT_S);
-    shell.handle_input(
-        ShellInput::ImuMotion {
-            yaw_deg: base_yaw,
-            pitch_deg: base_pitch,
-            roll_deg: 0.0,
-            yaw_rate_dps: 0.0,
-            pitch_rate_dps: 0.0,
-            dt_s: FRAME_DT_S,
-        },
-        &mut apps,
-    );
-    let initial_b = shell.system().brightness;
-    shell.handle_input(ShellInput::CrownRotate(1), &mut apps);
-    assert!(shell.system().brightness > initial_b);
-    assert_eq!(
-        shell.pointer().hovered(),
-        Some(QuickAction::Brightness.widget_id())
-    );
-    // Re-anchor pointer on LightHome using the same flow and verify stationary jitter holds it.
-    let (lx, ly) = QuickPanel::cell_center(QuickAction::LightHome);
-    shell.set_pointer_screen_pos(lx, ly, FRAME_DT_S);
-    shell.handle_input(
-        ShellInput::ImuMotion {
-            yaw_deg: base_yaw,
-            pitch_deg: base_pitch,
-            roll_deg: 0.0,
-            yaw_rate_dps: 0.0,
-            pitch_rate_dps: 0.0,
-            dt_s: FRAME_DT_S,
-        },
-        &mut apps,
-    );
-    assert_eq!(
-        shell.pointer().hovered(),
-        Some(QuickAction::LightHome.widget_id())
-    );
-
-    // Pump 30 frames of stationary MEMS IMU jitter around (base_yaw, base_pitch):
-    // pointer MUST remain anchored on LightHome and NEVER snap back to viewport center!
-    for i in 0..30 {
-        let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-        shell.handle_input(
-            ShellInput::ImuMotion {
-                yaw_deg: base_yaw + sign * 0.08,
-                pitch_deg: base_pitch - sign * 0.05,
-                roll_deg: 0.0,
-                yaw_rate_dps: sign * 0.25,
-                pitch_rate_dps: -sign * 0.15,
-                dt_s: FRAME_DT_S,
-            },
-            &mut apps,
-        );
-        warmup_frames(&mut shell, &mut apps, &backend, 1, FRAME_DT_S);
-        assert_eq!(
-            shell.pointer().hovered(),
-            Some(QuickAction::LightHome.widget_id()),
-            "Stationary IMU jitter on frame {i} must not pull CrownRotate focus off LightHome"
-        );
-    }
-
-    // Verify a deliberate large head turn rightward STILL moves pointer naturally onto another tile.
-    for _ in 0..24 {
-        shell.handle_input(
-            ShellInput::ImuMotion {
-                yaw_deg: base_yaw + 10.0,
-                pitch_deg: base_pitch,
-                roll_deg: 0.0,
-                yaw_rate_dps: 0.0,
-                pitch_rate_dps: 0.0,
-                dt_s: FRAME_DT_S,
-            },
-            &mut apps,
-        );
-        warmup_frames(&mut shell, &mut apps, &backend, 1, FRAME_DT_S);
-    }
-    assert_ne!(
-        shell.pointer().hovered(),
-        Some(QuickAction::LightHome.widget_id()),
-        "Deliberate head yaw turn should still move pointer away from Crown-anchored tile"
     );
 }
 
@@ -1291,9 +1146,9 @@ fn live_server_clock_gating_converges_to_zero_redraw_and_wakes_on_crown_rotate()
     }
     assert!(last_skip_pct > 5.0);
 
-    // Inject crown_rotate(+5): immediately wakes rendering (X-Rendered: 1) and chooses
-    // Navigation, the sixth item of the menu.
-    let inp = sim.handle_http_request("POST", "/api/input?kind=crown_rotate&v1=5");
+    // Inject crown_rotate(+4): immediately wakes rendering (X-Rendered: 1) and chooses
+    // Navigation, the fifth item of the menu.
+    let inp = sim.handle_http_request("POST", "/api/input?kind=crown_rotate&v1=4");
     assert_eq!(inp.status_code, 200);
     assert_eq!(sim.apps().hub.focused(), MenuTarget::App(AppId::Nav));
 
@@ -1312,16 +1167,6 @@ fn live_server_clock_gating_converges_to_zero_redraw_and_wakes_on_crown_rotate()
         }
     }
     assert!(reconverged, "Hub must reconverge to X-Rendered: 0 after crown rotate settles");
-
-    // The menu's big letters are outlines and never touch the atlas; the quick panel's words
-    // do, and drawn frame after frame they are found there.
-    sim.handle_http_request("POST", "/api/input?kind=crown_double_click");
-    let mut atlas_hit = 0.0f64;
-    for _ in 0..30 {
-        let resp = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-        atlas_hit = resp.header("X-Atlas-HitPct").unwrap().parse::<f64>().unwrap();
-    }
-    assert!(atlas_hit > 0.0, "GlyphAtlas must report positive hit rate");
 }
 
 #[test]
@@ -1434,7 +1279,6 @@ fn live_server_shake_sleep_wake_toast_handoff_music_nav_stereo_reader_settings()
 
     let qp = sim.handle_http_request("POST", "/api/input?kind=crown_double_click");
     assert_eq!(qp.header("X-Quick-Panel"), Some("1"));
-    assert_eq!(qp.header("X-Pointer-Active"), Some("1"));
 
     let hold_on = sim.handle_http_request("POST", "/api/input?kind=crown_hold&v1=1");
     assert_eq!(hold_on.status_code, 200);
