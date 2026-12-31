@@ -183,6 +183,8 @@ let session = GlassesSession(transport: responder, phone: phone, timeout: .secon
 let bridge = GlassesBridge(session: session, backend: desktop, voice: microphone, noteTime: .milliseconds(400), sendAfter: nil,
                            answerSettle: .milliseconds(300))
 var passed = 0
+/// Si va avanti lo stesso: così si vedono tutte insieme.
+var sbagliate = 0
 
 func log(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 
@@ -251,11 +253,11 @@ final class Letture: @unchecked Sendable {
         passed += 1
         log("ok   \(name)")
     } catch let failure as Failed {
+        sbagliate += 1
         log("FAIL \(name)\n     \(failure.message)")
-        exit(1)
     } catch {
+        sbagliate += 1
         log("FAIL \(name)\n     \(error.localizedDescription)")
-        exit(1)
     }
 }
 
@@ -1973,5 +1975,5 @@ await pieceTests()
 await firstInstallTests()
 
 running.cancel()
-log("\(passed) passed")
-exit(0)
+log("\(passed) passed, \(sbagliate) sbagliate")
+exit(sbagliate == 0 ? 0 : 1)
