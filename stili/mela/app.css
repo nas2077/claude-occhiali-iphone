@@ -291,3 +291,13 @@ select{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;backgr
   #v-inizio .giu{bottom:26px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-delay:0s!important;transition-duration:.01s!important}}
+/* ---------- le scelte: un foglietto nostro, mai il menu del browser ---------- */
+label:has(>select){cursor:pointer;-webkit-tap-highlight-color:transparent}label:has(>select)>select{pointer-events:none}
+label:has(>select):focus-visible{outline:2px solid var(--ink);outline-offset:4px;border-radius:14px}
+.menu{position:fixed;inset:auto;margin:0;border:0;padding:7px;min-width:212px;max-height:min(384px,70vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:none;color:var(--ink);background:var(--card);border-radius:26px;box-shadow:0 0 0 1px rgb(0 0 0/.05),0 24px 60px -12px rgb(0 0 0/.34),0 6px 18px rgb(0 0 0/.1);transform-origin:var(--da,100% 0);opacity:0;scale:.86;transition:opacity .18s,scale .34s cubic-bezier(.2,1.25,.35,1),display .2s allow-discrete,overlay .2s allow-discrete}
+.menu:popover-open{opacity:1;scale:1}@starting-style{.menu:popover-open{opacity:0;scale:.86}}
+[data-tema=scuro] .menu{box-shadow:0 0 0 1px rgb(255 255 255/.09),0 24px 60px -8px rgb(0 0 0/.7)}
+.menu button{display:flex;align-items:center;justify-content:space-between;gap:22px;width:100%;min-height:48px;padding:0 15px 0 17px;border-radius:19px;font-size:17px;font-weight:400;text-align:left;white-space:nowrap}
+.menu button:focus-visible,.menu button:active{outline:0;background:var(--card2)}@media(hover:hover){.menu button:hover{background:var(--card2)}}
+.menu [aria-checked=true]{font-weight:600}.menu .i{width:20px;height:20px;flex:none;visibility:hidden}.menu [aria-checked=true] .i{visibility:visible}
+@media(prefers-reduced-motion:reduce){.menu{transition:none}}
