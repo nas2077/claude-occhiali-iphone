@@ -10,7 +10,6 @@ struct FirmwareUpdateView: View {
 /// Installs the io-local firmware package from the desktop onto the glasses, from this phone.
 private struct DesktopInstallView: View {
     @State private var updater = FirmwareUpdater()
-    @State private var typed = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,7 +42,7 @@ private struct DesktopInstallView: View {
                 case .blocked(let problems):
                     ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(Theme.alarm) }
                 case .custom:
-                    Text("Gli occhiali hanno già il firmware personalizzato. Questa pagina è solo per gli occhiali con il firmware originale. Torna indietro e usa \"Aggiorna gli occhiali\".")
+                    Text("Gli occhiali hanno già il firmware personalizzato. Questa pagina è solo per gli occhiali con il firmware originale. Torna indietro.")
                     Button("Torna indietro") { dismiss() }
                 case .sending(let fraction):
                     ProgressView(value: fraction) { Text("Invio: \(Int(fraction * 100))%") }
@@ -59,16 +58,7 @@ private struct DesktopInstallView: View {
 
             if updater.phase == .ready {
                 Section {
-                    TextField("Scrivi \(updater.confirmation) per confermare", text: $typed)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                    Button("Installa sugli occhiali", role: .destructive) {
-                        let text = typed
-                        typed = ""
-                        Task { await updater.install(typed: text) }
-                    }
-                    .disabled(typed.lowercased() != updater.confirmation)
+                    TieniPremuto("Tieni premuto per installare") { Task { await updater.install(typed: updater.confirmation) } }
                 } footer: {
                     Text("Questo scrive il firmware degli occhiali. Tienili accesi, in carica e vicino a questo telefono, e lascia l'app aperta su questa schermata finché non si riavviano. Ci vuole un po'. Si riavviano prima nel firmware di RayNeo e poi fanno partire il nostro sistema.")
                 }

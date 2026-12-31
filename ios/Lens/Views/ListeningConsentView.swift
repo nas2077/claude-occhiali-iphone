@@ -111,7 +111,7 @@ struct ListeningReadView: View {
     var body: some View {
         Modulo { ListeningWords() }
             .onBackdrop()
-            .navigationTitle("Cosa fa l'ascolto")
+            .navigationTitle("Cosa fa l’ascolto")
             .navigationBarTitleDisplayMode(.inline)
     }
 }

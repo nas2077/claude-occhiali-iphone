@@ -50,7 +50,7 @@ struct AppsView: View {
                 }
 
                 Button { vai.apri(.fila) } label: {
-                    Panel { RowLabel(symbol: "arrow.left.arrow.right", title: "Fila delle app", detail: "Cosa c’è nel menu degli occhiali e in che ordine") }
+                    Panel { RowLabel(symbol: "arrow.left.arrow.right", title: "Menu degli occhiali", detail: "Cosa c’è e in che ordine") }
                 }
                 .buttonStyle(.plain)
             }
@@ -90,8 +90,8 @@ struct PaginaView: View {
         case .aspetto: AspettoView()
         case .dati: DatiView()
         case .avanzate: SettingsView()
-        case .manutenzione: MaintenanceView()
-        case .sistema: FirmwareUpdateView()
+        case .manutenzione: ManutenzioneView()
+        case .sistema: SistemaView()
         }
     }
 }
@@ -273,13 +273,13 @@ struct FilaView: View {
         .onBackdrop()
         .environment(\.editMode, .constant(.active))
         .disabled(link.filaApp == nil)
-        .navigationTitle("Fila delle app").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Menu degli occhiali").navigationBarTitleDisplayMode(.inline)
         .task { await link.leggiGesti() }
     }
 
     private var parole: String {
         if link.filaApp != nil { return "Trascina per cambiare ordine. Home e Impostazioni restano ai due capi, così ci torni sempre." }
-        return link.connected ? "Per cambiarla serve l’ultima versione del nostro sistema: Regola, Occhiali." : "Collega gli occhiali per cambiarla."
+        return link.connected ? "Per cambiarla serve l’ultima versione del nostro sistema: Regola, Occhiali, Sistema." : "Collega gli occhiali per cambiarla."
     }
 
     private func nome(_ voce: VoceMenu) -> some View {

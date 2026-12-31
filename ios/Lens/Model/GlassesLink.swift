@@ -79,11 +79,14 @@ final class GlassesLink {
     /// Collegati, ma col sistema di RayNeo o di un altro: si leggono nome e carica, il resto aspetta il nostro.
     private(set) var altroSistema = false
     private(set) var battery: Int?
+    /// Gli occhiali hanno il nostro sistema; da scollegati vale l'ultima volta che si sono visti.
+    var nostri: Bool { firmware.map { StockVersion($0) == .custom } ?? UserDefaults.standard.bool(forKey: Self.nostriKey) }
     private var session: GlassesSession?
     private var bridge: GlassesBridge?
     private var loop: Task<Void, Never>?
     /// Switching sound-keeping on by default, for the connection under way.
     @ObservationIgnored private var keepDefault: Task<Void, Never>?
+    @ObservationIgnored private var copieRegistro: Task<Void, Never>?
     /// When the link under way was signed in and working.
     @ObservationIgnored private var readyAt: Date?
 
@@ -220,6 +223,29 @@ final class GlassesLink {
     func sendLog() async throws {
         let log = try await live().log()
         _ = try? await Relay.current?.saveGlassesLog(log)
+    }
+
+    /// Una copia del registro degli occhiali su questo telefono, a ogni collegamento e poi ogni cinque minuti: se si riavviano, quello
+    /// che hanno scritto prima si può ancora leggere. Restano le ultime venti; non esce niente dal telefono.
+    private func conservaRegistro(_ session: GlassesSession) {
+        copieRegistro?.cancel()
+        copieRegistro = Task { [weak self] in
+            let cartella = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("glasses-log", isDirectory: true)
+            try? FileManager.default.createDirectory(at: cartella, withIntermediateDirectories: true)
+            let nome = Date().formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
+            var attesa = Duration.seconds(12), giro = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: attesa)
+                guard !Task.isCancelled, let self, self.session === session else { return }
+                attesa = .seconds(300)
+                guard !Aggiornamento.shared.alLavoro, let log = try? await session.log() else { continue }
+                // Il primo resta com'era: è quello che racconta come si sono riaccesi.
+                try? log.write(to: cartella.appendingPathComponent(giro == 0 ? "\(nome)-inizio.txt" : "\(nome)-poi.txt"))
+                giro += 1
+                let tutte = ((try? FileManager.default.contentsOfDirectory(atPath: cartella.path)) ?? []).sorted()
+                for vecchia in tutte.dropLast(20) { try? FileManager.default.removeItem(at: cartella.appendingPathComponent(vecchia)) }
+            }
+        }
     }
 
     /// Which apps' phone notifications the glasses show. Kept here; the glasses are told again
@@ -415,6 +441,7 @@ final class GlassesLink {
         Ahead.shared.glassesConnected()
         GlassesEars.shared.connected(session)
         keepSoundByDefault(session)
+        conservaRegistro(session)
         CompassKeeper.shared.glassesConnected()
         HostedApps.shared.connected(session)
         Testi.shared.connesso(session)
@@ -523,7 +550,11 @@ final class GlassesLink {
     /// How the picture sits in front of the eyes.
     #if targetEnvironment(simulator)
     /// Occhiali collegati per finta, per le foto delle pagine.
-    func fingi() { (state, firmware, battery, gesti, filaApp) = (.connected, "io-local 261231.1018", 82, Gesti(), VoceMenu.diSerie) }
+    func fingi() {
+        (state, firmware, battery, gesti, filaApp) = (.connected, "io-local 261231.1018", 82, Gesti(), VoceMenu.diSerie)
+        if let suoi = OwnSettings(Data([1, OwnSettings.tag, 3, 0, 1, 1, 0, 0, 0, 0, 0])) { own.answered(suoi, turn: own.turn) }
+        if UserDefaults.standard.string(forKey: "tappa") != nil { firmware = "1.0.8.22" }
+    }
     #endif
 
     struct Picture: Equatable, Sendable {

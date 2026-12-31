@@ -5,6 +5,7 @@ struct CasaView: View {
     @State private var link = GlassesLink.shared
     @State private var vai = Vai.shared
     @State private var timers = Timers.shared
+    @State private var giro = Aggiornamento.shared
 
     var body: some View {
         @Bindable var vai = vai
@@ -35,11 +36,8 @@ struct CasaView: View {
                     Text(perche).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.bottom, 8)
                 }
 
-                if link.connected, StockVersion(link.firmware ?? "") != .custom {
-                    Button { vai.apri(.sistema) } label: {
-                        Panel { RowLabel(symbol: "arrow.down.circle", title: "Metti il nostro sistema", detail: "Una volta sola, con gli occhiali in carica") }
-                    }
-                    .buttonStyle(.plain)
+                if let (titolo, sotto) = sistema {
+                    Button { vai.apri(.sistema) } label: { Panel { RowLabel(symbol: "arrow.down.circle", title: titolo, detail: sotto) } }.buttonStyle(Premuto())
                 }
 
                 Panel {
@@ -52,6 +50,19 @@ struct CasaView: View {
                 timer
             }
             .toolbar(.hidden, for: .navigationBar)
+            .task(id: link.firmware) { if link.nostri { await giro.guarda() } }
+        }
+    }
+
+    /// Da dire qui solo quando c'è qualcosa da fare al sistema degli occhiali.
+    private var sistema: (String, String)? {
+        guard link.connected else { return giro.passo == .riavvio ? ("Gli occhiali si riavviano", "Si ricollegano da soli") : nil }
+        guard link.nostri else { return ("Metti il nostro sistema", "Una volta sola, con gli occhiali in carica") }
+        return switch giro.passo {
+        case .pronto: ("Aggiorna gli occhiali", "C’è una versione nuova")
+        case .invio(let parte): ("Aggiornamento", "\(Int(parte * 100))%")
+        case .guaio: ("Aggiornamento non riuscito", "Guarda cosa è successo")
+        default: nil
         }
     }
 

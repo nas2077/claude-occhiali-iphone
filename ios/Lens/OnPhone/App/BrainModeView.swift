@@ -106,7 +106,7 @@ struct BrainModeView: View {
             }
         }
         .onBackdrop()
-        .navigationTitle("Chi pensa per l'app")
+        .navigationTitle("Dove lavora l’app")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(asking == .phone ? "Lavorare solo con questo telefono?" : "Lavorare con il tuo computer?",
                             isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { wanted in

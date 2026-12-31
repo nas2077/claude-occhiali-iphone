@@ -78,7 +78,7 @@ struct RegolaView: View {
 }
 
 /// Gli occhiali di profilo.
-private struct Lato: View {
+struct Lato: View {
     @Environment(\.colorScheme) private var schema
     var body: some View { if let foto = Foto.una(schema == .dark ? "lato-s" : "lato-g") { Image(uiImage: foto).resizable().scaledToFit().accessibilityHidden(true) } }
 }
@@ -101,18 +101,19 @@ struct SchermoView: View {
                                     shown: riga > 40 ? "bassa" : riga < 20 ? "alta" : "al centro", low: "arrow.down.to.line", high: "arrow.up.to.line", done: schermo.manda)
                     }
                     Rule()
-                    Text("Distanza").padding(.bottom, 10)
+                    Text("Distanza").fontWeight(.medium).padding(.bottom, 10)
                     Linguette(scelta: Binding(get: { adesso.distance }, set: { schermo.immagine?.distance = $0; schermo.manda() }), voci: [(0, "1,5 metri"), (1, "2,5 metri"), (2, "5 metri")])
                 }
                 if let cifre {
                     Panel {
-                        Text("Numeri").padding(.bottom, 10)
+                        Text("Numeri").fontWeight(.medium).padding(.bottom, 10)
                         SceltaCifre(scelta: Binding(get: { cifre }, set: { cambia($0) }))
                     }
                 }
                 testa
+                if let suoi = link.own.values { movimento(suoi) }
             } else {
-                Text(link.altroSistema && link.connected ? "Per regolare lo schermo serve il nostro sistema: Regola, Occhiali." : link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
+                Text(link.altroSistema && link.connected ? "Per regolare lo schermo serve il nostro sistema: Regola, Occhiali, Sistema." : link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
                 if !link.connected { testa.opacity(0.4).allowsHitTesting(false) }
             }
         }
@@ -128,8 +129,22 @@ struct SchermoView: View {
         return link.own.values?.cifre.flatMap(Cifre.init(rawValue:))
     }
 
-    private func cambia(_ nuove: Cifre) {
-        Task { do { try await link.changeOwnSetting(.cifre(nuove.rawValue)) } catch { schermo.problema = error.localizedDescription } }
+    private func cambia(_ nuove: Cifre) { suo(.cifre(nuove.rawValue)) }
+
+    private func suo(_ cambio: OwnSettings.Change) {
+        schermo.problema = nil
+        Task { do { try await link.changeOwnSetting(cambio) } catch { schermo.problema = error.localizedDescription } }
+    }
+
+    private func movimento(_ suoi: OwnSettings) -> some View {
+        Panel {
+            Text("Movimento").fontWeight(.medium).padding(.bottom, 10)
+            Linguette(scelta: Binding(get: { suoi.fullMotion }, set: { suo(.fullMotion($0)) }), voci: [(true, "Completo"), (false, "Ridotto")])
+            Rule()
+            Toggle("Guardati intorno", isOn: Binding(get: { suoi.lookAround }, set: { suo(.lookAround($0)) })).fontWeight(.medium)
+            Text("Girando la testa compare una pagina di lato.").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
+        }
+        .disabled(!link.own.usable(connected: link.connected))
     }
 
     /// La lente com'è adesso: più luce, più verde; più in alto, più su.
@@ -193,28 +208,45 @@ struct GestiView: View {
         Screen {
             if let problema { Panel { ProblemBanner(text: problema) } }
             let gesti = link.gesti ?? Gesti()
-            GroupName("Sulla schermata dell’ora")
+            GroupName("Rotella")
             Panel {
-                ForEach([Gesto.gira, .clic, .lungo]) { gesto in
-                    if gesto != .gira { Rule() }
-                    riga(gesto, gesti)
-                }
+                riga(.gira, gesti)
+                Rule(); riga(.clic, gesti)
+                Rule(); riga(.doppio, gesti)
+                Rule(); riga(.lungo, gesti)
             }
-            GroupName("Sempre, anche a schermo spento")
-            Panel {
-                riga(.doppio, gesti)
-                Rule()
-                riga(.tempia, gesti)
-            }
-            Text(link.gesti != nil ? "Dentro un’app la rotella resta sua, e tenerla premuta porta sempre fuori." : link.connected ? "Per cambiarli serve l’ultima versione del nostro sistema: Regola, Occhiali." : "Collega gli occhiali per cambiarli.")
+            GroupName("Tempia")
+            Panel { riga(.tempia, gesti) }
+            Text(link.gesti != nil ? "Gira, Un clic e Tieni premuto cambiano solo nella home. Dentro un’app la rotella scorre, un clic apre e tenerla premuta porta sempre alla home." : link.connected ? "Per cambiarli aggiorna gli occhiali: Regola, Occhiali, Sistema." : "Collega gli occhiali per cambiarli.")
                 .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
-            if link.gesti != nil, link.gesti != Gesti() {
-                Button("Rimetti quelli di prima") { for gesto in Gesto.allCases { cambia(gesto, .solito) } }.buttonStyle(QuietButton())
+            if let suoi = link.own.values {
+                GroupName("Come gira")
+                Panel {
+                    if let verso = suoi.verso { scelta("Verso", verso, [(0, "Naturale"), (1, "Inverso")]) { .verso($0) }; Rule() }
+                    scelta("Scatto", suoi.crown, [(0, "Leggero"), (1, "Medio"), (2, "Duro")]) { .crown($0) }
+                    Rule()
+                    Toggle("Apri quando mi fermo su una voce", isOn: Binding(get: { suoi.holdToOpen }, set: { suo(.holdToOpen($0)) })).fontWeight(.medium)
+                }
+                .disabled(!link.own.usable(connected: link.connected))
             }
-            OwnSettingsSection { problema = $0 }
+            if link.gesti != nil, link.gesti != Gesti() {
+                Button("Rimetti quelli di serie") { for gesto in Gesto.allCases { cambia(gesto, .solito) } }.buttonStyle(QuietButton())
+            }
         }
         .navigationTitle("Gesti").navigationBarTitleDisplayMode(.inline)
         .task(id: link.connected) { await link.leggiGesti(); await link.readOwnSettings() }
+    }
+
+    private func scelta(_ nome: String, _ adesso: Int, _ voci: [(valore: Int, nome: String)], _ cambio: @escaping (Int) -> OwnSettings.Change) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(nome).fontWeight(.medium)
+            Linguette(scelta: Binding(get: { adesso }, set: { suo(cambio($0)) }), voci: voci)
+        }
+    }
+
+    private func suo(_ cambio: OwnSettings.Change) {
+        problema = nil
+        Task { do { try await link.changeOwnSetting(cambio) } catch { problema = error.localizedDescription } }
     }
 
     private func riga(_ gesto: Gesto, _ gesti: Gesti) -> some View {
@@ -263,62 +295,37 @@ struct AspettoView: View {
     }
 }
 
-/// Il modello, il sistema che hanno dentro e come si torna a quello di RayNeo.
+/// Gli occhiali: quanto sono carichi, se sono collegati, e da qui il loro sistema.
 struct OcchialiView: View {
     @State private var link = GlassesLink.shared
-    @State private var chiede = false
-    @State private var ritorno = RitornoRayNeo.fermo
-    @State private var problema: String?
-    private var nostro: Bool { StockVersion(link.firmware ?? "") == .custom }
+    @State private var giro = Aggiornamento.shared
 
     var body: some View {
         Screen {
             OcchialiCheGirano().padding(.vertical, 18)
             Panel {
-                dato("Modello", "RayNeo iO")
-                Rule()
-                dato("Sistema", link.connected ? nomeSistema(link.firmware) ?? "Lo leggo" : "Non collegati")
-                Rule()
-                dato("Carica", link.battery.map { link.connected ? "\($0)%" : "" } ?? "")
+                dato("Carica", link.connected ? link.battery.map { "\($0)%" } ?? "" : "Non collegati")
                 Rule()
                 Toggle("Collegali a questo telefono", isOn: Binding(get: { link.enabled }, set: { link.enabled = $0 })).fontWeight(.medium)
             }
             Panel {
-                NavigationLink(value: Vai.Pagina.sistema) { RowLabel(symbol: "arrow.down.circle", title: nostro ? "Aggiorna il nostro sistema" : "Metti il nostro sistema", detail: nostro ? "" : "Una volta sola, con gli occhiali in carica") }.buttonStyle(.plain)
+                NavigationLink(value: Vai.Pagina.sistema) { RowLabel(symbol: "arrow.down.circle", title: "Sistema", detail: sistema) }.buttonStyle(.plain)
                 Rule()
-                NavigationLink(value: Vai.Pagina.manutenzione) { RowLabel(symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Copia di sicurezza, bussola, memoria") }.buttonStyle(.plain)
-            }
-            if let problema { Panel { ProblemBanner(text: problema, retry: link.connected && ritorno == .fermo ? { torna() } : nil) } }
-            if nostro {
-                Button(ritorno == .aspetta ? "Si riavviano con il sistema di RayNeo" : "Torna al sistema di RayNeo") { chiede = true }.buttonStyle(QuietButton(colour: Theme.alarm)).disabled(!link.connected || ritorno == .aspetta)
-                Text(ritorno == .riavviati ? "Gli occhiali si sono scollegati: stanno ripartendo con il sistema di RayNeo. Per rimettere il nostro si passa da qui sopra." : "Il sistema originale è rimasto negli occhiali, intatto. Si riavviano e riparte lui.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+                NavigationLink(value: Vai.Pagina.manutenzione) { RowLabel(symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Bussola, audio, batteria") }.buttonStyle(.plain)
             }
         }
         .navigationTitle("Occhiali").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Tornare al sistema originale di RayNeo? Quest’app smette di comandarli finché non rimetti il nostro.", isPresented: $chiede, titleVisibility: .visible) {
-            Button("Torna a RayNeo", role: .destructive, action: torna)
-        }
-        .onChange(of: link.connected) { _, collegati in
-            ritorno = ritorno.dopo(0, collegati: collegati)
-            // Tornati qui: si può richiedere.
-            if collegati { ritorno = .fermo }
-        }
-        .task(id: ritorno) {
-            guard ritorno == .aspetta else { return }
-            try? await Task.sleep(for: .seconds(RitornoRayNeo.scadenza))
-            guard !Task.isCancelled, ritorno.dopo(RitornoRayNeo.scadenza, collegati: link.connected) == .perso else { return }
-            // Gli occhiali non rispondono a questo messaggio: se dopo un minuto sono ancora qui, non è arrivato.
-            (problema, ritorno) = ("Gli occhiali non si sono riavviati: il messaggio si è perso. Tienili vicini al telefono e riprova.", .fermo)
-        }
+        .task(id: link.firmware) { if link.nostri { await giro.guarda() } }
     }
 
-    private func torna() {
-        (problema, ritorno) = (nil, .aspetta)
-        Task { do { try await link.tornaOriginale() } catch { (problema, ritorno) = (error.localizedDescription, .fermo) } }
-    }
-
-    private func dato(_ nome: String, _ valore: String) -> some View {
-        HStack { Text(nome).fontWeight(.medium); Spacer(minLength: 12); Text(valore).foregroundStyle(Theme.dim).multilineTextAlignment(.trailing) }.frame(minHeight: 32).accessibilityElement(children: .combine)
+    private var sistema: String {
+        guard link.nostri else { return "Metti il nostro, una volta sola" }
+        return switch giro.passo {
+        case .pronto: "C’è una versione nuova"
+        case .invio, .riavvio: "Si sta aggiornando"
+        case .aggiornati, .fatto: "Aggiornato"
+        case .cerca, .guaio: nomeSistema(link.firmware) ?? ""
+        }
     }
 }
 

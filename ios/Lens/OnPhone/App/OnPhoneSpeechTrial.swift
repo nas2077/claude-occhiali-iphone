@@ -63,7 +63,7 @@ struct OnPhoneSpeechTrial: View {
             }
         }
         .onBackdrop()
-        .navigationTitle("Prova del parlato")
+        .navigationTitle("Prova della voce")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             languages = await OnPhoneSpeech.languages()

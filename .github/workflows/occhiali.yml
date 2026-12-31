@@ -52,7 +52,8 @@ jobs:
           foto() { n=$1; shift; xcrun simctl launch --terminate-running-process "$D" "$ID" "$@" -foto YES -listeningAsked YES -AppleLanguages '(it)' -AppleLocale it_IT > /dev/null; sleep 7; xcrun simctl io "$D" screenshot "foto/$n.png"; }
           foto riscalda -startTab casa
           for t in casa giornata claude app regola; do foto $t -startTab $t; done
-          for p in strada traduci trascrivi testi avvisi schermate mie nuova fila schermo gesti voce occhiali aspetto dati avanzate sistema; do foto p-$p -apri $p; case $p in schermate|mie) sleep 12; xcrun simctl io "$D" screenshot foto/p-$p.png;; esac; done
+          for p in strada traduci trascrivi testi avvisi schermate mie nuova fila schermo gesti voce occhiali aspetto dati avanzate manutenzione sistema; do foto p-$p -apri $p; case $p in schermate|mie) sleep 12; xcrun simctl io "$D" screenshot foto/p-$p.png;; esac; done
+          for p in pronto invio riavvio guaio; do foto s-$p -apri sistema -passo $p; done; for p in inizio file pronto invio prova; do foto i-$p -apri sistema -tappa $p; done; foto scuro-s-pronto -apri sistema -passo pronto -aspetto scuro; foto scuro-i-pronto -apri sistema -tappa pronto -aspetto scuro
           foto foglio -apri gesti -foglio 'Due clic'; foto scuro-foglio -apri traduci -foglio Lingua -aspetto scuro
           foto viaggio -apri strada -vai 'Duomo di Milano'; sleep 15; xcrun simctl io "$D" screenshot foto/viaggio.png
           for t in casa giornata claude app regola; do foto scuro-$t -startTab $t -aspetto scuro; done

@@ -95,7 +95,7 @@ struct CompassSetupView: View {
                 .disabled(busy != nil || turning || !link.connected)
             }
         }
-        .navigationTitle("Regola la bussola")
+        .navigationTitle("Configura la bussola")
         .navigationBarTitleDisplayMode(.inline)
     }
 

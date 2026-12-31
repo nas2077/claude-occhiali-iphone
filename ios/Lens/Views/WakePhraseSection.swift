@@ -22,7 +22,7 @@ struct WakePhraseSection: View {
         } header: {
             Text("Frase per chiamare")
         } footer: {
-            Text("Quello che dici per chiedere qualcosa mentre l'app ascolta tutto il giorno. Da 2 a 4 parole, solo lettere, almeno 3 sillabe, al massimo 32 caratteri, e non solo parole di tutti i giorni. Funziona meglio se comincia con \u{201C}Hey\u{201D} o \u{201C}Okay\u{201D}. Serve solo a svegliarlo: sugli occhiali risponde sempre \(wake.assistant.name).")
+            Text("Da 2 a 4 parole. Funziona meglio se comincia con “Hey” o “Okay”. Risponde sempre \(wake.assistant.name).")
         }
         .onAppear { show() }
         .onChange(of: wake.phrase) { show() }

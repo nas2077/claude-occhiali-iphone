@@ -25,7 +25,7 @@ final class Vai {
             case .specchio: "Specchio"
             case .mie: "Le mie app"
             case .nuova: "Nuova app"
-            case .fila: "Fila delle app"
+            case .fila: "Menu degli occhiali"
             case .riunioni: "Riunioni"
             case .schermo: "Schermo"
             case .gesti: "Gesti"
@@ -35,7 +35,7 @@ final class Vai {
             case .dati: "Cosa si vede"
             case .avanzate: "Avanzate"
             case .manutenzione: "Manutenzione"
-            case .sistema: "Il nostro sistema"
+            case .sistema: "Sistema"
             }
         }
 

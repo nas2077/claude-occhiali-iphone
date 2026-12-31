@@ -191,6 +191,53 @@ private struct RigaTasto: ButtonStyle {
     }
 }
 
+/// Il tasto per le cose serie: va tenuto finché non è pieno. Lasciato prima si svuota, e non succede niente.
+struct TieniPremuto: View {
+    let parole: String
+    var colore: Color
+    let fatto: () -> Void
+    @State private var pieno = 0.0
+    @State private var compiuto = false
+    @State private var volte = 0
+    @Environment(\.isEnabled) private var attivo
+    private static let secondi = 1.4
+
+    init(_ parole: String, colore: Color = Theme.signal, fatto: @escaping () -> Void) { (self.parole, self.colore, self.fatto) = (parole, colore, fatto) }
+
+    var body: some View {
+        scritta.foregroundStyle(colore)
+            .background(Theme.surface)
+            .overlay {
+                // Le stesse parole sul pieno, scoperte da sinistra: restano leggibili a ogni punto.
+                scritta.foregroundStyle(Theme.sopra).background(colore)
+                    .mask(alignment: .leading) { GeometryReader { spazio in Rectangle().frame(width: spazio.size.width * pieno) } }
+            }
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(Theme.line))
+            .opacity(attivo ? 1 : 0.4)
+            .scaleEffect(pieno > 0 && !compiuto ? 0.97 : 1)
+            .contentShape(Capsule())
+            .onLongPressGesture(minimumDuration: Self.secondi, maximumDistance: 80) {
+                compiuto = true
+                volte += 1
+                withAnimation(.smooth(duration: 0.3)) { pieno = 0 }
+                fatto()
+            } onPressingChanged: { preso in
+                if preso {
+                    compiuto = false
+                    withAnimation(.linear(duration: Self.secondi)) { pieno = 1 }
+                } else if !compiuto { withAnimation(.smooth(duration: 0.35)) { pieno = 0 } }
+            }
+            .sensoryFeedback(.success, trigger: volte)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(parole)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if attivo { fatto() } }
+    }
+
+    private var scritta: some View { Text(parole).font(.headline).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 56) }
+}
+
 /// Una riga o una tessera che si preme: si scurisce subito e torna con la molla di Apple.
 struct Premuto: ButtonStyle {
     var stringe = false

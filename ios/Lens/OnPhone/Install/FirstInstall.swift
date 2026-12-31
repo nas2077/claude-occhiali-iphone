@@ -57,7 +57,7 @@ final class FirstInstall {
         case notReady([String])
         /// La 1.0.8.13 originale: prima va portata alla 1.0.8.22, anche lei originale.
         case older(String)
-        /// A newer version than 1.0.8.22: the warning, and a word to type.
+        /// A newer version than 1.0.8.22: the warning, and a second yes.
         case trial(String)
         case consent
         /// The download broke off and can go on where it was.
@@ -116,6 +116,20 @@ final class FirstInstall {
         (self.glasses, self.releases, self.stock, self.folder, self.layout, self.freeSpace) = (glasses, releases, stock, folder, layout, freeSpace)
     }
 
+    #if targetEnvironment(simulator)
+    /// `-tappa pronto`: la pagina da fotografare.
+    func fingi(_ nome: String?) {
+        look = InstallLook(firmware: "1.0.8.22", battery: 82, problems: [])
+        switch nome {
+        case "file": stage = .consent
+        case "pronto": stage = .ready
+        case "invio": stage = .sending(0.42)
+        case "prova": stage = .trial("1.0.9.1")
+        default: look = nil
+        }
+    }
+    #endif
+
     /// Something is under way that leaving the page would break off.
     var busy: Bool {
         switch stage {
@@ -124,7 +138,7 @@ final class FirstInstall {
         }
     }
 
-    /// The first eight characters of the finished firmware's hash, typed to confirm.
+    /// The first eight characters of the finished firmware's hash, given back to confirm.
     var confirmation: String { raising ? Self.raiseWord : String((release?.install.image.sha256 ?? "").prefix(8)) }
 
     // MARK: Before anything is fetched

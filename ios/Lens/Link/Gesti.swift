@@ -14,8 +14,8 @@ enum Azione: UInt8, CaseIterable, Sendable, Identifiable {
         switch self {
         case .solito: gesto.solito
         case .claude: "Chiama l’IA"
-        case .ora: "Schermata dell’ora"
-        case .app: "Fila delle app"
+        case .ora: "Home"
+        case .app: "Menu"
         case .strada: "Strada"
         case .testi: "Testi"
         case .traduci: "Traduci"
@@ -55,7 +55,7 @@ enum Gesto: Int, CaseIterable, Sendable, Identifiable {
     var id: Int { rawValue }
     var nome: String { ["Gira", "Un clic", "Due clic", "Tieni premuto", "Tocca la tempia"][rawValue] }
     /// Quello che fa di suo.
-    var solito: String { ["Scorre", "Apre la fila delle app", "Chiama Claude", "Torna indietro o spegne", "Come un clic"][rawValue] }
+    var solito: String { ["Scorre", "Apre il menu", "Chiama Claude", "Torna alla home o spegne", "Come un clic"][rawValue] }
     /// Dove vale quello che si sceglie: dentro un'app girare, premere e tenere premuto restano i suoi, così se ne esce sempre.
     var ovunque: Bool { self == .doppio || self == .tempia }
     var scelte: [Azione] { self == .gira ? Azione.perGirare : Azione.perPremere }
@@ -97,12 +97,13 @@ struct Gesti: Sendable, Equatable {
 
 /// Una voce nella fila delle app degli occhiali (`OrdineMenu` in `system.rs`).
 enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
-    case home = 0, daFare, dalVivo, agenti, giornata, strada, testi, app, impostazioni, claude, traduci
+    /// Il 3 era Agenti: chi lo manda ancora non viene ascoltato.
+    case home = 0, daFare = 1, dalVivo = 2, giornata = 4, strada, testi, app, impostazioni, claude, traduci
 
     var id: UInt8 { rawValue }
 
     /// Com'è di serie.
-    static let diSerie: [VoceMenu] = [.home, .daFare, .dalVivo, .agenti, .giornata, .strada, .testi, .app, .impostazioni]
+    static let diSerie: [VoceMenu] = [.home, .daFare, .dalVivo, .giornata, .strada, .testi, .app, .impostazioni]
 
     /// Home resta la prima e Impostazioni l'ultima: da lì si torna sempre indietro.
     var ferma: Bool { self == .home || self == .impostazioni }
@@ -112,7 +113,6 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .home: "Home"
         case .daFare: "Da fare"
         case .dalVivo: "Dal vivo"
-        case .agenti: "Agenti"
         case .giornata: "Giornata"
         case .strada: "Strada"
         case .testi: "Testi"
@@ -128,7 +128,6 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .home: "clock"
         case .daFare: "checkmark.circle"
         case .dalVivo: "waveform"
-        case .agenti: "cpu"
         case .giornata: "calendar"
         case .strada: "location.north.fill"
         case .testi: "text.alignleft"
