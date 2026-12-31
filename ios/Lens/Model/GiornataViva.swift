@@ -61,6 +61,10 @@ final class GiornataViva {
         }
     }
 
+    #if targetEnvironment(simulator)
+    func rileggi() { (oggi, giorni, attiva) = (cassetto.leggi(giorno), cassetto.giorni(), true) }
+    #endif
+
     private func giro() {
         cambiaGiorno(Date())
         if let id = Giornata.chiudi(&oggi, adesso: Date()), let m = oggi.first(where: { $0.id == id }) { tieni(m) }

@@ -48,7 +48,7 @@ jobs:
           echo '{"indirizzo":"https://claude.example/v1","chiave":"chiave-finta-di-prova"}' > "$APP/porta.json"; xcrun simctl install "$D" "$APP"
           xcrun simctl launch "$D" "$ID" -AppleLanguages '(it)' -AppleLocale it_IT; sleep 20; xcrun simctl io "$D" screenshot foto/0-prima-volta.png
           xcrun simctl privacy "$D" grant location-always "$ID"; xcrun simctl privacy "$D" grant calendar "$ID"; xcrun simctl privacy "$D" grant reminders "$ID"; xcrun simctl privacy "$D" grant microphone "$ID" || true
-          foto() { n=$1; shift; xcrun simctl launch --terminate-running-process "$D" "$ID" "$@" -listeningAsked YES -AppleLanguages '(it)' -AppleLocale it_IT > /dev/null; sleep 7; xcrun simctl io "$D" screenshot "foto/$n.png"; }
+          foto() { n=$1; shift; xcrun simctl launch --terminate-running-process "$D" "$ID" "$@" -foto YES -listeningAsked YES -AppleLanguages '(it)' -AppleLocale it_IT > /dev/null; sleep 5; xcrun simctl io "$D" screenshot "foto/$n.png"; }
           foto riscalda -startTab casa
           for t in casa giornata claude app regola; do foto $t -startTab $t; done
           for p in strada traduci trascrivi testi avvisi schermate mie nuova fila schermo gesti voce occhiali aspetto dati avanzate sistema; do foto p-$p -apri $p; done

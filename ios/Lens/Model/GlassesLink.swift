@@ -488,6 +488,11 @@ final class GlassesLink {
     }
 
     /// How the picture sits in front of the eyes.
+    #if targetEnvironment(simulator)
+    /// Occhiali collegati per finta, per le foto delle pagine.
+    func fingi() { (state, firmware, battery, gesti, filaApp) = (.connected, "io-local 261231.1018", 82, Gesti(), VoceMenu.diSerie) }
+    #endif
+
     struct Picture: Equatable, Sendable {
         /// 0 near (about 1.5 m), 1 middle (about 2.5 m), 2 far.
         var distance: Int

@@ -20,6 +20,10 @@ enum Crumbs {
 
     /// Call first thing, once.
     static func begin() {
+        #if targetEnvironment(simulator)
+        // Le foto aprono e chiudono l'app ogni pochi secondi.
+        if UserDefaults.standard.bool(forKey: "foto") { return }
+        #endif
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let trail = folder.appendingPathComponent("opening-trail.txt")
         if OpeningMarker(folder: folder).begin() {

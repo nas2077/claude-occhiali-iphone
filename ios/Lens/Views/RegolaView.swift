@@ -14,6 +14,9 @@ final class Schermo {
         let link = GlassesLink.shared
         problema = nil
         guard link.connected else { return immagine = nil }
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "foto") { return (immagine, scelte.headUpAngle) = (.init(distance: 1, brightness: 200, row: 26), 25) }
+        #endif
         if let adesso = try? await link.readSettings() { scelte = adesso }
         immagine = try? await link.readPicture()
     }

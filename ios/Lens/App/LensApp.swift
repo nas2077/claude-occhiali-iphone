@@ -43,7 +43,11 @@ struct LensApp: App {
         Crumbs.mark("dashboard feed")
         DashboardFeed.shared.start()
         Crumbs.mark("glasses link")
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "foto") { Finti.metti() } else { GlassesLink.shared.start() }
+        #else
         GlassesLink.shared.start()
+        #endif
         // A pause set before Lens was last closed still runs, and ends on time.
         _ = ListeningPause.shared
         // So do timers: the ones still running are counted on, the rest forgotten.
