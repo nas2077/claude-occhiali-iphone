@@ -36,6 +36,8 @@ final class LiveMicrophone: @unchecked Sendable {
     private var room: Float = 0
 
     private let lock = NSLock()
+    /// Chi vuole il suono mentre arriva, oltre a tenerlo da parte.
+    private var diretta: (@Sendable ([Int16]) -> Void)?
     private var samples: [Int16] = []
     /// Whether each sample was loud enough at the glasses to be the wearer's
     /// (`GlassesAudio.ownQuery`). As long as `samples`; empty while a voice sample is kept.
@@ -56,10 +58,11 @@ final class LiveMicrophone: @unchecked Sendable {
 
     /// Start or stop keeping what is heard. Either way what was held is dropped. `whole` keeps
     /// the quiet before and between words as well, for a sample of someone's voice.
-    func capture(_ on: Bool, whole: Bool = false) {
+    func capture(_ on: Bool, whole: Bool = false, diretta: (@Sendable ([Int16]) -> Void)? = nil) {
         lock.lock()
         defer { lock.unlock() }
         capturing = on
+        self.diretta = on ? diretta : nil
         self.whole = on && whole
         own.removeAll(keepingCapacity: true)
         samples.removeAll(keepingCapacity: true)
@@ -74,6 +77,8 @@ final class LiveMicrophone: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         keep([Int16](repeating: 0, count: count), speaking: false, own: nil)
+        // Al riconoscitore basta mezzo secondo di silenzio per sapere che è silenzio.
+        diretta?([Int16](repeating: 0, count: min(count, Int(Self.rate / 2))))
     }
 
     /// A moment of sound, about 40 ms of it: the room's level is followed at that pace. `own`
@@ -94,6 +99,7 @@ final class LiveMicrophone: @unchecked Sendable {
         let speaking = level > max(room + Self.above(room), Self.faintest)
         lastLevel = level
         keep(chunk, speaking: speaking, own: own)
+        diretta?(chunk)
     }
 
     /// Whose the sentence in `audio` was, if it is the one `wav(clear: true)` last gave and

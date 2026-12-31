@@ -1,4 +1,5 @@
-# confronta gli errori dell'app originale con quelli della nostra: contano solo quelli nuovi
+# confronta gli errori dell'app originale (o di BASE=<commit>) con quelli della nostra: contano solo quelli nuovi
+export BASE=${BASE:-a8f6dfe}
 cd "$(dirname "$0")"; mkdir -p mod
 # la base non cambia mai: si controlla una volta e si tiene in mod/
 for q in base nostro; do mkdir -p $q; rm -rf $q/*; mkdir -p $q/src $q/mod; cp mod/*.swiftmodule $q/mod/; cp leggi.py tipi.ps1 $q/; cp src/Ombre.swift $q/src/; done
@@ -6,8 +7,8 @@ python -X utf8 - "$@" <<'P'
 import subprocess,re,sys
 R=subprocess.run(["git","rev-parse","--show-toplevel"],capture_output=True,text=True).stdout.strip()
 def run(*a): return subprocess.run(['git','-C',R,*a],capture_output=True).stdout
-for q,c in (('base','a8f6dfe'),('nostro',None)):
-    nomi=run(*(['ls-tree','-r','--name-only',c,'ios/Lens'] if c else ['ls-files','ios/Lens'])).decode().split('\n'); out=[]
+for q,c in (('base',__import__('os').environ['BASE']),('nostro',None)):
+    nomi=run(*(['ls-tree','-r','--name-only',c,'ios/Lens'] if c else ['ls-files','-co','--exclude-standard','ios/Lens'])).decode().split('\n'); out=[]
     for f in nomi:
         if not c and not __import__('os').path.exists(R+'/'+f): continue
         if not f.endswith('.swift') or not re.search(sys.argv[1],f): continue
@@ -17,7 +18,7 @@ for q,c in (('base','a8f6dfe'),('nostro',None)):
         n='src/'+f[9:].replace('/','_'); open(q+'/'+n,'w',encoding='utf8',newline='\n').write(t); out.append(n)
     open(q+'/elenco.txt','w').write('\n'.join(out+['src/Ombre.swift']))
 P
-S=mod/base-$(printf %s "$1" | md5sum | cut -c1-8).txt; [ -s $S ] && cp $S base/err.txt
+S=mod/base-$(printf %s "$BASE $1" | md5sum | cut -c1-8).txt; [ -s $S ] && cp $S base/err.txt
 for q in base nostro; do [ -s $q/err.txt ] && continue; (powershell -NoProfile -ExecutionPolicy Bypass -File $q/tipi.ps1 >/dev/null 2>&1; cd $q; python -X utf8 leggi.py 9999 > err.txt) & done; wait; [ -s base/err.txt ] && cp base/err.txt $S
 head -1 base/err.txt; head -1 nostro/err.txt
 python -X utf8 - <<'P'

@@ -124,8 +124,9 @@ extension GlassesBackend {
 
 /// What is heard, as the glasses' apps need it: a prompt, a translation, a pause.
 protocol GlassesVoice: Sendable {
-    /// Listen until the speaker pauses or `stop()` is called, and return what was said.
-    func listen() async throws -> String
+    /// Listen until the speaker pauses or `stop()` is called, and return what was said. `parole` ha quello che si è capito
+    /// finora, ogni volta che cambia.
+    func listen(parole: @escaping @Sendable (String) -> Void) async throws -> String
     /// End `listen()` now; it returns what was said so far.
     func stop() async
     /// End `listen()` now; it throws `CancellationError`.
@@ -158,6 +159,8 @@ actor GlassesBridge {
         /// The apps whose phone notifications the glasses show (see `NotifyApps.rows`).
         case notify([String])
         case heard(String, token: Int)
+        /// Le parole capite finora, mentre si parla.
+        case sentendo(String, token: Int)
         case answer(question: String, answer: String)
         case translation(heard: String, english: String)
         /// La traduzione accesa o spenta dal telefono.
@@ -165,8 +168,6 @@ actor GlassesBridge {
         /// Show a line on the glasses for a few seconds, then fetch again.
         case note(String)
         case voiceIdle(token: Int)
-        /// The wearer did not cancel in time: send what was heard.
-        case sendUnlessCancelled(token: Int)
         case clearNote(token: Int)
         /// One line for the glasses' Live page: something just heard, or a card that came up by itself.
         case live(kind: GlassesWire.LiveKind, text: String)
@@ -199,9 +200,7 @@ actor GlassesBridge {
     private let noteTime: Duration
     /// How long after an answer is sent before the agent's screen is read again.
     private let answerSettle: Duration
-    /// How long what was heard stays on the glasses before it is sent by itself. `nil` waits for a press.
-    private var sendAfter: Duration?
-    private static let sendingNotice = "Invio tra poco - gira per annullare"
+    private static let penso = "Ci penso..."
     private let sink: AsyncStream<Event>.Continuation
     private let events: AsyncStream<Event>
 
@@ -242,7 +241,7 @@ actor GlassesBridge {
 
     init(
         session: GlassesSession, backend: any GlassesBackend, voice: any GlassesVoice,
-        noteTime: Duration = .seconds(6), sendAfter: Duration? = .seconds(1), answerSettle: Duration = .seconds(2),
+        noteTime: Duration = .seconds(6), answerSettle: Duration = .seconds(2),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.session = session
@@ -250,13 +249,8 @@ actor GlassesBridge {
         self.voice = voice
         self.noteTime = noteTime
         self.answerSettle = answerSettle
-        self.sendAfter = sendAfter
         self.now = now
         (events, sink) = AsyncStream.makeStream(of: Event.self)
-    }
-
-    func setSendAfter(_ time: Duration?) {
-        sendAfter = time
     }
 
     nonisolated func post(_ event: Event) {
@@ -356,9 +350,9 @@ actor GlassesBridge {
 
     // MARK: Sending only what changed
 
-    private func put(_ field: GlassesWire.Field, _ value: String, raw: Bool = false) async throws {
+    private func put(_ field: GlassesWire.Field, _ value: String, raw: Bool = false, force: Bool = false) async throws {
         let value = raw ? value : GlassesWire.text(value, bytes: field.capacity)
-        guard sent[field.rawValue] != value else { return }
+        guard force || sent[field.rawValue] != value else { return }
         do {
             try await session.put(field, value)
         } catch let failure as RNLink.Failure where field.isExtra && failure.message.hasPrefix("Gli occhiali hanno rifiutato") {
@@ -402,10 +396,6 @@ actor GlassesBridge {
             try? await Task.sleep(for: time)
             sink.yield(.clearNote(token: token))
         }
-    }
-
-    private func clearSendingNotice() async throws {
-        if sent[GlassesWire.Field.status.rawValue] == Self.sendingNotice { try await put(.status, "") }
     }
 
     private func setVoice(_ voice: GlassesWire.Voice) async throws {
@@ -476,25 +466,19 @@ actor GlassesBridge {
             }
             try await put(.draft, draft)
             try await setVoice(.idle)
-            if !draft.isEmpty, let sendAfter {
-                // No press needed: it goes by itself unless the crown is turned first.
-                noteToken += 1
-                try await put(.status, Self.sendingNotice)
-                Task { [sink] in
-                    try? await Task.sleep(for: sendAfter)
-                    sink.yield(.sendUnlessCancelled(token: token))
-                }
-            }
-        case .sendUnlessCancelled(let token):
-            guard token == voiceToken, !draft.isEmpty else { return }
-            try await act(GlassesWire.Action(kind: .sendDraft, index: 0, rev: 0, arg: 0))
+            // Finito di parlare, parte: nessuno deve premere niente.
+            if !draft.isEmpty { try await act(GlassesWire.Action(kind: .sendDraft, index: 0, rev: 0, arg: 0)) }
+        case .sentendo(let text, let token):
+            guard token == voiceToken, sent[GlassesWire.Field.voice.rawValue] == GlassesWire.Voice.listening.rawValue else { return }
+            try await put(.draft, text)
         case .voiceIdle(let token):
             guard token == voiceToken else { return }
             target = nil
             try await setVoice(.idle)
         case .answer(let question, let answer):
             try await put(.lastQuestion, question)
-            try await put(.lastAnswer, answer)
+            // Anche uguale a quella di prima: è la risposta a questa domanda.
+            try await put(.lastAnswer, answer, force: true)
             try await put(.status, "")
         case .traduci(let accesa):
             if accesa {
@@ -561,8 +545,6 @@ actor GlassesBridge {
             if !translating {
                 try await put(.heard, glance.recording == true ? (glance.heard ?? "") : "")
             }
-            try await put(.lastQuestion, glance.lastQuestion ?? "")
-            try await put(.lastAnswer, glance.lastAnswer ?? "")
             let list = Array((glance.todos ?? []).prefix(GlassesWire.List.todo.capacity))
             try await put(.todo, list.map { row([($0.title, 80), ($0.dueShort ?? $0.due ?? "", 24)]) })
             todos = list.map(\.title)
@@ -717,7 +699,7 @@ actor GlassesBridge {
             try await setVoice(.listening)
             Task { [voice, sink] in
                 do {
-                    sink.yield(.heard(try await voice.listen(), token: token))
+                    sink.yield(.heard(try await voice.listen { sink.yield(.sentendo($0, token: token)) }, token: token))
                 } catch is CancellationError {
                     sink.yield(.voiceIdle(token: token))
                 } catch {
@@ -737,7 +719,6 @@ actor GlassesBridge {
             target = nil
             Task { [voice] in await voice.cancel() }
             try await put(.draft, "")
-            try await clearSendingNotice()
             try await setVoice(translating ? .translating : .idle)
 
         case .sendDraft:
@@ -749,13 +730,16 @@ actor GlassesBridge {
             self.target = nil
             // A timer still waiting to send this now finds nothing to send.
             voiceToken += 1
+            if case .ask = target {
+                // Un avviso di prima, scadendo, cancellerebbe anche questo.
+                noteToken += 1
+                try await put(.status, Self.penso)
+            }
             try await put(.draft, "")
-            try await clearSendingNotice()
             switch target {
             case .agent(let agent):
                 prompt(agent, text)
             case .ask:
-                try await put(.status, "Ci penso...")
                 Task { [backend, sink] in
                     do {
                         sink.yield(.answer(question: text, answer: try await backend.ask(text)))
@@ -845,14 +829,13 @@ actor GlassesBridge {
         return "\(count) da fare - \(met) \(met == 1 ? "riunione scritta" : "riunioni scritte") oggi"
     }
 
-    /// The newest thing worth reading, while it is new: a note from the meeting in progress, a meeting
-    /// just written up, or an answer just given.
+    /// The newest thing worth reading, while it is new: a note from the meeting in progress or a meeting
+    /// just written up. Mai una risposta di prima: quella si legge quando arriva e basta.
     private func highlight(_ glance: GlanceFeed) -> String {
         if glance.recording == true, let note = glance.note, !note.isEmpty, age(glance.noteAt) < 300 { return note }
         if let title = glance.recentTitle, !title.isEmpty, age(glance.recentAt) < 600 {
             return "Scritta: \(title). \(glance.recentSummary ?? "")"
         }
-        if let answer = glance.lastAnswer, !answer.isEmpty, age(glance.lastAt) < 600 { return answer }
         return ""
     }
 

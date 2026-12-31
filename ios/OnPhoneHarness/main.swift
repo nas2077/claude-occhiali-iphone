@@ -51,6 +51,7 @@ await italianoTests()
 await contoTests()
 await giroTests()
 await comandiTests()
+await domandaTests()
 
 await test("no key and nothing said or answered is in the log of any of this") {
     try expect(!journal.text.isEmpty, "nothing was logged at all")

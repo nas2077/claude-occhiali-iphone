@@ -88,7 +88,7 @@ final class PhoneMicrophone: GlassesVoice {
 
     // MARK: One thing said
 
-    func listen() async throws -> String {
+    func listen(parole: @escaping @Sendable (String) -> Void) async throws -> String {
         try agreed()
         // Una domanda nuova prende il posto di quella che si stava ancora ascoltando.
         if listening { ending = .cancelled }
@@ -110,30 +110,41 @@ final class PhoneMicrophone: GlassesVoice {
         }
         defer { libera() }
         pauseCards()
-        let microphone = microphone
-        microphone.capture(true)
+        guard let brain = Brain.current else { throw RelayError.badURL }
+        let microphone = microphone, diretta = brain.diretta()
+        defer { diretta?.lascia() }
+        microphone.capture(true, diretta: diretta.map { una in { una.senti($0) } })
         ending = nil
-        var total = 0.0
+        var fine = FineDomanda(), mostrate = ""
+        let inizio = ContinuousClock.now
         var now = microphone.moment
-        // Until the speaker has paused, nobody has spoken for a while, or someone ends it.
+        // Finché le parole smettono di arrivare, o nessuno parla, o chi parla dice basta.
         while ending == nil {
             try? await Task.sleep(for: .milliseconds(100))
-            total += 0.1
             now = microphone.moment
-            if (now.spoke && now.quiet >= 1.6) || (!now.spoke && total >= 8) || total >= 40 { break }
+            let dette = diretta?.parole ?? ""
+            if dette != mostrate {
+                mostrate = dette
+                parole(dette)
+            }
+            let passati = (ContinuousClock.now - inizio) / .seconds(1)
+            if fine.passo(ora: passati, parole: dette, quiete: now.quiet, parlato: now.spoke) != .ancora { break }
         }
         let how = ending
         ending = nil
         let audio = microphone.wav(clear: true)
         release()
         if how == .cancelled { throw CancellationError() }
+        libera()
+        if let diretta {
+            let detto = await diretta.fine()
+            if !detto.isEmpty { return detto }
+        }
         // A press to stop means "that was it", even if it was said too quietly to register.
         guard now.spoke || how == .stopped else {
             LinkJournal.note("heard nobody speak: nothing stood out from the room")
             return ""
         }
-        guard let brain = Brain.current else { throw RelayError.badURL }
-        libera()
         return try await brain.transcribe(audio, type: "audio/wav")
     }
 

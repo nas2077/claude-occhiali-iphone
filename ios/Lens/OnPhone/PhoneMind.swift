@@ -89,6 +89,12 @@ actor PhoneMind {
         try await hear(sentence, in: parts.settings().language).text
     }
 
+    /// Un riconoscitore che ascolta mentre si parla: vedi `Diretta`.
+    func sessione() async throws -> any RecogniserSession {
+        let settings = parts.settings()
+        return try await parts.recogniser(settings.language).session(language: settings.language, vocabulary: [settings.phrase] + settings.terms)
+    }
+
     private func hear(_ sentence: HeardSentence, in language: String) async throws -> HeardLine {
         let settings = parts.settings()
         return try await OnPhoneSpeech.hear(sentence, by: try await parts.recogniser(language), language: language, vocabulary: [settings.phrase] + settings.terms)

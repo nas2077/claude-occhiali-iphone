@@ -4,6 +4,8 @@ import Foundation
 /// draws cards, sets timers and shows translations is one. The requests are the relay's own, word for word.
 protocol LensBrain: Sendable {
     func transcribe(_ audio: Data, type: String) async throws -> String
+    /// Le parole mentre si dicono, se chi pensa le sa dare.
+    func diretta() -> Diretta?
     func ask(_ question: String) async throws -> String
     func proactive(_ audio: Data, meeting: String?, known: Bool, own: String?) async throws -> Relay.Proactive
     func proactiveLater(_ id: String) async throws -> Relay.Proactive
@@ -16,7 +18,9 @@ protocol LensBrain: Sendable {
     func todoDone(_ title: String) async throws
 }
 
-extension Relay: LensBrain {}
+extension Relay: LensBrain {
+    func diretta() -> Diretta? { nil }
+}
 
 enum Brain {
     /// The one that is set, or nil while there is no relay address and Lens is not set to work on this phone.

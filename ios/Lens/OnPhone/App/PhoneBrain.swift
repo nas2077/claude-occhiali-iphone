@@ -96,6 +96,11 @@ final class PhoneBrain: LensBrain {
 
     func transcribe(_ audio: Data, type: String) async throws -> String { try await mind.transcribe(Self.sentence(audio)) }
 
+    func diretta() -> Diretta? {
+        let mind = mind
+        return Diretta { try await mind.sessione() }
+    }
+
     func ask(_ question: String) async throws -> String {
         let made = try await mind.answer(question)
         if let item = made["captured"] {

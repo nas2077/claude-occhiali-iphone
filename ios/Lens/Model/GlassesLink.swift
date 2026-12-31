@@ -69,7 +69,6 @@ final class GlassesLink {
     nonisolated private static let nostriKey = "glassesNostri"
     private static let settingsKey = "glassesSettings"
     private static let phoneKey = "glassesPhoneID"
-    private static let confirmKey = "glassesConfirmBeforeSending"
 
     private(set) var state: State = .off {
         didSet {
@@ -276,21 +275,6 @@ final class GlassesLink {
         }
     }
 
-    /// Off: what you say is sent after three seconds unless you turn the crown. On: it waits for a press.
-    var confirmBeforeSending: Bool {
-        get {
-            access(keyPath: \.confirmBeforeSending)
-            return UserDefaults.standard.bool(forKey: Self.confirmKey)
-        }
-        set {
-            withMutation(keyPath: \.confirmBeforeSending) {
-                UserDefaults.standard.set(newValue, forKey: Self.confirmKey)
-            }
-            let bridge = bridge
-            Task { await bridge?.setSendAfter(newValue ? nil : .seconds(3)) }
-        }
-    }
-
     /// Six bytes that name this phone to the glasses, made up once.
     private var phone: Data {
         if let saved = UserDefaults.standard.data(forKey: Self.phoneKey), saved.count == 6 { return saved }
@@ -368,10 +352,7 @@ final class GlassesLink {
             // Il sistema originale vuole un momento dopo il collegamento, prima di rispondere.
             if !nostri { try await Task.sleep(for: .seconds(3)) }
             let session = GlassesSession(transport: link, phone: phone)
-            let bridge = GlassesBridge(
-                session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared,
-                sendAfter: confirmBeforeSending ? nil : .seconds(1)
-            )
+            let bridge = GlassesBridge(session: session, backend: RelayBackend(), voice: PhoneMicrophone.shared)
             self.bridge = bridge
             bridge.post(.nav(Navigator.shared.frame))
             bridge.post(.notify(NotifyApps.rows(notifications)))
