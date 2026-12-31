@@ -121,17 +121,13 @@ jobs:
           P
           swift build > ../swift.log 2>&1 || { grep 'error:' ../swift.log | sort -u | head -40; exit 1; }
           cp shared/* .build/debug/; .build/debug/OnPhoneHarness 2> ../prove.log || true
-          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (conto|giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
+          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (conto|comandi|limiti|giro|giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "prove-${{ matrix.cosa }}", path: prove.log, if-no-files-found: ignore, retention-days: 14 }
   firmware:
     if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prova firmware]')
-    # Più Mac diversi: basta che uno sia libero.
-    strategy:
-      fail-fast: false
-      matrix: { mac: [macos-15, macos-latest, macos-26] }
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

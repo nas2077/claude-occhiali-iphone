@@ -298,6 +298,9 @@ actor Filo {
     }
 
     func dimentica() { battute = [] }
+
+    /// Una chat riaperta dall'app.
+    func riprendi(_ prima: [Battuta], _ adesso: Date = Date()) { (battute, ultima) = (prima.suffix(8), adesso) }
 }
 
 /// ChatGPT che risponde ad Anas o scrive per l'app, col suo abbonamento.

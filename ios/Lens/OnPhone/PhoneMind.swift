@@ -33,6 +33,10 @@ actor PhoneMind {
         var viaggio: @Sendable (Viaggio) async -> String = { _ in "Qui la navigazione non c'è." }
         /// Quello che si è detto in questi giorni, se il life log è acceso: la risposta, o nil se non lo sa lui.
         var passato: @Sendable (String) async -> String? = { _ in nil }
+        /// Quanto può chiedere e cosa può sapere l'IA.
+        var limiti: @Sendable () -> Limiti = { Limiti() }
+        /// Un comando per gli occhiali: lo fa e dice com'è andata. nil se non fa per lui, e allora risponde l'IA.
+        var comando: @Sendable (Comando) async -> String? = { _ in nil }
         /// La risposta appena arrivata sulla lente, per chi la vuole anche a voce.
         var detto: @Sendable (String) -> Void = { _ in }
     }
@@ -58,6 +62,7 @@ actor PhoneMind {
     private var waiting: WakeWords.Waiting?
     /// Work a sentence started that outlasts its reply.
     private var later: [String: Task<JSONValue, Never>] = [:]
+    private var riprese: [Battuta] = []
     private var last: JSONValue = .null
     /// The conversation being translated.
     private var spoken = (lines: [String](), at: Date.distantPast, from: "")
@@ -196,13 +201,21 @@ actor PhoneMind {
         if let viaggio: Viaggio = detto["ferma"]?.bool == true ? .ferma : detto["meta"]?.string.map({ .vai($0, mezzo: detto["mezzo"]?.string) }) {
             return ["answer": .string(fit(await parts.viaggio(viaggio))), "from": "viaggio"]
         }
+        if let comando = Comando(question), let detto = await parts.comando(comando) {
+            return ["answer": .string(fit(detto)), "from": "comando"]
+        }
+        let limiti = parts.limiti()
+        if let basta = limiti.basta(now) { return ["answer": .string(basta), "from": "limite"] }
         if Giornata.chiedeIlPassato(question), let words = await parts.passato(question).map(fit), !words.isEmpty {
             last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
             return ["answer": .string(words), "from": "memory"]
         }
         // Claude ha i suoi strumenti; con ChatGPT le cose da ricordare le segna l'app.
         if let claude = parts.claude(), claude is ClaudeMio || rules("isCapture", .string(question)).bool != true {
-            let words = fit(try await claude.chiedi(claude is ClaudeMio ? question : await conContesto(question, now)))
+            let prima = riprese
+            riprese = []
+            let intera = claude is ClaudeMio ? Self.conPrima(prima, question) : await conContesto(question, now, limiti)
+            let words = fit(try await claude.chiedi(intera))
             last = ["at": .string(Self.stamp(now)), "question": .string(question), "answer": .string(words)]
             OnPhoneLog.note("ask: claude, \(words.utf8.count) bytes")
             return ["answer": .string(words), "from": "general"]
@@ -249,11 +262,19 @@ actor PhoneMind {
     }
 
     /// Quello che ChatGPT non può sapere da solo: che ora è, dove si è, e gli impegni se è di quelli che si parla.
-    private func conContesto(_ question: String, _ now: Date) async -> String {
-        let place = await parts.day().place(now, rules)
+    /// La chat riaperta dall'app: le battute di prima, da raccontare a Claude con la prossima domanda.
+    func riprendi(_ battute: [Battuta]) { riprese = battute }
+
+    static func conPrima(_ battute: [Battuta], _ domanda: String) -> String {
+        guard !battute.isEmpty else { return domanda }
+        return "[Continuiamo questa conversazione di prima]\n" + battute.map { "Io: \($0.domanda)\nTu: \($0.risposta)" }.joined(separator: "\n") + "\n\n[Adesso ti chiedo]\n" + domanda
+    }
+
+    private func conContesto(_ question: String, _ now: Date, _ limiti: Limiti) async -> String {
+        let place = limiti.luogo ? await parts.day().place(now, rules) : ""
         var sa = ["Adesso: \(now.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Locale(identifier: "it_IT"))))."]
         if !place.isEmpty { sa.append(place) }
-        if question.range(of: "impegn|appuntament|calendario|agenda|riunion|(cosa|che) (ho|devo|c.è)|sono liber|giornata", options: [.regularExpression, .caseInsensitive]) != nil {
+        if limiti.impegni, question.range(of: "impegn|appuntament|calendario|agenda|riunion|(cosa|che) (ho|devo|c.è)|sono liber|giornata", options: [.regularExpression, .caseInsensitive]) != nil {
             let impegni = await parts.impegni()
             sa.append(impegni.isEmpty ? "Nel calendario non c'è niente nei prossimi sette giorni." : "Calendario, prossimi sette giorni:\n" + impegni.joined(separator: "\n"))
         }

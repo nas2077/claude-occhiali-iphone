@@ -49,6 +49,7 @@ await appleSpeechTests()
 await giornataTests()
 await italianoTests()
 await contoTests()
+await comandiTests()
 
 await test("no key and nothing said or answered is in the log of any of this") {
     try expect(!journal.text.isEmpty, "nothing was logged at all")

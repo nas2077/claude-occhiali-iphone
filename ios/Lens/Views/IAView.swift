@@ -3,9 +3,8 @@ import SwiftUI
 
 /// L'IA: con quale conto risponde, e la conversazione. Si scrive qui o la si chiama a voce dagli occhiali.
 struct IAView: View {
-    private struct Battuta: Identifiable, Equatable { let id = UUID(); let mia: Bool; var testo: String }
-
-    @State private var battute: [Battuta] = []
+    @State private var chat = Chat.shared
+    @State private var elenco = false
     @State private var scritto = ""
     @State private var pensa = false
     @State private var intanto = ""
@@ -16,6 +15,8 @@ struct IAView: View {
     @State private var lettura = LetturaVoce.shared
     @FocusState private var scrive: Bool
     private static let spunti = ["Portami a casa", "Cosa ho domani?", "Timer da 10 minuti", "Che tempo fa stasera?"]
+
+    private var battute: [Chat.Detto] { chat.adesso }
 
     var body: some View {
         NavigationStack {
@@ -34,19 +35,23 @@ struct IAView: View {
             }
             .navigationTitle(battute.isEmpty ? "IA" : conti.nome).navigationBarTitleDisplayMode(battute.isEmpty ? .large : .inline)
             .toolbar {
+                if !chat.tutte.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) { Button { elenco = true } label: { Image(systemName: "clock.arrow.circlepath") }.accessibilityLabel("Le tue chat") }
+                }
                 if !battute.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { Button { withAnimation(.smooth) { battute = [] } } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("Ricomincia") }
+                    ToolbarItem(placement: .topBarTrailing) { Button { withAnimation(.smooth) { chat.nuova() } } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("Nuova chat") }
                 }
             }
             .safeAreaInset(edge: .bottom) { if conti.quale != nil { campo } }
             .task { await conti.guarda() }
+            .sheet(isPresented: $elenco) { ElencoChat() }
         }
     }
 
     @ViewBuilder
     private var benvenuto: some View {
         ContiPannello()
-        if conti.quale != nil { hey; prove }
+        if conti.quale != nil { hey; prove; SicurePannello() }
     }
 
     @ViewBuilder
@@ -106,7 +111,7 @@ struct IAView: View {
     }
 
     @ViewBuilder
-    private func riga(_ battuta: Battuta) -> some View {
+    private func riga(_ battuta: Chat.Detto) -> some View {
         if battuta.mia {
             Text(battuta.testo).font(.title3).foregroundStyle(Theme.sopra).padding(.horizontal, 20).padding(.vertical, 13)
                 .background(Theme.signal, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -134,15 +139,101 @@ struct IAView: View {
         scritto = ""
         guard !testo.isEmpty, !pensa else { return }
         (scrive, pensa, intanto) = (false, true, "")
-        battute.append(Battuta(mia: true, testo: testo))
+        let prima = chat.prima(), ia = conti.quale?.rawValue ?? ""
+        chat.aggiungi(mia: true, testo, ia: ia)
+        let questa = chat.aperta
         Task {
+            var detto: String
             do {
                 guard let mente = Brain.current else { throw RelayError.badURL }
-                battute.append(Battuta(mia: false, testo: try await mente.ask(testo)))
-            } catch {
-                battute.append(Battuta(mia: false, testo: RelayCall.problem(error) ?? "Non è andata. Riprova."))
-            }
+                if !prima.isEmpty {
+                    await PhoneBrain.shared.mind.riprendi(prima)
+                    await PhoneBrain.shared.setup.filo.riprendi(prima)
+                }
+                detto = try await mente.ask(testo)
+            } catch { detto = RelayCall.problem(error) ?? "Non è andata. Riprova." }
+            // Se intanto se n'è aperta un'altra, la risposta va comunque in quella giusta.
+            chat.aggiungi(mia: false, detto, ia: ia, in: questa)
             pensa = false
+        }
+    }
+}
+
+/// Le chat di prima: si riaprono e si continuano da dove erano.
+private struct ElencoChat: View {
+    @State private var chat = Chat.shared
+    @State private var cerca = ""
+    @State private var chiede = false
+    @Environment(\.dismiss) private var chiudi
+
+    private var trovate: [Chat.Una] {
+        let parola = cerca.trimmingCharacters(in: .whitespaces)
+        return parola.isEmpty ? chat.tutte : chat.tutte.filter { una in una.detti.contains { $0.testo.localizedStandardContains(parola) } }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                Text("Le tue chat").font(.title2.weight(.semibold)).padding(.horizontal, 6)
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+                    TextField("Cerca", text: $cerca).submitLabel(.search)
+                }
+                .padding(.horizontal, 18).frame(height: 50).background(Theme.surface, in: Capsule())
+                ForEach(trovate) { una in
+                    Panel(padding: 0) {
+                        HStack(spacing: 0) {
+                            Button { chat.apri(una); chiudi() } label: {
+                                HStack(spacing: 14) {
+                                    if let ia = IA(rawValue: una.ia) { Marchio(ia: ia, lato: 40) }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(una.titolo).fontWeight(.medium).foregroundStyle(Theme.testo).lineLimit(2).multilineTextAlignment(.leading)
+                                        Text(una.quando, format: .dateTime.day().month(.wide).hour().minute().locale(Locale(identifier: "it_IT"))).font(.footnote).foregroundStyle(Theme.dim)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.leading, 18).padding(.vertical, 14).contentShape(Rectangle())
+                            }
+                            .buttonStyle(Premuto())
+                            Button { withAnimation(.smooth) { chat.togli(una.id) } } label: { Image(systemName: "trash").foregroundStyle(Theme.dim).frame(width: 52, height: 60).contentShape(Rectangle()) }
+                                .buttonStyle(Premuto()).accessibilityLabel("Elimina \(una.titolo)")
+                        }
+                    }
+                }
+                if trovate.isEmpty { Text("Nessuna chat con queste parole.").foregroundStyle(Theme.dim).padding(.horizontal, 6) }
+                if cerca.isEmpty, chat.tutte.count > 1 { Button("Elimina tutte") { chiede = true }.buttonStyle(QuietButton(colour: Theme.alarm)).padding(.top, 6) }
+            }
+            .padding(.horizontal, 18).padding(.top, 30).padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .confirmationDialog("Eliminare tutte le chat?", isPresented: $chiede, titleVisibility: .visible) {
+            Button("Elimina", role: .destructive) { chat.toglile(); chiudi() }
+        } message: { Text("Spariscono da questo telefono e non si recuperano.") }
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(36).presentationBackground(Theme.ink)
+        .conAspetto()
+    }
+}
+
+/// I limiti dell'IA: ci sono, si vedono, e chi vuole li toglie.
+private struct SicurePannello: View {
+    @State private var conti = ContiIA.shared
+    @State private var limiti = PhoneBrain.shared.setup.limiti
+
+    var body: some View {
+        GroupName("Limiti")
+        Panel {
+            RigaScelta(titolo: "Domande al giorno", sotto: limiti.alGiorno == nil ? "" : "Oggi \(limiti.fatteOggi())", scelta: $limiti.alGiorno, voci: [(nil, "Senza limite", nil), (20, "20", nil), (50, "50", nil), (100, "100", nil)])
+            if conti.quale == .chatgpt {
+                Rule()
+                Toggle(isOn: $limiti.impegni) { Text("Può vedere i tuoi impegni").fontWeight(.medium) }
+                Rule()
+                Toggle(isOn: $limiti.luogo) { Text("Può sapere dove sei").fontWeight(.medium) }
+            }
+        }
+        .onChange(of: limiti) { _, nuovi in PhoneBrain.shared.setup.limiti = nuovi }
+        .onAppear { limiti = PhoneBrain.shared.setup.limiti }
+        if conti.quale == .claude {
+            Text("Prima di mandare, cancellare o cambiare qualcosa Claude ti chiede conferma: basta dire sì.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
         }
     }
 }

@@ -12,6 +12,7 @@ final class PhoneSetup: @unchecked Sendable {
         var language = "it-IT"
         /// Risponde il Claude di Anas, dalla sua porta (`ClaudeMio`). nil finché non è stato deciso.
         var mio: Bool?
+        var limiti: Limiti?
     }
 
     static let key = "onPhoneSetup"
@@ -92,6 +93,19 @@ final class PhoneSetup: @unchecked Sendable {
         case .chatgpt: "A ChatGPT, di OpenAI, col tuo abbonamento."
         case .compatible: "Al tuo server IA, \(URL(string: kept.ai.base)?.host() ?? "")."
         }
+    }
+
+    /// I limiti scelti, con le domande di oggi già contate: chiederli conta una domanda.
+    var limiti: Limiti {
+        get { kept.limiti ?? Limiti() }
+        set { kept.limiti = newValue }
+    }
+
+    func contaDomanda(_ adesso: Date = Date()) -> Limiti {
+        var limiti = limiti
+        limiti.conta(adesso)
+        self.limiti = limiti
+        return limiti
     }
 
     /// The settings as `PhoneMind` wants them. `phrase` is the one typed, or nil for the usual one.

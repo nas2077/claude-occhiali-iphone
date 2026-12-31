@@ -34,7 +34,9 @@ final class LetturaVoce: NSObject, AVSpeechSynthesizerDelegate {
 
     /// La voce italiana migliore fra quelle scaricate sul telefono.
     private static var italiana: AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "it-IT" }.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "it-IT")
+        let italiane: [AVSpeechSynthesisVoice] = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "it-IT" }
+        let migliore = italiane.max { (una, altra) -> Bool in una.quality.rawValue < altra.quality.rawValue }
+        return migliore ?? AVSpeechSynthesisVoice(language: "it-IT")
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
