@@ -53,7 +53,14 @@ function bytes(text) {
 const DEFAULT_PHRASE = "Hey Claude";
 
 // In Italian speech recognition writes "ehi", "ei" or "hei", and the name as "Claudio", "Clode", "Clod" or "Klaud".
-const CALL = /\b(?:hey|hay|hi|ok|okay|ehi|ei|hei|ehy|okei|occhei)[\s,.!]+(?:claude|claud|clawd|clawed|cloud|clod|clode|clodd|cloude|claudio|klaud|klaude|klod|klode)\b[\s,.!?:;-]*/gi;
+const CALL = /\b(?:hey|hay|hi|ok|okay|ehi|ei|hei|ehy|okei|occhei)[\s,.!]+(?:claude|claud|clawd|clawed|cloud|icloud|i[\s-]cloud|clod|clode|clodd|cloude|claudio|klaud|klaude|klod|klode)\b[\s,.!?:;-]*/gi;
+// All'inizio di quello che si dice, il «hey» detto in fretta diventa «e», «è», «ai», «il», «e i», o sparisce, e i due si attaccano
+// («eclod»). Lì vale lo stesso, se il nome è seguito da una pausa: «e Claude, che ore sono» chiama, «e Claude ha detto» no.
+// Trovato facendo parlare trenta voci dentro gli occhiali (`tools/prova-voci`).
+const DAVANTI = /^[^\p{L}\p{N}]*(?:(?:(?:e|è|é|eh|he|ai|hai|ahi|i|il|a|ah|che)[\s,.!-]+(?:(?:i|il|in|a)[\s,.!-]+)?)?(?:claude|claud|clawd|clod|clode|clodd|cloude|klaud|klaude|klod|klode)|(?:e|è|he)[\s-]*(?:cloud|clou|clog|clot)|(?:e|ei|hey|hei|hi|i)[ck]l(?:o|au|ou)[dt]e?)\s*[,.!?:;-]+\s*/iu;
+// L'iPhone in italiano scrive «iCloud» quando sente «Hey Claude», quasi sempre. All'inizio di una frase chiama, se dopo non viene
+// quello che si dice di iCloud davvero («iCloud è pieno»).
+const ICLOUD = /^[^\p{L}\p{N}]*(?:(?:e|è|ai|a|il|ah|ciao|senti)[\s,.!-]+)?i[\s-]?cloud\b(?!\s+(?:è|e|ha|non|era|sta|drive|foto|pieno|piena|di|del|della|dell|da|dal|per|con|su|si|mi|costa|plus|family|gratis)(?![\p{L}\p{N}]))[\s,.!?:;-]*/iu;
 const WAIT_MS = 45000;
 const MAX = 400;
 
@@ -209,6 +216,7 @@ function after(heard, phrase) {
   if (phrase === DEFAULT_PHRASE) {
     let last = null;
     for (const match of heard.matchAll(CALL)) last = match;
+    last = last || DAVANTI.exec(heard) || ICLOUD.exec(heard);
     return last && heard.slice(last.index + last[0].length);
   }
   if (made.phrase !== phrase) made = { phrase, find: finder(phrase) };
