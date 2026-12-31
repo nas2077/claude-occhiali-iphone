@@ -107,11 +107,12 @@ $('#lum').oninput = e => { fetta(e.target); $('#l-dice').textContent = e.target.
 
 /* ---------- gli occhiali che girano ---------- */
 const giri = {}, cv = $('#gira canvas'), cx = cv.getContext('2d'); let ang = 10, vel = 0, preso = null, animo = 0;
-function carica() { const p = document.documentElement.dataset.tema === 'scuro' ? 's' : 'g'; if (giri[p]) return; giri[p] = Array.from({ length: 37 }, (_, i) => { const m = new Image(); m.onload = () => Math.round(ang) === i && disegna(); m.src = `foto/${p}${due(i)}.webp`; return m; }); }
+const lato = () => document.documentElement.dataset.tema === 'scuro' ? 's' : 'g';
+function carica() { const p = lato(); if (giri[p]) return; const m = giri[p] = new Image(); m.onload = disegna; m.src = `foto/giro-${p}.webp`; }
 function disegna() {
-  const s = giri[document.documentElement.dataset.tema === 'scuro' ? 's' : 'g']; if (!s) return;
-  const a = Math.max(0, Math.min(36, ang)), m = s[Math.round(a)]; if (!m.complete || !m.naturalWidth) return;
-  cx.clearRect(0, 0, cv.width, cv.height); const h = cv.width * m.naturalHeight / m.naturalWidth; cx.drawImage(m, 0, (cv.height - h) / 2, cv.width, h);
+  const m = giri[lato()]; if (!m?.complete || !m.naturalWidth) return;
+  const i = Math.round(Math.max(0, Math.min(36, ang))), w = m.naturalWidth / 5, h = m.naturalHeight / 8, H = cv.width * h / w;
+  cx.clearRect(0, 0, cv.width, cv.height); cx.drawImage(m, i % 5 * w, (i / 5 | 0) * h, w, h, 0, (cv.height - H) / 2, cv.width, H);
 }
 function giraDa(a) { ang = a; const da = a, t0 = performance.now(); if (fermo) { ang = 10; return disegna(); } const id = ++animo; (function f(t) { if (id !== animo) return; const k = Math.min(1, Math.max(0, (t - t0) / 1700)), e = 1 - (1 - k) ** 4; ang = da + (10 - da) * e * 1; disegna(); k < 1 && requestAnimationFrame(f); })(t0); }
 const gi = $('#gira');
@@ -134,7 +135,7 @@ const S = {
   modo: 'bici', via: false, m: 0, cam: null,
   pannello() {
     const m = modi[this.modo], arr = ora(new Date(Date.now() + m[1] * 6e4));
-    $('#sopra').innerHTML = `${ico('arrivo')}<div><b>Via Carroccio</b><span class="dim">Milano</span></div>`;
+    $('#sopra').innerHTML = `${ico('arrivo')}<div><b>Via Carroccio</b><span class="dim">Milano, mappa © OpenStreetMap</span></div>`;
     $('#sotto').innerHTML = `<div class="tempo"><strong>${m[0]}</strong><span class="dim">1,9 km, arrivi alle ${arr}</span></div><div class="scelta" role="group" aria-label="Mezzo" style="--k:${Object.keys(modi).indexOf(this.modo)}">${Object.keys(modi).map(k => `<button data-modo="${k}" aria-pressed="${k === this.modo}" style="display:flex;align-items:center;justify-content:center;gap:7px">${ico(k)}${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div><button class="pill" id="parti"><span>Parti</span>${ico('freccia')}</button>`;
   },
   misura() { const s = $('#schermo'); return [s.clientWidth, s.clientHeight]; },

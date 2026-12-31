@@ -12,8 +12,13 @@ for pre in 'gs':
     ims=[Image.open(f) for f in fs]
     if box is None:
         bb=[a.getchannel('A').getbbox() for a in ims]; c=max(b[2]-b[0] for b in bb)/2+6; box=(min(b[1] for b in bb)-6,max(b[3] for b in bb)+6)
+    F=None
     for i,a in enumerate(ims):
-        b=a.getchannel('A').getbbox(); m=(b[0]+b[2])/2; a=a.crop((round(m-c),box[0],round(m-c)+round(2*c),box[1])); salva(a.resize((900,round(900*a.height/a.width)),3),f'{pre}{i:02d}.webp',80)
+        b=a.getchannel('A').getbbox(); m=(b[0]+b[2])/2; a=a.crop((round(m-c),box[0],round(m-c)+round(2*c),box[1])); a=a.resize((800,round(800*a.height/a.width)),3)
+        if F is None: F=Image.new('RGBA',(800*5,a.height*8))
+        F.paste(a,(i%5*800,i//5*a.height))
+        if i==8: salva(a,f'{pre}08.webp',86)
+    salva(F,f'giro-{pre}.webp',82)
     print(pre,a.size)
 salva(Image.open(os.path.join(s,'eroechiaro.png')),'eroe-chiaro.webp',88); salva(Image.open(os.path.join(s,'eroescuro.png')).convert('RGB'),'eroe-scuro.webp',90)
 l=Image.open(os.path.join(s,'lente.png')); salva(l,'lente.webp',88)
