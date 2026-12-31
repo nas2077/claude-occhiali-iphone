@@ -99,7 +99,7 @@ struct PhoneSetupView: View {
         } header: {
             Text("Parlato in testo")
         } footer: {
-            Text("L'audio degli occhiali diventa testo su questo iPhone e non viene conservato. iOS chiede una volta se l'app può farlo, e poi se può aggiungere a Promemoria quello che vuoi ricordare. Il microfono dell'iPhone non si usa.")
+            Text("L'audio degli occhiali diventa testo su questo iPhone e non viene conservato. Il testo resta qui solo se accendi Giornata o premi Trascrivi. iOS chiede una volta se l'app può farlo, e poi se può aggiungere a Promemoria quello che vuoi ricordare. Il microfono dell'iPhone non si usa.")
         }
     }
 
@@ -131,7 +131,7 @@ struct PhoneSetupView: View {
     @ViewBuilder
     private var languagesSection: some View {
         Section {
-            ForEach(PhoneMind.tongues.keys.filter { $0 != "en" }.sorted { PhoneMind.name($0) < PhoneMind.name($1) }, id: \.self) { code in
+            ForEach(PhoneMind.tongues.keys.filter { $0 != "it" }.sorted { PhoneMind.name($0) < PhoneMind.name($1) }, id: \.self) { code in
                 TongueRow(code: code, speech: languages?.first { $0.id == PhoneMind.tongues[code] }?.state, listed: languages != nil, account: setup.usesAccount) {
                     languages = await OnPhoneSpeech.languages()
                 }
@@ -139,7 +139,7 @@ struct PhoneSetupView: View {
         } header: {
             Text("Traduzione")
         } footer: {
-            Text("Ogni lingua ha bisogno di due cose su questo telefono: trasformare il parlato in testo, e tradurlo. Vengono entrambe da Apple. Quello che Apple non sa tradurre viene chiesto al tuo fornitore di IA. Scegli la lingua nella scheda Occhiali, sotto \u{201C}Traduci sempre\u{201D}.")
+            Text("Ogni lingua ha bisogno di due cose su questo telefono: trasformare il parlato in testo, e tradurlo. Vengono entrambe da Apple. Quello che Apple non sa tradurre viene chiesto al tuo fornitore di IA. Scegli la lingua in App, Traduci.")
         }
     }
 }
@@ -188,7 +188,7 @@ private struct TongueRow: View {
         return hears + says
     }
 
-    private func look() async { words = await PhoneTranslation().state(from: code, to: "en") }
+    private func look() async { words = await PhoneTranslation().state(from: code, to: "it") }
 
     private func getSpeech() {
         guard let id = PhoneMind.tongues[code] else { return }
@@ -212,7 +212,7 @@ private struct TongueRow: View {
         var body: some View {
             Color.clear
                 .onChange(of: times) {
-                    if wanted == nil { wanted = .init(source: .init(identifier: code), target: .init(identifier: "en")) } else { wanted?.invalidate() }
+                    if wanted == nil { wanted = .init(source: .init(identifier: code), target: .init(identifier: "it")) } else { wanted?.invalidate() }
                 }
                 .translationTask(wanted) { @Sendable session in
                     try? await session.prepareTranslation()

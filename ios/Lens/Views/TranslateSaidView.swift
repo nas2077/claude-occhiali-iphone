@@ -8,7 +8,7 @@ struct TranslateSaidView: View {
 
     var body: some View {
         if let pair = said.pair {
-            Text(pair.isEmpty ? "In ascolto di una lingua" : "\(pair) \u{21C4} inglese")
+            Text(pair.isEmpty ? "In ascolto di una lingua" : "\(pair) \u{21C4} italiano")
                 .font(.footnote.weight(.semibold)).foregroundStyle(Theme.signal)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)

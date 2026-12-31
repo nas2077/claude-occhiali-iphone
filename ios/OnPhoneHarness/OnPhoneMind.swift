@@ -67,7 +67,7 @@ private struct Bench {
     let clock = Watch()
     let mind: PhoneMind
 
-    init(_ ai: PhoneFirst = PhoneFirst(account: client()), settings: PhoneMind.Settings = .init(), day: PhoneDay = .init(), translation: FakeTranslation = .init()) {
+    init(_ ai: PhoneFirst = PhoneFirst(account: client()), settings: PhoneMind.Settings = .init(language: "en-US"), day: PhoneDay = .init(), translation: FakeTranslation = .init()) {
         let (ears, clock) = (ears, clock)
         mind = PhoneMind(.init(recogniser: { _ in ears }, ai: { ai }, translation: translation, settings: { settings }, day: { day }, now: { clock.now }))
     }

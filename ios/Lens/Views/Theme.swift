@@ -1,34 +1,46 @@
 import SwiftUI
 import UIKit
 
-/// How Lens looks: the phone side of a green-on-black display, so it is dark, with one signal
-/// green, wide headings and readouts set like the glasses set theirs.
+/// L'aspetto scelto da Anas: bianco e nero, chiaro o scuro, poche parole. Il colore c'è solo dove dice qualcosa: verde se
+/// gli occhiali sono collegati, rosso se c'è un guaio. Quello che si vede sulla lente resta verde su nero, come dal vero.
 enum Theme {
-    static let ink = Color(red: 0.027, green: 0.035, blue: 0.039)
-    static let signal = Color(red: 0.36, green: 0.92, blue: 0.58)
-    static let deep = Color(red: 0.035, green: 0.36, blue: 0.20)
-    static let alarm = Color(red: 1.0, green: 0.38, blue: 0.34)
-    static let surface = Color.white.opacity(0.06)
-    static let line = Color.white.opacity(0.10)
-    static let dim = Color.white.opacity(0.60)
-
-    static let heading = Font.system(.title3, weight: .bold).width(.expanded)
-    static let label = Font.system(.subheadline, weight: .semibold).width(.expanded)
-    static func readout(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
-        .system(style, design: .monospaced, weight: weight)
+    private static func due(_ chiaro: UInt32, _ scuro: UInt32) -> Color {
+        func tinta(_ n: UInt32) -> UIColor { UIColor(red: CGFloat(n >> 16 & 255) / 255, green: CGFloat(n >> 8 & 255) / 255, blue: CGFloat(n & 255) / 255, alpha: 1) }
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? tinta(scuro) : tinta(chiaro) })
     }
 
-    /// Titles in the navigation bar are set wide, like the headings.
+    /// Il fondo delle pagine.
+    static let ink = due(0xECEAE9, 0x141418)
+    /// Le parole.
+    static let testo = due(0x161618, 0xF3F1F5)
+    /// Icone, tasti pieni e scelte fatte: lo stesso inchiostro delle parole.
+    static let signal = testo
+    /// Le parole sopra un tasto pieno.
+    static let sopra = due(0xF8F7F6, 0x161618)
+    static let ok = due(0x1F9D57, 0x4FD98A)
+    static let alarm = due(0xC8372D, 0xFF6157)
+    static let surface = due(0xF8F7F6, 0x242529)
+    static let line = due(0xE2E0DF, 0x34353B)
+    static let dim = due(0x6A6A70, 0xA3A2AA)
+    static let tacca = due(0xC9C7C6, 0x4A4B52)
+    static let deep = surface
+    /// Il verde della lente.
+    static let lente = Color(red: 0.385, green: 1, blue: 0.65)
+
+    static let titolo = Font.system(.largeTitle, weight: .semibold)
+    static let heading = Font.system(.title3, weight: .semibold)
+    static let label = Font.system(.headline, weight: .semibold)
+    static func readout(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font { .system(style, weight: weight).monospacedDigit() }
+
     @MainActor static func install() {
-        let large = UIFont.systemFont(ofSize: 34, weight: .bold, width: .expanded)
-        let small = UIFont.systemFont(ofSize: 16, weight: .semibold, width: .expanded)
+        let large = UIFont.systemFont(ofSize: 36, weight: .semibold), small = UIFont.systemFont(ofSize: 17, weight: .semibold)
         let open = UINavigationBarAppearance()
         open.configureWithTransparentBackground()
         let scrolled = UINavigationBarAppearance()
         scrolled.configureWithDefaultBackground()
         for look in [open, scrolled] {
-            look.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
-            look.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: small)]
+            look.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large), .kern: -1.2]
+            look.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: small), .kern: -0.2]
         }
         UINavigationBar.appearance().scrollEdgeAppearance = open
         UINavigationBar.appearance().standardAppearance = scrolled
@@ -36,21 +48,51 @@ enum Theme {
     }
 }
 
-/// What every screen sits on: near-black, lit faintly from the top corner.
-struct Backdrop: View {
-    @Environment(\.foldSide) private var side
+/// Chiaro, scuro, o come il telefono.
+enum Aspetto: String, CaseIterable {
+    case telefono, chiaro, scuro
+    static let chiave = "aspetto"
+    var schema: ColorScheme? { self == .chiaro ? .light : self == .scuro ? .dark : nil }
+    var nome: String { self == .chiaro ? "Chiaro" : self == .scuro ? "Scuro" : "Come il telefono" }
+}
+
+private struct ConAspetto: ViewModifier {
+    @AppStorage(Aspetto.chiave) private var scelto = Aspetto.telefono.rawValue
+    func body(content: Content) -> some View { content.preferredColorScheme(Aspetto(rawValue: scelto)?.schema) }
+}
+
+extension View {
+    func conAspetto() -> some View { modifier(ConAspetto()) }
+}
+
+/// La fila di tacche: la carica, la giornata, un percorso. `piene` conta da sinistra; `segno` è quella di adesso.
+struct Tacche: View {
+    var quante = 48
+    var piene = 0
+    var segno: Int?
+    var altezze: [Double]?
+    var alta: CGFloat = 26
 
     var body: some View {
-        ZStack {
-            Theme.ink
-            // With the phone open the light still comes from the one corner of the screen, so
-            // each pane draws its share of it and not a light of its own.
-            RadialGradient(colors: [Theme.signal.opacity(0.17), .clear],
-                           center: UnitPoint(x: side == .near ? 1.85 : side == .far ? 0.8 : 0.9, y: -0.05),
-                           startRadius: 0, endRadius: 460)
+        GeometryReader { spazio in
+            let passo = spazio.size.width / CGFloat(max(1, quante))
+            ForEach(0..<quante, id: \.self) { i in
+                let qui = i == segno, forza = altezze.map { $0.indices.contains(i) ? $0[i] : 0 }
+                let alto = qui ? alta : forza.map { alta * (0.24 + 0.7 * $0) } ?? alta * 0.62
+                Capsule()
+                    .fill(qui ? Theme.ok : (forza.map { $0 > 0 } ?? (i < piene)) ? Theme.testo : Theme.tacca)
+                    .frame(width: min(3, passo * 0.5), height: alto)
+                    .position(x: passo * (CGFloat(i) + 0.5), y: alta - alto / 2)
+            }
         }
-        .ignoresSafeArea()
+        .frame(height: alta)
+        .accessibilityHidden(true)
     }
+}
+
+/// Il fondo di ogni pagina.
+struct Backdrop: View {
+    var body: some View { Theme.ink.ignoresSafeArea() }
 }
 
 /// A scrolling screen of panels.
@@ -81,8 +123,8 @@ struct Panel<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.line))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .shadow(color: .black.opacity(0.05), radius: 14, y: 6)
     }
 }
 
@@ -94,8 +136,8 @@ struct GroupName: View {
     var body: some View {
         Text(text)
             .font(Theme.label)
-            .foregroundStyle(Theme.dim)
-            .padding(.top, 10)
+            .foregroundStyle(Theme.testo)
+            .padding(.top, 12)
             .padding(.leading, 6)
             .accessibilityAddTraits(.isHeader)
     }
@@ -123,7 +165,7 @@ struct RowLabel: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(.white)
+                Text(title).foregroundStyle(Theme.testo).fontWeight(.medium)
                 if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Theme.dim) }
             }
             .multilineTextAlignment(.leading)
@@ -146,8 +188,8 @@ struct SignalButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(.black)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(Theme.sopra)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .background(colour.opacity(enabled ? 1 : 0.35), in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -205,7 +247,7 @@ struct LensDisplay: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(moment.date, format: .dateTime.hour().minute())
-                        .font(.system(size: 52, weight: .light, design: .monospaced))
+                        .font(.system(size: 52, weight: .light, design: .default))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     Spacer(minLength: 12)
@@ -214,18 +256,18 @@ struct LensDisplay: View {
                 Text(moment.date, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(Theme.readout(.footnote))
                 Spacer(minLength: 10)
-                Rectangle().fill(Theme.signal.opacity(0.35)).frame(height: 1)
+                Rectangle().fill(Theme.lente.opacity(0.35)).frame(height: 1)
                 Text(next).font(Theme.readout(.footnote)).lineLimit(1).padding(.top, 8)
                 Text(foot).font(Theme.readout(.caption)).opacity(0.7).lineLimit(1)
             }
         }
-        .foregroundStyle(Theme.signal)
+        .foregroundStyle(Theme.lente)
         .padding(20)
         .frame(maxWidth: .infinity)
         .frame(height: 204)
         .background(.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.signal.opacity(live ? 0.45 : 0.18)))
-        .shadow(color: Theme.signal.opacity(live ? 0.28 : 0), radius: 28, y: 6)
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.lente.opacity(live ? 0.45 : 0.18)))
+        .shadow(color: Theme.lente.opacity(live ? 0.28 : 0), radius: 0)
         .opacity(live ? 1 : 0.5)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("La schermata degli occhiali. \(weather). \(next). \(foot)")

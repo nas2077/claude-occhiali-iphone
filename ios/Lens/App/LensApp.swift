@@ -56,6 +56,7 @@ struct LensApp: App {
         await PhoneMicrophone.shared.hold()
         // Listening that was on stays on across a restart or an update of Lens.
         ProactiveCards.shared.follow()
+        GiornataViva.shared.parti()
         MeetingRecorder.shared.keepListening()
         Crumbs.mark("opened")
         if UIApplication.shared.applicationState == .background { Crumbs.settled("opened in the background") }
@@ -72,7 +73,7 @@ struct LensApp: App {
     var body: some Scene {
         WindowGroup {
             if trouble {
-                OpeningTroubleView { trouble = false }.preferredColorScheme(.dark)
+                OpeningTroubleView { trouble = false }.conAspetto()
             } else {
                 app
             }
@@ -82,7 +83,7 @@ struct LensApp: App {
     private var app: some View {
             RootView()
                 .tint(Theme.signal)
-                .preferredColorScheme(.dark)
+                .conAspetto()
                 .environment(MeetingRecorder.shared)
                 .environment(DashboardFeed.shared)
                 .environment(GlassesLink.shared)
@@ -90,21 +91,9 @@ struct LensApp: App {
     }
 }
 
-/// The five tabs, and a bar above them while a route is running.
+/// Le cinque schede, e una barra in alto mentre si va da qualche parte.
 struct RootView: View {
-    enum Tab: Hashable { case record, drive, meetings, glasses, settings }
-
-    /// The first tab shown. Launching with `-startTab drive` (or meetings, glasses, settings)
-    /// opens there, which is how screenshots of each tab are taken in the simulator.
-    @State private var tab: Tab = {
-        switch UserDefaults.standard.string(forKey: "startTab") {
-        case "drive": .drive
-        case "meetings", "memory": .meetings
-        case "glasses": .glasses
-        case "settings": .settings
-        default: .record
-        }
-    }()
+    @State private var vai = Vai.shared
     @State private var navigator = Navigator.shared
     @State private var askRelay = RelayAddress.shouldAsk()
     @State private var consent = ListeningAsk.shared
@@ -114,34 +103,18 @@ struct RootView: View {
     private var alone: Bool { brain == BrainMode.phone.rawValue }
 
     var body: some View {
-        TabView(selection: $tab) {
-            RecordView()
-                .tabItem { Label("Registra", systemImage: "record.circle") }
-                .tag(Tab.record)
-            NavigateView()
-                .tabItem { Label("Naviga", systemImage: "car") }
-                .tag(Tab.drive)
-            // Made afresh when the first relay address is saved, so that they load.
-            Group {
-                if alone {
-                    NeedsRelayView(title: "Memoria", symbol: "calendar", words: "Con il solo telefono non si conserva niente di quello che si dice, quindi non c'è niente da rivedere. Con il tuo computer ogni giorno e ogni riunione vengono scritti qui.")
-                } else {
-                    MemoryView().id(relayAddress.isEmpty)
-                }
-            }
-                .tabItem { Label("Memoria", systemImage: "calendar") }
-                .tag(Tab.meetings)
-            GlassesView()
-                .id("\(relayAddress.isEmpty) \(alone)")
-                .tabItem { Label("Occhiali", systemImage: "eyeglasses") }
-                .tag(Tab.glasses)
-            SettingsView()
-                .tabItem { Label("Impostazioni", systemImage: "gearshape") }
-                .tag(Tab.settings)
+        TabView(selection: $vai.scheda) {
+            CasaView().tabItem { Label("Casa", systemImage: "eyeglasses") }.tag(Vai.Scheda.casa)
+            // Col computer i ricordi stanno là; da soli stanno su questo telefono.
+            Group { if alone { GiornataView() } else { MemoryView().id(relayAddress.isEmpty) } }
+                .tabItem { Label("Giornata", systemImage: "sun.horizon") }.tag(Vai.Scheda.giornata)
+            ClaudeView().tabItem { Label("Claude", systemImage: "sparkle") }.tag(Vai.Scheda.claude)
+            AppsView().tabItem { Label("App", systemImage: "square.grid.2x2") }.tag(Vai.Scheda.app)
+            RegolaView().tabItem { Label("Regola", systemImage: "slider.horizontal.3") }.tag(Vai.Scheda.regola)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             // A route under way is in sight from every tab but its own.
-            if navigator.running, tab != .drive { drivingBar }
+            if navigator.running, vai.scheda != .app || vai.app.last != .strada { drivingBar }
         }
         .mirrorMark()
         .sheet(isPresented: $askRelay, onDismiss: {
@@ -162,13 +135,12 @@ struct RootView: View {
             // An app file from Files or the share sheet: taken in, and its page shown.
             if link.isFileURL, link.pathExtension.lowercased() == "iodash" {
                 DashboardLibrary.shared.open(link)
-                tab = .glasses
+                vai.apri(.schermate)
                 return
             }
             if link.isFileURL {
                 HostedApps.shared.open(link)
-                HostedApps.shared.showPage = true
-                tab = .glasses
+                vai.apri(.mie)
                 return
             }
             // A compass calibration to put back: only after a yes (`FirstQuestions`).
@@ -178,7 +150,7 @@ struct RootView: View {
             }
             // A place shared to "Drive with Lens": show the Drive tab, where what happens next is said.
             guard let place = SharedPlace(link: link) else { return }
-            tab = .drive
+            vai.apri(.strada)
             Task { await Navigator.shared.start(place) }
         }
     }
@@ -186,14 +158,14 @@ struct RootView: View {
     private var drivingBar: some View {
         HStack(spacing: 12) {
             Button {
-                tab = .drive
+                vai.apri(.strada)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "location.north.line.fill").foregroundStyle(Theme.signal)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Verso \(navigator.destination)").font(.subheadline.weight(.semibold)).lineLimit(1)
                         if !navigator.toTurn.isEmpty {
-                            Text("\(navigator.toTurn), \(navigator.instruction)").font(Theme.readout(.caption)).lineLimit(1)
+                            Text("\(navigator.toTurn), \(navigator.instruction)").foregroundStyle(Theme.dim).font(Theme.readout(.caption)).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -208,7 +180,7 @@ struct RootView: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.testo)
         .padding(.leading, 16)
         .padding(.trailing, 6)
         .padding(.vertical, 4)

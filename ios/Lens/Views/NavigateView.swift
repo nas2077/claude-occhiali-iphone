@@ -11,27 +11,15 @@ struct NavigateView: View {
     @AppStorage(Navigator.casaKey) private var casa = ""
 
     var body: some View {
-        FoldSplit {
-            // Open: the route under way, or what Drive does, on the near side of the fold;
-            // choosing where to go is across it.
-            NavigationStack {
-                Screen {
-                    status
-                    if navigator.state == .idle { intro }
-                }
-                .navigationTitle("Guida")
-            }
-        } main: { open in
-            NavigationStack {
-                Screen {
-                    field
-                    if !open { status }
-                    choices(open: open)
-                    if !navigator.running { scelte }
-                }
-                .navigationTitle(open ? "Dove andiamo" : "Guida")
+        Screen {
+            if navigator.running { status } else {
+                field
+                status
+                choices(open: false)
+                scelte
             }
         }
+        .navigationTitle("Strada").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             places.refresh()
             navigator.warm()
@@ -174,33 +162,23 @@ struct NavigateView: View {
         }
     }
 
-    /// The route under way: the next turn large, the way the glasses show it.
+    /// La strada in corso, come la fanno vedere gli occhiali.
+    @ViewBuilder
     private var route: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Label(navigator.state == .arrived ? "Sei a destinazione" : "Verso \(navigator.destination)", systemImage: "location.north.line.fill")
-                .font(Theme.label)
-                .lineLimit(1)
-            Text(navigator.toTurn)
-                .font(.system(size: 60, weight: .light, design: .monospaced))
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-                .padding(.top, 10)
-            Text(navigator.instruction).font(.title3.weight(.semibold)).foregroundStyle(.white).padding(.top, 2)
-            Text(navigator.totals).font(Theme.readout(.footnote)).opacity(0.8).padding(.top, 10)
-            if !navigator.streets {
-                Text("Le vie intorno non arrivano: gli occhiali mostrano solo il percorso.")
-                    .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 6)
+        Lente {
+            HStack {
+                Text(navigator.state == .arrived ? "Sei arrivato" : "Verso \(navigator.destination)").lineLimit(1)
+                Spacer()
             }
-            Button("Termina percorso") { navigator.stop() }
-                .buttonStyle(QuietButton(colour: Theme.alarm))
-                .padding(.top, 18)
+            .font(.subheadline.weight(.medium)).opacity(0.65)
+            Text(navigator.toTurn).font(.system(size: 72, weight: .medium)).kerning(-2).minimumScaleFactor(0.5).lineLimit(1).padding(.top, 12)
+            Text(navigator.instruction).font(.title2.weight(.semibold))
+            Text(navigator.totals).font(.subheadline.monospacedDigit()).opacity(0.65).padding(.top, 14)
         }
-        .foregroundStyle(Theme.signal)
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.signal.opacity(0.45)))
-        .shadow(color: Theme.signal.opacity(0.25), radius: 28, y: 6)
+        if !navigator.streets {
+            Text("Le vie intorno non arrivano: gli occhiali mostrano solo il percorso.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+        }
+        Button("Fine del viaggio") { navigator.stop() }.buttonStyle(QuietButton(colour: Theme.alarm))
     }
 
     private var isWorking: Bool {

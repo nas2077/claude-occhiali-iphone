@@ -57,6 +57,10 @@ actor GlassesSession {
     /// The mirror's messages (`MirrorWire`). Ends when the link drops.
     nonisolated let mirror: AsyncStream<Data>
 
+    private let leggioSink: AsyncStream<LeggioWire.Risposta>.Continuation
+    /// Cosa chiede e dove è arrivato il testo che si legge sugli occhiali. Finisce col collegamento.
+    nonisolated let letture: AsyncStream<LeggioWire.Risposta>
+
     /// `phone` is six bytes that name this phone to the glasses.
     init(
         transport: any LinkTransport,
@@ -72,6 +76,7 @@ actor GlassesSession {
         (dashboardNews, dashboardSink) = AsyncStream.makeStream(of: DashboardWire.Half.self, bufferingPolicy: .bufferingNewest(8))
         (mirror, mirrorSink) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(256))
         (hosted, hostedSink) = AsyncStream.makeStream(of: HostedWire.Reply.self, bufferingPolicy: .bufferingNewest(64))
+        (letture, leggioSink) = AsyncStream.makeStream(of: LeggioWire.Risposta.self, bufferingPolicy: .bufferingNewest(32))
         (updateMessages, updateSink) = AsyncStream.makeStream(of: RNLink.Envelope.self)
     }
 
@@ -128,6 +133,8 @@ actor GlassesSession {
             } else if let half = DashboardWire.half(in: frame) {
                 // Something changed: stored, chosen in the glasses' own Settings, or switched off.
                 dashboardSink.yield(half)
+            } else if let risposta = LeggioWire.risposta(in: frame) {
+                leggioSink.yield(risposta)
             } else if let reply = HostedWire.reply(in: frame) {
                 hostedSink.yield(reply)
             }
@@ -151,6 +158,7 @@ actor GlassesSession {
         hostedSink.finish()
         dashboardSink.finish()
         mirrorSink.finish()
+        leggioSink.finish()
     }
 
     private func timedOut(_ id: Int) {
@@ -365,6 +373,29 @@ actor GlassesSession {
         guard let settings = OwnSettings(frame.payload) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
         return settings
     }
+
+    // MARK: Gesti, fila delle app, testi, ritorno a RayNeo (`Gesti.swift`)
+
+    func gesti(_ gesto: Gesto? = nil, _ azione: Azione = .solito, patience: Duration = .seconds(3)) async throws -> Gesti {
+        let frame = try await request(.system, Gesti.messaggio(gesto, azione), patience: patience) { frame in
+            frame.business == RNLink.Business.system.rawValue && Gesti(frame.payload) != nil
+        }
+        guard let gesti = Gesti(frame.payload) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
+        return gesti
+    }
+
+    func filaApp(_ fila: [VoceMenu]? = nil, patience: Duration = .seconds(3)) async throws -> [VoceMenu] {
+        let frame = try await request(.system, VoceMenu.messaggio(fila), patience: patience) { frame in
+            frame.business == RNLink.Business.system.rawValue && VoceMenu.fila(frame.payload) != nil
+        }
+        guard let adesso = VoceMenu.fila(frame.payload) else { throw RNLink.Failure("Gli occhiali non hanno risposto.") }
+        return adesso
+    }
+
+    func mandaTesto(_ messaggio: Data) async throws { try await post(.nativeApp, messaggio) }
+
+    /// Gli occhiali si riavviano subito nel sistema originale di RayNeo.
+    func tornaOriginale() async throws { try await post(.system, Gesti.tornaOriginale) }
 
     /// Ask the firmware-update service something and wait for its answer of the same kind.
     func update(kind: Int, json: String = "{}") async throws -> RNLink.Envelope {

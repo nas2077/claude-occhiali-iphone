@@ -196,7 +196,7 @@ struct MemoryView: View {
             Panel {
                 ForEach(Array(briefing.lines.enumerated()), id: \.offset) { index, line in
                     if index > 0 { Rule() }
-                    Text(line).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    Text(line).foregroundStyle(Theme.testo).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -236,7 +236,7 @@ struct MemoryView: View {
     private func aside(_ title: String, _ words: String) -> some View {
         Panel {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(Theme.label).foregroundStyle(.white)
+                Text(title).font(Theme.label).foregroundStyle(Theme.testo)
                 Text(words).font(.footnote).foregroundStyle(Theme.dim)
             }
         }
@@ -265,7 +265,7 @@ struct MemoryView: View {
             ForEach(Array(ahead.nudges.enumerated()), id: \.element.id) { index, nudge in
                 if index > 0 { Rule() }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(nudge.what).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    Text(nudge.what).foregroundStyle(Theme.testo).fixedSize(horizontal: false, vertical: true)
                     Text(since(nudge)).font(Theme.readout(.caption)).foregroundStyle(Theme.dim)
                     HStack(spacing: 10) {
                         Button("Fatto") { answer(nudge, .done) }
@@ -297,7 +297,7 @@ struct MemoryView: View {
                 Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                     .accessibilityLabel("Indietro")
                 Spacer()
-                Text(title).font(Theme.label).foregroundStyle(.white)
+                Text(title).font(Theme.label).foregroundStyle(Theme.testo)
                 Spacer()
                 Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
                     .accessibilityLabel("Avanti")
@@ -342,7 +342,7 @@ struct MemoryView: View {
             VStack(spacing: 4) {
                 Text("\(MemoryDates.calendar.component(.day, from: day))")
                     .font(Theme.readout(.callout, weight: selected || today ? .bold : .regular))
-                    .foregroundStyle(selected ? .black : ahead ? Theme.dim.opacity(0.5) : today ? Theme.signal : .white)
+                    .foregroundStyle(selected ? Theme.sopra : ahead ? Theme.dim.opacity(0.5) : today ? Theme.signal : Theme.testo)
                     .frame(width: 34, height: 34)
                     .background(selected ? Theme.signal : .clear, in: Circle())
                 Circle()
@@ -398,7 +398,7 @@ struct MemoryView: View {
                 ProgressView().tint(Theme.signal)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Sto riassumendo \(scope.articolo)")
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.testo)
                     Text("La prima volta ci vuole fino a un minuto. Poi si apre subito.")
                         .font(.footnote).foregroundStyle(Theme.dim)
                 }
@@ -409,8 +409,8 @@ struct MemoryView: View {
     private var nothing: some View {
         Panel {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Niente di registrato").font(Theme.label).foregroundStyle(.white)
-                Text("Registra una riunione, o accendi l’ascolto di tutto il giorno nella scheda Registra. Il riassunto del giorno compare qui: di cosa si è parlato, cosa hai detto di fare, cosa hanno detto di fare gli altri e chi c’era. I giorni col puntino hanno qualcosa.")
+                Text("Niente di registrato").font(Theme.label).foregroundStyle(Theme.testo)
+                Text("Registra una riunione, o accendi l’ascolto di tutto il giorno nella scheda Claude. Il riassunto del giorno compare qui: di cosa si è parlato, cosa hai detto di fare, cosa hanno detto di fare gli altri e chi c’era. I giorni col puntino hanno qualcosa.")
                     .font(.footnote).foregroundStyle(Theme.dim)
             }
         }
@@ -561,10 +561,10 @@ struct MemoryDigestView: View {
         Panel {
             Text(digest.headline)
                 .font(Theme.heading)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.testo)
                 .fixedSize(horizontal: false, vertical: true)
             Text(digest.brief)
-                .foregroundStyle(.white.opacity(0.86))
+                .foregroundStyle(Theme.testo.opacity(0.86))
                 .lineSpacing(3)
                 .padding(.top, 10)
                 .fixedSize(horizontal: false, vertical: true)
@@ -583,12 +583,12 @@ struct MemoryDigestView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Text("\(item.number)")
                             .font(Theme.readout(.callout, weight: .bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Theme.sopra)
                             .frame(width: 28, height: 28)
                             .background(Theme.signal, in: Circle())
                             .accessibilityLabel("Numero \(item.number)")
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(item.need.what).font(.body.weight(.semibold)).foregroundStyle(.white)
+                            Text(item.need.what).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                                 .fixedSize(horizontal: false, vertical: true)
                             if !item.need.why.isEmpty {
                                 Text(item.need.why).font(.subheadline).foregroundStyle(Theme.dim)
@@ -612,7 +612,7 @@ struct MemoryDigestView: View {
             Panel {
                 rows(work) { item in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.what).font(.body.weight(.semibold)).foregroundStyle(.white)
+                        Text(item.what).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(item.state).font(.subheadline).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
@@ -650,7 +650,7 @@ struct MemoryDigestView: View {
                 rows(digest.others) { item in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.who).font(Theme.label).foregroundStyle(Theme.signal)
-                        Text(item.task).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                        Text(item.task).foregroundStyle(Theme.testo).fixedSize(horizontal: false, vertical: true)
                         if !item.due.isEmpty { Text(item.due).font(Theme.readout(.caption)).foregroundStyle(Theme.dim) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -669,7 +669,7 @@ struct MemoryDigestView: View {
                         Text(item.etichetta)
                             .font(Theme.readout(.caption2, weight: .semibold))
                             .foregroundStyle(item.kind == "risk" ? Theme.alarm : Theme.signal)
-                        Text(item.text).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                        Text(item.text).foregroundStyle(Theme.testo).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -688,7 +688,7 @@ struct MemoryDigestView: View {
                             .background(Theme.deep.opacity(0.55), in: Circle())
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(person.name).font(.body.weight(.semibold)).foregroundStyle(.white)
+                            Text(person.name).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                             Text(person.note).font(.subheadline).foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -709,7 +709,7 @@ struct MemoryDigestView: View {
             Panel {
                 rows(digest.threads) { thread in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(thread.title).font(.body.weight(.semibold)).foregroundStyle(.white)
+                        Text(thread.title).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                         Text(thread.state).font(.subheadline).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -726,7 +726,7 @@ struct MemoryDigestView: View {
                         Text(moment.time).font(Theme.readout(.subheadline)).foregroundStyle(Theme.signal)
                             .frame(width: 52, alignment: .leading)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(moment.title).font(.body.weight(.semibold)).foregroundStyle(.white)
+                            Text(moment.title).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                             Text(moment.gist).font(.subheadline).foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -768,7 +768,7 @@ struct MemoryDigestView: View {
                 .padding(.top, 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                Text(title).foregroundStyle(Theme.testo).fixedSize(horizontal: false, vertical: true)
                 if !detail.isEmpty { Text(detail).font(Theme.readout(.caption)).foregroundStyle(Theme.dim) }
             }
         }

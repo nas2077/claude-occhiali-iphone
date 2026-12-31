@@ -210,8 +210,9 @@ final class PhoneMicrophone: GlassesVoice {
         sayUntil = .now
         saying += 1
         TranslateSaid.shared.clear()
+        TranslateSaid.shared.comincia()
         let from = Self.spokenLanguage
-        if BrainMode.isPhone, from == "auto" { throw RNLink.Failure(PhoneMind.pickLanguage) }
+        if BrainMode.isPhone, from == "auto" { TranslateSaid.shared.finisci(); throw RNLink.Failure(PhoneMind.pickLanguage) }
         let say = TranslateSaid.asked(for: from)
         // Left to the desktop, the pair is worked out and kept for this run of Translate.
         let auto = from == "auto"
@@ -239,6 +240,7 @@ final class PhoneMicrophone: GlassesVoice {
                     self.draftShown = order
                     self.shownSentence = number
                     self.draftText = result.english
+                    TranslateSaid.shared.riga(result.heard, result.english, numero: number)
                     // The finished line before it stays in front for as long as the lens has room for both.
                     if self.carriedBefore != number || self.carried.count + 1 + result.english.count > Self.lensHolds {
                         self.carried = ""
@@ -286,11 +288,12 @@ final class PhoneMicrophone: GlassesVoice {
                             self.carried = ""
                             self.draftText = ""
                             self.sayUntil = .now + .seconds(3)
-                            line("Dillo in inglese per sentirlo in \(pair)", TranslateSaid.lens(pair))
+                            line("Dillo in italiano per sentirlo in \(pair)", TranslateSaid.lens(pair))
                             return
                         }
                     }
                     guard !result.english.isEmpty else { return }
+                    TranslateSaid.shared.riga(result.heard, result.native ?? result.english, numero: number)
                     if result.spoken == "en", result.native != nil, say || auto {
                         // The wearer's own sentence, to say in the other language. It takes the
                         // lens whatever is there, a screen at a time when it is long, and the
@@ -347,6 +350,7 @@ final class PhoneMicrophone: GlassesVoice {
         running.cancel()
         await running.value
         translation = nil
+        TranslateSaid.shared.finisci()
         release()
         matchCards()
     }

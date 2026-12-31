@@ -13,38 +13,14 @@ struct RecordView: View {
     private var alone: Bool { brain == BrainMode.phone.rawValue }
 
     var body: some View {
-        FoldSplit {
-            // Open: what is going on, the cards and the control, on the near side of the fold.
-            NavigationStack {
-                Screen {
-                    status(open: true)
-                    timersPanel
-                    cardsPanel
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !alone { RecordControl() } }
-                .navigationTitle("Registra")
-            }
-        } main: { open in
-            NavigationStack {
-                Screen {
-                    if open {
-                        heardPane
-                    } else {
-                        status(open: false)
-                        timersPanel
-                        cardsPanel
-                    }
-                }
-                .task { await VoiceBook.shared.load() }
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !open, !alone { RecordControl() } }
-                .navigationTitle(open ? "Sentito" : "Registra")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink { AskView() } label: { Label("Chiedi", systemImage: "sparkles") }
-                    }
-                }
-            }
+        Screen {
+            status(open: false)
+            timersPanel
+            cardsPanel
         }
+        .task { await VoiceBook.shared.load() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !alone { RecordControl() } }
+        .navigationTitle("Riunioni").navigationBarTitleDisplayMode(.inline)
     }
 
     /// What Lens is doing now. Open, the write-up that is ready and what was heard are across
@@ -89,43 +65,6 @@ struct RecordView: View {
                 Panel { RowLabel(symbol: "doc.text", title: meeting.title, detail: "Il riassunto è pronto") }
             }
             .buttonStyle(.plain)
-        }
-    }
-
-    /// The far side of an open phone: what has been heard, newest first so the latest is in
-    /// sight without scrolling, and the notes made of a meeting so far.
-    @ViewBuilder
-    private var heardPane: some View {
-        let live = recorder.phase == .recording || recorder.phase == .finishing
-        if !live { finishedLink }
-        if live, !recorder.heard.isEmpty {
-            Panel {
-                Text("Sentito finora").font(Theme.label).foregroundStyle(Theme.dim)
-                ForEach(Array(recorder.heard.enumerated().reversed()), id: \.offset) { index, line in
-                    Text(line)
-                        .font(.callout)
-                        .foregroundStyle(index == recorder.heard.count - 1 ? .white : Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                }
-            }
-            if !recorder.ambient, recorder.notes.count > 1 {
-                GroupName("Appunti finora")
-                Panel {
-                    // The latest is beside the clock; these are the ones before it.
-                    ForEach(Array(recorder.notes.dropLast().reversed().enumerated()), id: \.offset) { index, note in
-                        if index > 0 { Rule() }
-                        Text(note.text).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        } else {
-            Panel {
-                Text("Sentito finora").font(Theme.label).foregroundStyle(Theme.dim)
-                Text(live ? "Ancora niente. Le parole compaiono qui man mano che vengono riconosciute."
-                          : "Quello che viene detto compare qui mentre registri una riunione o l’app ascolta.")
-                    .font(.callout).foregroundStyle(Theme.dim).padding(.top, 6)
-            }
         }
     }
 
@@ -318,9 +257,9 @@ private struct RecordControl: View {
                     Circle().fill(on ? Theme.alarm : Theme.signal).frame(width: 96, height: 96)
                         .shadow(color: (on ? Theme.alarm : Theme.signal).opacity(0.45), radius: 22)
                     if busy {
-                        ProgressView().tint(.black)
+                        ProgressView().tint(Theme.sopra)
                     } else {
-                        Image(systemName: on ? "stop.fill" : "mic.fill").font(.system(size: 34, weight: .semibold)).foregroundStyle(.black)
+                        Image(systemName: on ? "stop.fill" : "mic.fill").font(.system(size: 34, weight: .semibold)).foregroundStyle(Theme.sopra)
                     }
                 }
             }
@@ -355,60 +294,6 @@ private struct RecordControl: View {
                 return
             }
             withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { beat = true }
-        }
-    }
-}
-
-// MARK: Ask
-
-struct AskView: View {
-    @State private var question = ""
-    @State private var answer = ""
-    @State private var problem: String?
-    @State private var busy = false
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        Group {
-            Form {
-                Section {
-                    TextField("Chiedi quello che vuoi", text: $question, axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused($focused)
-                        .submitLabel(.send)
-                        .onSubmit(send)
-                    Button(action: send) {
-                        if busy { ProgressView().accessibilityLabel("Chiedo") } else { Text("Chiedi") }
-                    }
-                    .disabled(busy || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                if !answer.isEmpty {
-                    Section("Risposta") { Text(answer).textSelection(.enabled) }
-                }
-                if let problem {
-                    Section { ProblemBanner(text: problem) }
-                }
-            }
-            .onBackdrop()
-            .navigationTitle("Chiedi")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private func send() {
-        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy else { return }
-        focused = false
-        busy = true
-        problem = nil
-        Task {
-            defer { busy = false }
-            do {
-                guard let brain = Brain.current else { throw RelayError.badURL }
-                answer = try await brain.ask(text)
-            } catch {
-                problem = RelayCall.problem(error)
-            }
         }
     }
 }
@@ -638,39 +523,24 @@ struct SettingsView: View {
     }()
 
     var body: some View {
-        FoldSplit {
-            // Open: what Lens is connected to and what it sends, on the near side of the fold.
-            NavigationStack {
-                Form {
-                    desktopSection
-                    dashboardSection
-                }
-                .onBackdrop()
-                .navigationTitle("Impostazioni")
+        Form {
+            desktopSection
+            if !alone {
+                meetingsSection
+                dashboardSection
+                broughtSection
+                peopleSection
             }
-        } main: { open in
-            NavigationStack {
-                Form {
-                    if !open { desktopSection }
-                    if !alone { meetingsSection }
-                    WakePhraseSection()
-                    if !open { dashboardSection }
-                    if !alone {
-                        broughtSection
-                        peopleSection
-                    }
-                    termsSection
-                    shortcutsSection
-                    privacySection
-                }
-                .onBackdrop()
-                .navigationTitle(open ? "Scelte" : "Impostazioni")
-                .navigationDestination(isPresented: $showVoices) { VoicesView() }
-                // Again when Lens is set to work with the other: each has its own list.
-                .task(id: alone) {
-                    if let loaded = try? await Brain.current?.vocabulary() { terms = loaded.joined(separator: "\n") }
-                }
-            }
+            termsSection
+            shortcutsSection
+            privacySection
+        }
+        .onBackdrop()
+        .navigationTitle("Avanzate").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showVoices) { VoicesView() }
+        // Again when Lens is set to work with the other: each has its own list.
+        .task(id: alone) {
+            if let loaded = try? await Brain.current?.vocabulary() { terms = loaded.joined(separator: "\n") }
         }
     }
 
@@ -755,7 +625,7 @@ struct SettingsView: View {
                 showVoices = true
             } label: {
                 HStack {
-                    Text("Voci").foregroundStyle(.white)
+                    Text("Voci").foregroundStyle(Theme.testo)
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
                         .accessibilityHidden(true)

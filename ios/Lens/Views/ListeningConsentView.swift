@@ -38,14 +38,14 @@ struct ListeningWords: View {
             point("eyeglasses", "L'app ascolta dal microfono degli occhiali. Non usa mai il microfono di questo iPhone, quindi iOS non mostra il segnale del microfono.")
             point("person.2", "Sente te e le persone intorno a te. Avvisale, o chiedi il permesso, dove la legge lo richiede.")
             if alone {
-                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. Non si conservano né l'audio né il testo.")
+                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. L'audio non si conserva mai. Il testo resta su questo iPhone solo se accendi Giornata o premi Trascrivi, e Claude ne scrive il riassunto.")
                 point("arrow.up.forward", "Dove va il testo: \(PhoneBrain.shared.setup.goes) \(alonePart)")
             } else {
             point("desktopcomputer", "L'audio va al tuo computer, al tuo programma. Lì diventa testo e non viene conservato. Il testo resta lì.")
             point("arrow.up.forward", provider)
             }
             point("hand.raised", "Chi ha fatto l'app non riceve niente e non conserva niente.")
-            point("pause.circle", "Va avanti, anche col telefono bloccato, finché non premi Pausa. Pausa è nella scheda Registra e sugli occhiali. \u{201C}Ascolta tutto il giorno\u{201D} nella scheda Registra lo spegne.")
+            point("pause.circle", "Va avanti, anche col telefono bloccato, finché non premi Pausa. Pausa è nella scheda Claude e sugli occhiali. L'interruttore nella scheda Claude lo spegne.")
         }
         .task(id: relayAddress) {
             await WakePhrase.shared.learnName()
@@ -95,7 +95,7 @@ struct ListeningConsentView: View {
                 VStack(spacing: 10) {
                     Button("Inizia ad ascoltare") { ListeningAsk.shared.agree() }.buttonStyle(SignalButton())
                     Button("Non ora") { dismiss() }.buttonStyle(QuietButton())
-                    Text("Non si ascolta niente finché non accetti. Puoi avviarlo più tardi nella scheda Registra.")
+                    Text("Non si ascolta niente finché non accetti. Puoi avviarlo più tardi nella scheda Claude.")
                         .font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 18).padding(.vertical, 12)

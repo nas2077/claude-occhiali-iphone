@@ -1,0 +1,307 @@
+import SwiftUI
+
+/// Come sta l'immagine e quando si accende: letto dagli occhiali e mandato mentre si muove il cursore.
+@MainActor @Observable
+final class Schermo {
+    static let shared = Schermo()
+    var immagine: GlassesLink.Picture?
+    var scelte = GlassesSettings()
+    var problema: String?
+    @ObservationIgnored private var salva = false
+    @ObservationIgnored private var ancora = false
+
+    func leggi() async {
+        let link = GlassesLink.shared
+        problema = nil
+        guard link.connected else { return immagine = nil }
+        if let adesso = try? await link.readSettings() { scelte = adesso }
+        immagine = try? await link.readPicture()
+    }
+
+    func manda() {
+        guard GlassesLink.shared.connected else { return }
+        guard !salva else { return ancora = true }
+        salva = true
+        Task {
+            repeat {
+                ancora = false
+                problema = nil
+                do { (scelte, immagine) = try await GlassesLink.shared.write(scelte, picture: immagine) } catch { problema = error.localizedDescription }
+            } while ancora
+            salva = false
+        }
+    }
+}
+
+struct RegolaView: View {
+    @State private var vai = Vai.shared
+    @State private var link = GlassesLink.shared
+
+    var body: some View {
+        @Bindable var vai = vai
+        NavigationStack(path: $vai.regola) {
+            Screen {
+                Button { vai.regola = [.occhiali] } label: {
+                    Panel {
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("RayNeo iO").font(.title2.weight(.semibold)).foregroundStyle(Theme.testo)
+                                Text(link.connected ? [link.firmware, link.battery.map { "\($0)%" }].compactMap { $0 }.joined(separator: ", ") : "Non collegati").font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 0)
+                            Lato().frame(width: 132)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
+                .buttonStyle(.plain)
+                gruppo([(.schermo, "Luce, altezza, distanza, alza la testa"), (.gesti, "Cosa fanno rotella e tempia"), (.voce, "Come lo chiami e cosa ascolta")])
+                gruppo([(.dati, "Calendario, meteo, promemoria"), (.avvisi, "Le notifiche del telefono"), (.aspetto, nil)])
+                gruppo([(.avanzate, "Claude, lingue, nomi, privacy")])
+            }
+            .navigationTitle("Regola")
+            .conPagine()
+        }
+    }
+
+    private func gruppo(_ voci: [(pagina: Vai.Pagina, sotto: String?)]) -> some View {
+        Panel {
+            ForEach(voci, id: \.pagina) { voce in
+                if voce.pagina != voci.first?.pagina { Rule() }
+                NavigationLink(value: voce.pagina) { RowLabel(symbol: voce.pagina.segno, title: voce.pagina.nome, detail: voce.sotto ?? "") }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Gli occhiali di profilo.
+private struct Lato: View {
+    @Environment(\.colorScheme) private var schema
+    var body: some View { if let foto = Foto.una(schema == .dark ? "lato-s" : "lato-g") { Image(uiImage: foto).resizable().scaledToFit().accessibilityHidden(true) } }
+}
+
+struct SchermoView: View {
+    @State private var link = GlassesLink.shared
+    @State private var schermo = Schermo.shared
+
+    var body: some View {
+        Screen {
+            if let problema = schermo.problema { Panel { ProblemBanner(text: problema) { Task { await schermo.leggi() } } } }
+            if let adesso = schermo.immagine {
+                prova(adesso)
+                Panel {
+                    NamedSlider(title: "Luce", value: Binding(get: { Double(adesso.brightness) }, set: { schermo.immagine?.brightness = Int($0.rounded()) }), range: 10...255,
+                                shown: "\(Int((Double(adesso.brightness) / 255 * 100).rounded()))%", low: "sun.min", high: "sun.max", done: schermo.manda)
+                    if let riga = adesso.row {
+                        Rule()
+                        NamedSlider(title: "Altezza", value: Binding(get: { Double(60 - riga) }, set: { schermo.immagine?.row = 60 - Int($0.rounded()) }), range: 0...60, step: 2,
+                                    shown: riga > 40 ? "bassa" : riga < 20 ? "alta" : "al centro", low: "arrow.down.to.line", high: "arrow.up.to.line", done: schermo.manda)
+                    }
+                    Rule()
+                    Text("Distanza").padding(.bottom, 10)
+                    Linguette(scelta: Binding(get: { adesso.distance }, set: { schermo.immagine?.distance = $0; schermo.manda() }), voci: [(0, "1,5 metri"), (1, "2,5 metri"), (2, "5 metri")])
+                }
+                testa
+            } else {
+                Text(link.connected ? "Leggo gli occhiali" : "Collega gli occhiali per regolare lo schermo.").foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(.vertical, 60)
+                if !link.connected { testa.opacity(0.4).allowsHitTesting(false) }
+            }
+        }
+        .navigationTitle("Schermo").navigationBarTitleDisplayMode(.inline)
+        .task(id: link.connected) { await schermo.leggi() }
+    }
+
+    /// La lente com'è adesso: più luce, più verde; più in alto, più su.
+    private func prova(_ adesso: GlassesLink.Picture) -> some View {
+        let luce = 0.25 + 0.75 * Double(adesso.brightness) / 255
+        return ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.black)
+            VStack(alignment: .leading, spacing: 2) {
+                TimelineView(.everyMinute) { ora in Text(ora.date, format: .dateTime.hour().minute()).font(.system(size: 46, weight: .medium).monospacedDigit()).kerning(-1.5) }
+                Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "it_IT"))).font(.footnote.weight(.medium))
+            }
+            .foregroundStyle(Theme.lente.opacity(luce))
+            .scaleEffect([1.12, 1, 0.84][min(2, max(0, adesso.distance))])
+            .offset(y: adesso.row.map { (Double($0) - 30) * 0.8 } ?? 0)
+            .animation(.spring(duration: 0.4), value: adesso)
+        }
+        .frame(height: 168).accessibilityHidden(true)
+    }
+
+    private var testa: some View {
+        Panel {
+            Text("Alza la testa").font(.title3.weight(.semibold))
+            Text("e la lente si accende").foregroundStyle(Theme.dim)
+            Profilo(gradi: Double(schermo.scelte.headUpAngle)).frame(height: 170).padding(.vertical, 8)
+            NamedSlider(title: "Angolo", value: Binding(get: { Double(schermo.scelte.headUpAngle) }, set: { schermo.scelte.headUpAngle = Int($0.rounded()) }), range: 0...60,
+                        shown: "\(schermo.scelte.headUpAngle)°", low: "arrow.right", high: "arrow.up.right", done: schermo.manda)
+        }
+    }
+}
+
+/// Gli occhiali di profilo che si alzano fino all'angolo scelto, sull'arco dei gradi.
+private struct Profilo: View {
+    let gradi: Double
+
+    var body: some View {
+        GeometryReader { spazio in
+            let perno = CGPoint(x: spazio.size.width * 0.12, y: spazio.size.height * 0.86), raggio = min(spazio.size.width * 0.8, spazio.size.height * 1.05)
+            Canvas { tela, _ in
+                for grado in stride(from: 0, through: 60, by: 5) {
+                    let a = Double(grado) * .pi / 180, lungo: CGFloat = grado % 15 == 0 ? 14 : 8
+                    var tacca = Path()
+                    tacca.move(to: CGPoint(x: perno.x + cos(a) * raggio, y: perno.y - sin(a) * raggio))
+                    tacca.addLine(to: CGPoint(x: perno.x + cos(a) * (raggio + lungo), y: perno.y - sin(a) * (raggio + lungo)))
+                    tela.stroke(tacca, with: .color(Double(grado) <= gradi ? Theme.testo : Theme.tacca), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
+            }
+            Lato()
+                .frame(width: raggio * 0.86)
+                .rotationEffect(.degrees(-gradi), anchor: UnitPoint(x: 0, y: 0.5))
+                .position(x: perno.x + raggio * 0.43, y: perno.y)
+                .animation(.spring(duration: 0.5, bounce: 0.2), value: gradi)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct GestiView: View {
+    @State private var link = GlassesLink.shared
+    @State private var problema: String?
+
+    var body: some View {
+        Screen {
+            if let problema { Panel { ProblemBanner(text: problema) } }
+            let gesti = link.gesti ?? Gesti()
+            GroupName("Sulla schermata dell’ora")
+            Panel {
+                ForEach([Gesto.gira, .clic, .lungo]) { gesto in
+                    if gesto != .gira { Rule() }
+                    riga(gesto, gesti)
+                }
+            }
+            GroupName("Sempre, anche a schermo spento")
+            Panel {
+                riga(.doppio, gesti)
+                Rule()
+                riga(.tempia, gesti)
+            }
+            Text(link.gesti != nil ? "Dentro un’app la rotella resta sua, e tenerla premuta porta sempre fuori." : link.connected ? "Per cambiarli serve l’ultima versione del nostro sistema: Regola, Occhiali." : "Collega gli occhiali per cambiarli.")
+                .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+            if link.gesti != nil, link.gesti != Gesti() {
+                Button("Rimetti quelli di prima") { for gesto in Gesto.allCases { cambia(gesto, .solito) } }.buttonStyle(QuietButton())
+            }
+            OwnSettingsSection { problema = $0 }
+        }
+        .navigationTitle("Gesti").navigationBarTitleDisplayMode(.inline)
+        .task(id: link.connected) { await link.leggiGesti(); await link.readOwnSettings() }
+    }
+
+    private func riga(_ gesto: Gesto, _ gesti: Gesti) -> some View {
+        RigaScelta(titolo: gesto.nome, scelta: Binding(get: { gesti[gesto] }, set: { cambia(gesto, $0) }), voci: gesto.scelte.map { ($0, $0.nome(per: gesto), $0.segno) })
+            .disabled(link.gesti == nil).opacity(link.gesti == nil ? 0.5 : 1)
+    }
+
+    private func cambia(_ gesto: Gesto, _ azione: Azione) {
+        problema = nil
+        Task { do { try await link.cambia(gesto, in: azione) } catch { problema = error.localizedDescription } }
+    }
+}
+
+struct VoceView: View {
+    @State private var link = GlassesLink.shared
+    @State private var schede = ProactiveCards.shared
+
+    var body: some View {
+        Form {
+            WakePhraseSection()
+            Section {
+                Toggle("Ascolta la frase", isOn: Binding(get: { schede.on }, set: { acceso in if acceso { schede.switchOn() } else { schede.on = false } }))
+                Toggle("Manda solo se premo", isOn: Binding(get: { link.confirmBeforeSending }, set: { link.confirmBeforeSending = $0 }))
+            } footer: { Text(link.confirmBeforeSending ? "Quello che dici aspetta sulla lente finché non premi la rotella." : "Quello che dici parte dopo tre secondi. Gira la rotella per annullare.") }
+            Section { NavigationLink("Cosa fa l’ascolto") { ListeningReadView() } }
+        }
+        .onBackdrop()
+        .navigationTitle("Voce").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct AspettoView: View {
+    @AppStorage(Aspetto.chiave) private var scelto = Aspetto.telefono.rawValue
+
+    var body: some View {
+        Screen {
+            OcchialiCheGirano().padding(.vertical, 30)
+            Linguette(scelta: $scelto, voci: [(Aspetto.telefono.rawValue, "Automatico"), (Aspetto.chiaro.rawValue, "Chiaro"), (Aspetto.scuro.rawValue, "Scuro")])
+        }
+        .navigationTitle("Aspetto").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Il modello, il sistema che hanno dentro e come si torna a quello di RayNeo.
+struct OcchialiView: View {
+    @State private var link = GlassesLink.shared
+    @State private var chiede = false
+    @State private var torna = false
+    @State private var problema: String?
+    private var nostro: Bool { StockVersion(link.firmware ?? "") == .custom }
+
+    var body: some View {
+        Screen {
+            OcchialiCheGirano().padding(.vertical, 18)
+            Panel {
+                dato("Modello", "RayNeo iO")
+                Rule()
+                dato("Sistema", link.connected ? link.firmware ?? "Lo leggo" : "Non collegati")
+                Rule()
+                dato("Carica", link.battery.map { link.connected ? "\($0)%" : "" } ?? "")
+                Rule()
+                Toggle("Collegali a questo telefono", isOn: Binding(get: { link.enabled }, set: { link.enabled = $0 })).fontWeight(.medium)
+            }
+            Panel {
+                NavigationLink(value: Vai.Pagina.sistema) { RowLabel(symbol: "arrow.down.circle", title: nostro ? "Aggiorna il nostro sistema" : "Metti il nostro sistema", detail: nostro ? "" : "Una volta sola, con gli occhiali in carica") }.buttonStyle(.plain)
+                Rule()
+                NavigationLink(value: Vai.Pagina.manutenzione) { RowLabel(symbol: "wrench.and.screwdriver", title: "Manutenzione", detail: "Copia di sicurezza, bussola, memoria") }.buttonStyle(.plain)
+            }
+            if let problema { Panel { ProblemBanner(text: problema) } }
+            if nostro {
+                Button(torna ? "Si riavviano con il sistema di RayNeo" : "Torna al sistema di RayNeo") { chiede = true }.buttonStyle(QuietButton(colour: Theme.alarm)).disabled(!link.connected || torna)
+                Text("Il sistema originale è rimasto negli occhiali, intatto. Si riavviano e riparte lui.").font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+            }
+        }
+        .navigationTitle("Occhiali").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Tornare al sistema originale di RayNeo? Quest’app smette di comandarli finché non rimetti il nostro.", isPresented: $chiede, titleVisibility: .visible) {
+            Button("Torna a RayNeo", role: .destructive) {
+                torna = true
+                Task { do { try await link.tornaOriginale() } catch { (problema, torna) = (error.localizedDescription, false) } }
+            }
+        }
+        .onChange(of: link.connected) { _, ora in if ora { torna = false } }
+    }
+
+    private func dato(_ nome: String, _ valore: String) -> some View {
+        HStack { Text(nome).fontWeight(.medium); Spacer(minLength: 12); Text(valore).foregroundStyle(Theme.dim).multilineTextAlignment(.trailing) }.frame(minHeight: 32).accessibilityElement(children: .combine)
+    }
+}
+
+/// Quello che il telefono dà agli occhiali per la schermata.
+struct DatiView: View {
+    @State private var feed = DashboardFeed.shared
+
+    var body: some View {
+        Screen {
+            Panel {
+                Toggle("Calendario", isOn: Binding(get: { feed.calendarEnabled }, set: { si in Task { await feed.setCalendar(si) } }))
+                Rule()
+                Toggle("Meteo", isOn: Binding(get: { feed.weatherEnabled }, set: { si in Task { await feed.setWeather(si) } }))
+                Rule()
+                Toggle("Quando partire per il prossimo impegno", isOn: Binding(get: { feed.travelEnabled }, set: { si in Task { await feed.setTravel(si) } }))
+            }
+            .fontWeight(.medium)
+            Text(feed.status).font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+            Button("Aggiorna adesso") { Task { await feed.send(force: true) } }.buttonStyle(QuietButton())
+            Link("Meteo: Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!).font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 6)
+        }
+        .navigationTitle("Cosa si vede").navigationBarTitleDisplayMode(.inline)
+    }
+}

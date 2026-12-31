@@ -93,9 +93,10 @@ struct BrainModeView: View {
                 can("Traduzione dalle lingue che scegli, e come rispondere")
                 can("La schermata con meteo, calendario e Promemoria")
                 can("Schede che compaiono da sole, se le attivi")
+                can("Giornata: rivedere quello che si è detto, con il riassunto di ogni momento")
+                can("Trascrivere e leggere testi sugli occhiali")
             }
             Section("Solo con il tuo computer") {
-                cannot("Memoria: rivedere quello che si è detto, e il riassunto di ogni giorno")
                 cannot("Registrare le riunioni e scriverle")
                 cannot("Riconoscere le voci per nome")
                 cannot("Traduzione che capisce da sola la lingua")
@@ -113,7 +114,7 @@ struct BrainModeView: View {
             Button("Annulla", role: .cancel) {}
         } message: { wanted in
             Text(wanted == .phone
-                 ? "Da ora l'audio degli occhiali diventa testo su questo iPhone, e al tuo computer non si chiede niente. Dove va il testo: \(PhoneBrain.shared.setup.goes) Quello che si dice non viene conservato, quindi la giornata non viene scritta."
+                 ? "Da ora l'audio degli occhiali diventa testo su questo iPhone, e al tuo computer non si chiede niente. Dove va il testo: \(PhoneBrain.shared.setup.goes) Quello che si dice resta qui solo se accendi Giornata o premi Trascrivi."
                  : "Da ora l'audio degli occhiali va al tuo computer, che ne tiene il testo e interroga il fornitore di IA che è impostato a usare.")
         }
     }

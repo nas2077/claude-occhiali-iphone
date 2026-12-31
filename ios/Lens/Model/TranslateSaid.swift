@@ -19,13 +19,13 @@ final class TranslateSaid {
     /// glasses cannot draw their script, so how to say it is all there is to show.
     static func asked(for from: String) -> Bool {
         if from == "auto" { return wanted }
-        guard from.hasSuffix("-en") else { return false }
-        return wanted || from.hasPrefix("hi") || from.hasPrefix("mr")
+        guard from.hasSuffix("-en") || from.hasSuffix("-it") else { return false }
+        return wanted || ["hi", "mr", "ar", "zh", "ja"].contains { from.hasPrefix($0) }
     }
 
     /// The pair as the glasses can draw it, and what they show before there is one.
-    static func lens(_ pair: String) -> String { pair.isEmpty ? "In ascolto di una lingua" : "\(pair) <> inglese" }
-    static let nameIt = "O di': in German"
+    static func lens(_ pair: String) -> String { pair.isEmpty ? "In ascolto di una lingua" : "\(pair) <> italiano" }
+    static let nameIt = "O di': in tedesco"
 
     /// How long one screen of it stays on the glasses before the next, or before a sentence
     /// still being said may take its place: long enough to read aloud.
@@ -39,6 +39,19 @@ final class TranslateSaid {
     private(set) var native = ""
     private(set) var say = ""
     private(set) var gloss = ""
+
+    /// Se si sta traducendo adesso, e le frasi già dette: la più nuova in fondo.
+    private(set) var attiva = false
+    private(set) var frasi: [Frase] = []
+    struct Frase: Identifiable, Equatable { let id: Int; var sentita: String; var tradotta: String }
+
+    func comincia() { (attiva, frasi) = (true, []) }
+    func finisci() { attiva = false }
+    /// `nuova` falsa: la frase di prima, detta un po' di più.
+    func riga(_ sentita: String, _ tradotta: String, numero: Int) {
+        guard !tradotta.isEmpty else { return }
+        if let i = frasi.firstIndex(where: { $0.id == numero }) { frasi[i] = Frase(id: numero, sentita: sentita, tradotta: tradotta) } else { frasi = (frasi + [Frase(id: numero, sentita: sentita, tradotta: tradotta)]).suffix(60) }
+    }
 
     private init() {}
 

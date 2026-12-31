@@ -33,7 +33,8 @@ final class PhoneBrain: LensBrain {
             settings: { setup.mind(phrase: AssistantName.typedPhrase()) },
             day: { await DashboardFeed.shared.phoneDay() },
             claude: { setup.claude },
-            viaggio: { await Navigator.shared.viaggia($0) }
+            viaggio: { await Navigator.shared.viaggia($0) },
+            passato: { await GiornataViva.shared.perVoce($0) }
         ))
     }
 
@@ -90,7 +91,11 @@ final class PhoneBrain: LensBrain {
 
     func proactive(_ audio: Data, meeting: String?, known: Bool, own: String?) async throws -> Relay.Proactive {
         do {
-            return try Self.read(try await mind.heard(Self.sentence(audio)))
+            // Quando è stata detta: adesso, meno quanto dura.
+            let detta = Date().addingTimeInterval(-Double(max(0, audio.count - 44)) / 2 / Double(GlassesAudio.rate))
+            var reply: Relay.Proactive = try Self.read(try await mind.heard(Self.sentence(audio)))
+            if let heard = reply.heard, await GiornataViva.shared.sentita(heard, chi: Giornata.chi(own), alle: detta) { reply.kept = true }
+            return reply
         } catch let error where !RelayCall.calledOff(error) {
             throw RelayError.server(400, error.localizedDescription)
         }

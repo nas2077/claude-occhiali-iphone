@@ -345,6 +345,7 @@ final class GlassesLink {
                 self.bridge = nil
                 GlassesEars.shared.disconnected()
                 HostedApps.shared.disconnected()
+                Testi.shared.scollegato()
                 GlassesMirror.shared.disconnected()
             }
             let level = UIDevice.current.batteryLevel
@@ -365,6 +366,7 @@ final class GlassesLink {
     private func ready(_ session: GlassesSession) async {
         self.session = session
         own.connected()
+        (gesti, filaApp) = (nil, nil)
         state = .connected
         readyAt = Date()
         Sveglia.suona()
@@ -382,8 +384,10 @@ final class GlassesLink {
         keepSoundByDefault(session)
         CompassKeeper.shared.glassesConnected()
         HostedApps.shared.connected(session)
+        Testi.shared.connesso(session)
         GlassesDashboards.shared.connected(session)
         GlassesMirror.shared.connected(session)
+        await leggiGesti()
     }
 
     // MARK: Settings, straight to the glasses
@@ -444,6 +448,34 @@ final class GlassesLink {
             own.failed(turn: turn)
             throw error
         }
+    }
+
+    /// Cosa fanno i gesti e com'è la fila delle app, come l'hanno detto gli occhiali. Nil finché non rispondono: un firmware più vecchio non lo fa mai.
+    private(set) var gesti: Gesti?
+    private(set) var filaApp: [VoceMenu]?
+
+    func leggiGesti() async {
+        guard let session, connected else { return }
+        if let nuovi = try? await session.gesti(), session === self.session { gesti = nuovi }
+        if let nuova = try? await session.filaApp(), session === self.session { filaApp = nuova }
+    }
+
+    func cambia(_ gesto: Gesto, in azione: Azione) async throws {
+        let session = try live(), prima = gesti
+        gesti?[gesto] = azione
+        do { gesti = try await session.gesti(gesto, azione) } catch { gesti = prima; throw error }
+    }
+
+    func cambiaFila(_ fila: [VoceMenu]) async throws {
+        let session = try live(), prima = filaApp
+        filaApp = fila
+        do { filaApp = try await session.filaApp(fila) } catch { filaApp = prima; throw error }
+    }
+
+    /// Lascia il nostro sistema: gli occhiali ripartono con quello di RayNeo, che è rimasto lì accanto.
+    func tornaOriginale() async throws {
+        LinkJournal.note("back to the original system, asked for in Lens")
+        try await live().tornaOriginale()
     }
 
     private static func settings(from raw: Data) -> GlassesSettings {

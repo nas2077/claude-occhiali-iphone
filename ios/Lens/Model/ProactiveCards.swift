@@ -107,6 +107,8 @@ final class ProactiveCards {
     /// turn. Beyond that the oldest waiting is left out: a card about it would come too late.
     private static let atOnce = 3
     private static let mayWait = 2
+    /// Col life log acceso una frase in ritardo vale lo stesso: se ne lascia fuori una solo dopo otto minuti di parlato in coda.
+    private static let mayWaitForTheDay = 40
 
     private struct Sentence {
         let number: Int
@@ -125,6 +127,8 @@ final class ProactiveCards {
 
     private var count = 0
     private var waiting: [Sentence] = []
+    /// Ci sono frasi dette e non ancora diventate testo.
+    var inCoda: Bool { !waiting.isEmpty || sent > 0 }
     private var sent = 0
     private var outcomes: [Int: Outcome] = [:]
     private var next = 1
@@ -149,7 +153,7 @@ final class ProactiveCards {
         guard on, mayKeep, !ListeningPause.shared.touchedSentence else { return }
         count += 1
         waiting.append(Sentence(number: count, audio: audio, meeting: MeetingRecorder.shared.listeningID, own: own))
-        while waiting.count > Self.mayWait {
+        while waiting.count > (GiornataViva.shared.tiene ? Self.mayWaitForTheDay : Self.mayWait) {
             outcomes[waiting.removeFirst().number] = .leftOut
             LinkJournal.note("cards: the desktop is behind, a sentence was left out")
         }

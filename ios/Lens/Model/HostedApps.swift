@@ -95,7 +95,7 @@ final class HostedApps {
         } catch { message = RelayCall.problem(error) }
     }
 
-    private func add(_ data: Data) throws {
+    func add(_ data: Data) throws {
         let package = try HostedPackage(data)
         let old = apps.firstIndex { $0.id == package.id }
         guard old != nil || apps.count < HostedWire.maxApps else {
@@ -116,11 +116,14 @@ final class HostedApps {
         apps.append(App(package: package, allowed: HostedAllowed(file: hash), settings: values.settings(package.id, package.fields)))
         (trouble[package.id], printed[package.id]) = (nil, nil)
         let lost = package.fields.contains { $0.kind == .secret } ? "quello che le avevi consentito è stato cancellato, e i segreti vanno riscritti a meno che non l'abbia firmata la stessa chiave" : "quello che le avevi consentito è stato cancellato"
-        message = "\(package.name) \(old == nil ? "added" : "replaced; \(lost)")."
+        message = old == nil ? "\(package.name) è fra le tue app." : "\(package.name) è aggiornata: \(lost)."
         LinkJournal.note("app \(package.id) \(package.version): \(old == nil ? "added" : "replaced")")
         sort()
         changed()
     }
+
+    /// Il suo file, da dare ad altri.
+    func fileDi(_ id: String) -> URL? { let dove = file(id); return FileManager.default.fileExists(atPath: dove.path) ? dove : nil }
 
     func remove(_ id: String) {
         try? FileManager.default.removeItem(at: file(id))

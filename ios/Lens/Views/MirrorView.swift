@@ -114,7 +114,7 @@ private struct MirrorMark: ViewModifier {
                         .padding(.horizontal, 14).frame(minHeight: 44)
                         .accessibilityLabel("Ferma lo specchio")
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.testo)
                 .padding(.leading, 16)
                 .background(.bar)
             }

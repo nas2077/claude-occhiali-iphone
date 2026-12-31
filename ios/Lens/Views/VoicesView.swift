@@ -19,7 +19,7 @@ struct VoicesView: View {
                 if !list.ready {
                     Panel {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Non configurato").font(Theme.label).foregroundStyle(.white)
+                            Text("Non configurato").font(Theme.label).foregroundStyle(Theme.testo)
                             Text("Il riconoscimento delle voci non è configurato sul tuo computer. Installa lì i modelli vocali e questa schermata si riempie.")
                                 .font(.footnote).foregroundStyle(Theme.dim)
                         }
@@ -38,7 +38,7 @@ struct VoicesView: View {
                 Panel {
                     HStack(spacing: 14) {
                         ProgressView().tint(Theme.signal)
-                        Text("Chiedo al tuo computer").foregroundStyle(.white)
+                        Text("Chiedo al tuo computer").foregroundStyle(Theme.testo)
                     }
                 }
             }
@@ -93,7 +93,7 @@ struct VoicesView: View {
                 Text("Un campione in un’altra stanza, o con altri rumori intorno, migliora il riconoscimento.")
                     .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 10)
             } else {
-                Text("Occhiali non conosce la tua voce").font(Theme.heading).foregroundStyle(.white)
+                Text("Occhiali non conosce la tua voce").font(Theme.heading).foregroundStyle(Theme.testo)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Leggi ad alta voce un breve testo per mezzo minuto. Da lì in poi le tue frasi portano il tuo nome e le altre si distinguono dalle tue.")
                     .font(.callout).foregroundStyle(Theme.dim).padding(.top, 6)
@@ -169,7 +169,7 @@ struct VoiceRow: View {
             .background(voice.known ? Theme.deep.opacity(0.55) : Theme.surface, in: Circle())
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(voice.name).font(.body.weight(.semibold)).foregroundStyle(.white)
+                Text(voice.name).font(.body.weight(.semibold)).foregroundStyle(Theme.testo)
                 Text(VoiceWords.heard(voice)).font(Theme.readout(.caption)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -439,7 +439,7 @@ struct VoiceSampleSheet: View {
                     }
                     Button(action: record) {
                         if phase == .starting {
-                            ProgressView().tint(.black).accessibilityLabel("Avvio")
+                            ProgressView().tint(Theme.sopra).accessibilityLabel("Avvio")
                         } else {
                             Label("Inizia a registrare", systemImage: "mic.fill")
                         }
@@ -461,14 +461,14 @@ struct VoiceSampleSheet: View {
                     Panel {
                         HStack(spacing: 14) {
                             ProgressView().tint(Theme.signal)
-                            Text("Il tuo computer sta imparando la voce").foregroundStyle(.white)
+                            Text("Il tuo computer sta imparando la voce").foregroundStyle(Theme.testo)
                         }
                     }
                 case .done(let used):
                     Panel {
                         Label("Imparata", systemImage: "checkmark.circle.fill").font(Theme.heading).foregroundStyle(Theme.signal)
                         Text("Usati \(Int(used.rounded())) secondi di parlato.")
-                            .foregroundStyle(.white).padding(.top, 8)
+                            .foregroundStyle(Theme.testo).padding(.top, 8)
                         Text("Un altro campione in un altro posto e in un altro giorno migliora il riconoscimento.")
                             .font(.footnote).foregroundStyle(Theme.dim).padding(.top, 6)
                     }
@@ -487,7 +487,7 @@ struct VoiceSampleSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .conAspetto()
         .tint(Theme.signal)
         .interactiveDismissDisabled(phase == .recording || phase == .sending)
         .onDisappear {
@@ -505,7 +505,7 @@ struct VoiceSampleSheet: View {
                 Text("Leggi ad alta voce").font(Theme.label).foregroundStyle(Theme.signal)
                 Text(Self.passage)
                     .font(.title3)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.testo)
                     .lineSpacing(5)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
@@ -516,7 +516,7 @@ struct VoiceSampleSheet: View {
             Panel {
                 Text("Fagli dire qualche frase").font(Theme.label).foregroundStyle(Theme.signal)
                 Text("Va bene tutto: cosa ha fatto oggi, o il brano di un libro. Tieni il telefono vicino a chi parla e lascia fuori le altre voci.")
-                    .foregroundStyle(.white).padding(.top, 8)
+                    .foregroundStyle(Theme.testo).padding(.top, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -529,7 +529,7 @@ struct VoiceSampleSheet: View {
                 Label("Registrazione", systemImage: "waveform").font(Theme.label).foregroundStyle(Theme.alarm)
                 Spacer(minLength: 8)
                 Text("\(Self.clock(seconds)) / \(Self.clock(Self.full))")
-                    .font(Theme.readout(.title3, weight: .semibold)).foregroundStyle(.white)
+                    .font(Theme.readout(.title3, weight: .semibold)).foregroundStyle(Theme.testo)
             }
             bar(seconds / Self.full, colour: Theme.signal, height: 8).padding(.top, 14)
             HStack(spacing: 10) {

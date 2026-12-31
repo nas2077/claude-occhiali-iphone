@@ -18,15 +18,17 @@ struct ClaudeMio: Sendable {
     }
 
     /// La risposta intera. `intanto` riceve i pezzi appena arrivano.
-    func chiedi(_ domanda: String, _ intanto: @Sendable (Pezzo) -> Void = { _ in }) async throws -> String {
+    /// Con un `sistema` è una funzione dell'app che scrive e non Anas che parla: Claude risponde senza strumenti, senza memoria e fuori dalla conversazione.
+    func chiedi(_ domanda: String, sistema: String? = nil, _ intanto: @Sendable (Pezzo) -> Void = { _ in }) async throws -> String {
         guard let url = URL(string: base + "/chat/completions") else { throw AIError(kind: .settings, message: "L'indirizzo di Claude non va bene.") }
         var http = URLRequest(url: url, timeoutInterval: 90)
         http.httpMethod = "POST"
         http.setValue("application/json", forHTTPHeaderField: "content-type")
         http.setValue("Bearer \(key.value)", forHTTPHeaderField: "authorization")
         http.setValue("1", forHTTPHeaderField: "x-spare-protocol")
+        let messaggi: [JSONValue] = (sistema.map { [["role": "system", "content": .string($0)]] } ?? []) + [["role": "user", "content": .string(domanda)]]
         // Senza un testo di sistema: è così che la porta sa che parla Anas e non una funzione dell'app.
-        http.httpBody = (["model": "claude", "stream": true, "messages": [["role": "user", "content": .string(domanda)]]] as JSONValue).data
+        http.httpBody = (["model": "claude", "stream": true, "messages": .array(messaggi)] as JSONValue).data
         let session = URLSession(configuration: transport)
         defer { session.finishTasksAndInvalidate() }
         do {

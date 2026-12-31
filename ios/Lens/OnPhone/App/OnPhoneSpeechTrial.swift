@@ -91,8 +91,8 @@ struct OnPhoneSpeechTrial: View {
     /// Why no sound would come from the glasses now.
     private var missing: String? {
         if !link.connected { return "Gli occhiali non sono collegati." }
-        if ListeningPause.shared.isPaused { return "L'ascolto è in pausa. Riprendilo nella scheda Registra." }
-        if !ProactiveCards.shared.on { return "L'ascolto è spento. Attiva \u{201C}Ascolta tutto il giorno\u{201D} nella scheda Registra." }
+        if ListeningPause.shared.isPaused { return "L'ascolto è in pausa. Riprendilo nella scheda Claude." }
+        if !ProactiveCards.shared.on { return "L'ascolto è spento. Attiva l’ascolto nella scheda Claude." }
         return nil
     }
 

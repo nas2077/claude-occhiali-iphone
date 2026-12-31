@@ -154,6 +154,8 @@ actor GlassesBridge {
         case heard(String, token: Int)
         case answer(question: String, answer: String)
         case translation(heard: String, english: String)
+        /// La traduzione accesa o spenta dal telefono.
+        case traduci(Bool)
         /// Show a line on the glasses for a few seconds, then fetch again.
         case note(String)
         case voiceIdle(token: Int)
@@ -467,6 +469,17 @@ actor GlassesBridge {
             try await put(.lastQuestion, question)
             try await put(.lastAnswer, answer)
             try await put(.status, "")
+        case .traduci(let accesa):
+            if accesa {
+                try await act(GlassesWire.Action(kind: .translate, index: 0, rev: 0, arg: 1))
+            } else if translating {
+                stopAsked = nil
+                translating = false
+                await voice.stopTranslating()
+                try await setVoice(.idle)
+                post(.refresh)
+            }
+
         case .translation(let heard, let english):
             guard translating else { return }
             try await put(.translation, english)
