@@ -148,6 +148,20 @@ fn focus(out: &std::path::Path, backend: &mut SoftBackend) {
     dashboard::update_feed(dashboard::FIELD_NAV_ROUTE, b"80688080508050b0");
     after(90, "07_navigating", &mut shell, &mut apps);
 
+    // Una strada vera, se c'è: righe «testo», «posa», «percorso» e poi una via per riga (`tools/strada_vera.py`).
+    if let Ok(vera) = std::env::var("STRADA_VERA") {
+        let vera = std::fs::read_to_string(vera).unwrap();
+        let mut righe = vera.lines();
+        let (mut shell, mut apps) = day(9, 41);
+        for campo in [dashboard::FIELD_NAV, dashboard::FIELD_NAV_POSE, dashboard::FIELD_NAV_ROUTE] {
+            dashboard::update_feed(campo, righe.next().unwrap().replace('|', "\u{1f}").as_bytes());
+        }
+        let vie: Vec<&str> = righe.collect();
+        rows(dashboard::FIELD_NAV_ROAD, 7, &vie);
+        after(90, "07_strada_vera", &mut shell, &mut apps);
+        dashboard::update(dashboard::FIELD_NAV_ROAD, 0, 0, 8, b"");
+    }
+
     // On foot, with the compass set up: the arrow shows the way to go against where the head
     // faces. The route runs east (90); the head faces 60, then turns to 130 and the arrow swings.
     let (mut shell, mut apps) = day(9, 41);

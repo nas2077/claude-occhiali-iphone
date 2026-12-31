@@ -11,6 +11,7 @@ use io_local_desktop_sim::{IoLocalAppSet, SoftBackend, render_mono};
 use io_local_protocol::AppPayload;
 use io_local_protocol::hosted::{HostedApp, HostedInput, HostedMessage, HostedReply};
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind, NotifyMessage};
+use io_local_protocol::system::Azione;
 use io_local_shell::{IoLocalShell, PowerState, QuickAction, QuickPanel, ShellInput, ShellOutbound};
 use io_local_ui::motion::MotionPolicy;
 
@@ -78,7 +79,10 @@ impl Rig {
         self.rest(1_000);
     }
     fn panel(&mut self, action: QuickAction) {
+        // Il doppio clic è Claude: il pannello è per chi se lo assegna.
+        self.shell.system_mut().gesti[2] = Azione::Pannello;
         self.input(ShellInput::CrownDoubleClick);
+        self.shell.system_mut().gesti[2] = Azione::Solito;
         self.rest(1_000);
         let (x, y) = QuickPanel::cell_center(action);
         self.shell.set_pointer_screen_pos(x, y, 0.02);
@@ -162,7 +166,7 @@ fn screens() -> Vec<(&'static str, bool, fn(&mut Rig))> {
         }),
         ("menu on the dashboard", true, |rig| rig.menu(MenuTarget::App(AppId::Dashboard))),
         ("menu on to-dos", true, |rig| rig.menu(MenuTarget::View(DashboardView::Todos))),
-        ("menu on navigation", true, |rig| rig.menu(MenuTarget::App(AppId::Nav))),
+        ("menu on navigation", false, |rig| rig.menu(MenuTarget::App(AppId::Nav))),
         ("menu on apps", true, |rig| rig.menu(MenuTarget::App(AppId::Hosted))),
         ("menu on settings", true, |rig| rig.menu(MenuTarget::App(AppId::Settings))),
         ("quick panel, brightness", true, |rig| rig.panel(QuickAction::Brightness)),
@@ -325,7 +329,7 @@ fn a_press_acts_at_once_and_the_first_of_two_is_taken_back() {
     rig.input(ShellInput::CrownFirstPress);
     rig.rest(200);
     rig.input(ShellInput::CrownDoubleClick);
-    assert!(rig.shell.quick_panel().is_open());
+    assert_eq!((rig.shell.active_app(), rig.apps.dashboard().view()), (AppId::Dashboard, View::Ask), "due volte è Claude");
     assert!(!rig.told().contains(&ShellOutbound::SendHosted(HostedReply::Input { session, input: HostedInput::Press })));
 
     // The jolt of the press, felt as a tap, does not press what the press has opened.

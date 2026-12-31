@@ -33,6 +33,16 @@ pub struct BookMeta {
     pub cur_offset: u32,
     pub title: String<64>,
     pub chapter: String<48>,
+    /// Un testo da leggere ad alta voce: scorre da solo, una parola alla volta. Un telefono vecchio non lo manda.
+    pub lettura: Option<Lettura>,
+}
+
+/// Come scorre un testo da leggere ad alta voce.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lettura {
+    pub parole_min: u16,
+    /// In pixel.
+    pub carattere: u8,
 }
 
 /// UTF-8 text chunk starting at byte `offset` inside `book_id` (`msg_tag = 0x02`).
@@ -95,6 +105,10 @@ impl ReaderMessage {
                 w.write_u32(m.cur_offset)?;
                 w.write_str(&m.title)?;
                 w.write_str(&m.chapter)?;
+                if let Some(l) = m.lettura {
+                    w.write_u16(l.parole_min)?;
+                    w.write_u8(l.carattere)?;
+                }
             }
             Self::Chunk(c) => {
                 w.write_u8(TAG_CHUNK)?;
@@ -127,6 +141,7 @@ impl ReaderMessage {
                 cur_offset: r.read_u32()?,
                 title: r.read_str()?,
                 chapter: r.read_str()?,
+                lettura: if r.is_empty() { None } else { Some(Lettura { parole_min: r.read_u16()?, carattere: r.read_u8()? }) },
             })),
             TAG_CHUNK => Ok(Self::Chunk(BookTextChunk {
                 book_id: r.read_u32()?,

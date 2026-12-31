@@ -852,6 +852,8 @@ fn send_outbound(shell: &mut IoLocalShell, link: &mut LinkService, out: &mut imp
                 Business::System,
                 SystemMessage::SettingsSync(*sync).encode(&mut body).ok(),
             ),
+            ShellOutbound::DiciMenu(m) => (Business::System, SystemMessage::Menu(Some(*m)).encode(&mut body).ok()),
+            ShellOutbound::DiciGesti(g) => (Business::System, SystemMessage::Gesti(*g).encode(&mut body).ok()),
             ShellOutbound::TellOwnSettings(own) => (Business::System, SystemMessage::OwnSettings(*own).encode(&mut body).ok()),
             ShellOutbound::SendDashboardAction(action) => (
                 Business::AppUpdate,

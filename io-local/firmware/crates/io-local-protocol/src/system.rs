@@ -14,6 +14,9 @@
 //! - `0x06`: explicit settings read, answered with [`SettingsSync`]
 //! - `0x07`: [`OwnSettings`] (Phone <-> Glasses, 9 bytes): the settings the glasses keep
 //!   themselves. Every one from the phone is answered with all of them as they then stand
+//! - `0x08`: [`Gesti`] (Phone <-> Glasses, 8 bytes): what the crown and the temple do. Answered whole, like `0x07`
+//! - `0x0A`: [`OrdineMenu`] (Phone <-> Glasses, 4 to 15 bytes): which apps the menu has, and in what order
+//! - `0x09`: back to RayNeo's own system (Phone -> Glasses, 5 bytes: `RN!` after the tag)
 
 use crate::PROTOCOL_VERSION;
 use crate::wire::{ProtoError, Reader, Writer};
@@ -32,6 +35,12 @@ pub const TAG_HANDOFF_CMD: u8 = 0x04;
 pub const TAG_GLASSES_STATUS: u8 = 0x05;
 pub const TAG_SETTINGS_READ: u8 = 0x06;
 pub const TAG_OWN_SETTINGS: u8 = 0x07;
+pub const TAG_GESTI: u8 = 0x08;
+pub const TAG_TORNA_ORIGINALE: u8 = 0x09;
+pub const TAG_MENU: u8 = 0x0A;
+
+/// What follows [`TAG_TORNA_ORIGINALE`]: a stray or cut message must never restart the glasses.
+pub const PAROLA_ORIGINALE: [u8; 3] = *b"RN!";
 
 /// What the third byte of [`OwnSettings`] says: which settings there are. A later one adds its
 /// own after these and raises this; these stay where they are.
@@ -125,6 +134,118 @@ pub struct OwnSettings {
     pub extra_memory_note: u8,
 }
 
+/// Quello che un gesto fa, scelto nell'app. I numeri sono sul filo e nella memoria degli occhiali: non cambiano mai.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Azione {
+    /// Quello che quel gesto fa di suo.
+    #[default]
+    Solito = 0,
+    Claude = 1,
+    /// La schermata dell'ora.
+    Ora = 2,
+    /// La fila delle app.
+    App = 3,
+    Strada = 4,
+    Testi = 5,
+    Traduci = 6,
+    DaFare = 7,
+    Giornata = 8,
+    Pannello = 9,
+    Spegni = 10,
+    Niente = 11,
+    /// Solo per la rotella girata.
+    Luce = 12,
+    /// Solo per la rotella girata: tutta l'immagine più su o più giù.
+    Altezza = 13,
+}
+
+impl Azione {
+    pub const fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            0 => Self::Solito,
+            1 => Self::Claude,
+            2 => Self::Ora,
+            3 => Self::App,
+            4 => Self::Strada,
+            5 => Self::Testi,
+            6 => Self::Traduci,
+            7 => Self::DaFare,
+            8 => Self::Giornata,
+            9 => Self::Pannello,
+            10 => Self::Spegni,
+            11 => Self::Niente,
+            12 => Self::Luce,
+            13 => Self::Altezza,
+            _ => return None,
+        })
+    }
+
+    /// Girare muove, regola o non fa niente; premere e toccare non regolano.
+    pub const fn per_girare(self) -> bool {
+        matches!(self, Self::Solito | Self::Niente | Self::Luce | Self::Altezza)
+    }
+
+    pub const fn per_premere(self) -> bool {
+        !matches!(self, Self::Luce | Self::Altezza)
+    }
+}
+
+/// Quante voci si possono mettere nella fila delle app: i loro numeri vanno da 0 a questo meno uno.
+/// 0 Home, 1 Da fare, 2 Dal vivo, 3 Agenti, 4 Giornata, 5 Navigatore, 6 Testi, 7 App, 8 Impostazioni, 9 Claude, 10 Traduci.
+pub const VOCI_MENU: usize = 11;
+const VOCE_HOME: u8 = 0;
+const VOCE_IMPOSTAZIONI: u8 = 8;
+
+/// La fila delle app scelta sul telefono (`tag = 0x0A`). Vuota: com'è di serie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OrdineMenu {
+    quante: u8,
+    voci: [u8; VOCI_MENU],
+}
+
+impl OrdineMenu {
+    /// Tiene le voci che esistono, una volta sola. Home resta la prima e Impostazioni l'ultima: da lì si torna sempre indietro.
+    pub fn new(chieste: &[u8]) -> Self {
+        let mut ordine = Self::default();
+        if chieste.is_empty() {
+            return ordine;
+        }
+        ordine.metti(VOCE_HOME);
+        for &voce in chieste {
+            if voce != VOCE_IMPOSTAZIONI {
+                ordine.metti(voce);
+            }
+        }
+        ordine.metti(VOCE_IMPOSTAZIONI);
+        ordine
+    }
+
+    fn metti(&mut self, voce: u8) {
+        if (voce as usize) < VOCI_MENU && !self.voci().contains(&voce) {
+            self.voci[self.quante as usize] = voce;
+            self.quante += 1;
+        }
+    }
+
+    pub fn voci(&self) -> &[u8] {
+        &self.voci[..self.quante as usize]
+    }
+}
+
+/// I gesti (`tag = 0x08`). Dal telefono: quelli da cambiare, `None` per gli altri. Dagli occhiali: tutti.
+///
+/// Girare, premere e tenere premuto cambiano solo sulla schermata dell'ora: dentro un menu o un'app continuano a muoversi, scegliere
+/// e uscire, così non ci si chiude mai fuori. Doppio clic e tocco sulla tempia valgono dappertutto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gesti {
+    pub gira: Option<Azione>,
+    pub clic: Option<Azione>,
+    pub doppio: Option<Azione>,
+    pub lungo: Option<Azione>,
+    pub tempia: Option<Azione>,
+}
+
 /// Cross-device continuity / handoff command from Phone to Glasses (`tag = 0x04`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +299,11 @@ pub enum SystemMessage {
     /// Explicit settings read request (`tag = 0x06`), answered with the current [`SettingsSync`].
     SettingsRead,
     OwnSettings(OwnSettings),
+    Gesti(Gesti),
+    /// Torna al sistema originale di RayNeo, subito.
+    TornaOriginale,
+    /// `None`: il telefono chiede solo com'è adesso.
+    Menu(Option<OrdineMenu>),
     HandoffCmd(HandoffCmd),
     GlassesStatus(GlassesStatus),
 }
@@ -231,6 +357,32 @@ impl SystemMessage {
                 w.write_u8(m.hold_to_open.map_or(LEAVE, u8::from))?;
                 w.write_u8(m.extra_memory.map_or(LEAVE, u8::from))?;
                 w.write_u8(m.extra_memory_note)?;
+            }
+            Self::Gesti(g) => {
+                w.write_u8(TAG_GESTI)?;
+                w.write_u8(1)?;
+                for azione in [g.gira, g.clic, g.doppio, g.lungo, g.tempia] {
+                    w.write_u8(azione.map_or(LEAVE, |a| a as u8))?;
+                }
+            }
+            Self::Menu(ordine) => {
+                w.write_u8(TAG_MENU)?;
+                w.write_u8(1)?;
+                match ordine {
+                    None => w.write_u8(LEAVE)?,
+                    Some(ordine) => {
+                        w.write_u8(ordine.quante)?;
+                        for &voce in ordine.voci() {
+                            w.write_u8(voce)?;
+                        }
+                    }
+                }
+            }
+            Self::TornaOriginale => {
+                w.write_u8(TAG_TORNA_ORIGINALE)?;
+                for b in PAROLA_ORIGINALE {
+                    w.write_u8(b)?;
+                }
             }
             Self::HandoffCmd(cmd) => {
                 w.write_u8(TAG_HANDOFF_CMD)?;
@@ -333,6 +485,32 @@ impl SystemMessage {
                     extra_memory: most(1)?.map(|on| on != 0),
                     extra_memory_note: r.read_u8()?,
                 }))
+            }
+            TAG_GESTI => {
+                let _revisione = r.read_u8()?;
+                let mut azione = |girare: bool| match r.read_u8()? {
+                    LEAVE => Ok(None),
+                    v => match Azione::from_u8(v) {
+                        Some(a) if (girare && a.per_girare()) || (!girare && a.per_premere()) => Ok(Some(a)),
+                        _ => Err(ProtoError::InvalidTag),
+                    },
+                };
+                Ok(Self::Gesti(Gesti { gira: azione(true)?, clic: azione(false)?, doppio: azione(false)?, lungo: azione(false)?, tempia: azione(false)? }))
+            }
+            TAG_MENU => {
+                let _revisione = r.read_u8()?;
+                Ok(Self::Menu(match r.read_u8()? {
+                    LEAVE => None,
+                    quante => Some(OrdineMenu::new(r.read_exact(quante as usize)?)),
+                }))
+            }
+            TAG_TORNA_ORIGINALE => {
+                for b in PAROLA_ORIGINALE {
+                    if r.read_u8()? != b {
+                        return Err(ProtoError::InvalidTag);
+                    }
+                }
+                Ok(Self::TornaOriginale)
             }
             TAG_HANDOFF_CMD => Ok(Self::HandoffCmd(HandoffCmd::from_u8(r.read_u8()?)?)),
             TAG_GLASSES_STATUS => Ok(Self::GlassesStatus(GlassesStatus {

@@ -14,7 +14,7 @@ use io_local_protocol::{AppPayload, HostedReply};
 use io_local_protocol::music::MusicControl;
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind};
 use io_local_protocol::reader::ReaderProgress;
-use io_local_protocol::system::WakeMode;
+use io_local_protocol::system::{Azione, OrdineMenu, WakeMode};
 use io_local_ui::{HitTable, RenderBackend, StateHasher, StereoPainter, WidgetId};
 
 pub mod edge;
@@ -205,6 +205,10 @@ pub struct SystemSnapshot {
     pub factory_depth: bool,
     /// How far the crown is turned for one step: `0` Light, `1` Medium (as it comes), `2` Firm.
     pub crown_level: u8,
+    /// Cosa fanno gira, clic, doppio clic, tieni premuto e tocco sulla tempia, scelto nell'app.
+    pub gesti: [Azione; 5],
+    /// Le app nella fila e il loro ordine, scelti nell'app. Vuoto: come di serie.
+    pub menu: OrdineMenu,
     /// "Extra memory": its clock is kept on, for apps to use it. On as it comes.
     pub extra_memory: bool,
     /// How that stands: 0 off, 1 ready, 2 not now, 3 switched off by itself, 4 in use by the
@@ -308,6 +312,8 @@ impl Default for SystemSnapshot {
             motion_full: true,
             factory_depth: false,
             crown_level: 1,
+            gesti: [Azione::Solito; 5],
+            menu: OrdineMenu::default(),
             extra_memory: true,
             extra_memory_note: 0,
             motion: io_local_ui::motion::MotionPolicy::Full,
@@ -460,6 +466,10 @@ pub enum DashboardView {
     Day,
     /// Claude, listening as soon as it opens: what a double press of the crown means.
     Claude,
+    /// La traduzione, da far partire con un clic.
+    Traduci,
+    /// La strada con la mappa. Se non si va da nessuna parte ascolta Claude, per dirgli dove.
+    Strada,
 }
 
 /// Commands an [`IoLocalApp`] emits back to `io-local-shell`.
@@ -652,6 +662,10 @@ pub trait AppRegistry {
     fn capabilities(&self, id: AppId) -> AppCapabilities;
     /// See [`IoLocalApp::stays_awake`].
     fn stays_awake(&self, _id: AppId) -> bool {
+        false
+    }
+    /// Se davanti c'è la schermata dell'ora, ferma: lì girare, premere e tenere premuto possono fare altro.
+    fn sull_ora(&self, _id: AppId) -> bool {
         false
     }
     /// See [`IoLocalApp::go_home`].

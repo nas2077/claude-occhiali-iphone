@@ -39,7 +39,7 @@ use io_local_protocol::{AppPayload, HostedReply};
 use io_local_protocol::music::MusicControl;
 use io_local_protocol::notify::{NotificationToast, NotifyMessage};
 use io_local_protocol::reader::ReaderProgress;
-use io_local_protocol::system::{GlassesStatus, HandoffCmd, OwnSettings, SettingsSync, SystemMessage, WakeMode};
+use io_local_protocol::system::{GlassesStatus, HandoffCmd, Azione, Gesti, OrdineMenu, OwnSettings, SettingsSync, SystemMessage, WakeMode};
 use io_local_ui::motion::{MotionInputs, MotionPolicy, Walk};
 use io_local_ui::{
     DirtyTracker, HitTable, ImuPointer, RectF, RenderBackend, StateHasher, StereoPainter,
@@ -156,6 +156,10 @@ pub enum ShellOutbound {
     SyncSettings(SettingsSync),
     /// Answer the phone with the settings the glasses keep themselves (`0x0F`, tag `0x07`).
     TellOwnSettings(OwnSettings),
+    /// Cosa fanno i gesti adesso, tutti e cinque.
+    DiciGesti(Gesti),
+    /// La fila delle app com'è adesso.
+    DiciMenu(OrdineMenu),
     /// Apply a hardware / UX preference change to peripherals.
     ApplyHardwareSetting(HardwareSetting),
     /// Request safe rollback reboot into the stock Venus firmware partition.
@@ -772,6 +776,10 @@ impl IoLocalShell {
             self.take_back_first_press(registry);
         }
 
+        if self.gesto(input, registry) {
+            return;
+        }
+
         match input {
             ShellInput::CrownFirstPress => self.first_press(registry),
 
@@ -1035,6 +1043,97 @@ impl IoLocalShell {
         }
     }
 
+    /// Quello che Anas ha scelto nell'app per questo gesto, se non è il solito. Torna se l'ha fatto.
+    fn gesto(&mut self, input: ShellInput, registry: &mut impl AppRegistry) -> bool {
+        // Chiusi in tasca, nessun gesto accende niente.
+        if !self.sys.temple_open {
+            return false;
+        }
+        let [gira, clic, doppio, _, tempia] = self.sys.gesti;
+        let acceso = self.power_state == PowerState::Active;
+        // Un avviso, il pannello o qualcosa indicato con la testa vengono prima: il gesto risponde a loro.
+        let libero = acceso && !self.quick_panel.is_open() && !self.toast.is_presenting();
+        let ora = libero && registry.sull_ora(self.active_app);
+        match input {
+            ShellInput::CrownRotate(passi) if passi != 0 && ora => match gira {
+                Azione::Luce => {
+                    let luce = (self.sys.brightness as i32 + passi as i32 * 13).clamp(10, 255) as u8;
+                    self.apply_setting_delta(SettingDelta::SetBrightness(luce));
+                    true
+                }
+                Azione::Altezza => {
+                    // Riga 0 è in cima: girare in giù la fa scendere.
+                    self.sys.picture_row = (self.sys.picture_row as i32 + passi as i32 * 3).clamp(0, 60) as u8;
+                    let tutto = self.settings_sync();
+                    self.push_outbound(ShellOutbound::ApplyHardwareSetting(HardwareSetting::All(tutto)));
+                    self.push_outbound(ShellOutbound::SyncSettings(tutto));
+                    self.dirty.mark_dirty();
+                    true
+                }
+                Azione::Niente => true,
+                _ => false,
+            },
+            ShellInput::CrownShortPress if ora => self.fai(clic, registry),
+            // La prima di due pressioni è già successa: prima si disfa.
+            ShellInput::CrownDoubleClick if doppio != Azione::Solito => {
+                self.take_back_first_press(registry);
+                if self.quick_panel.is_open() && doppio != Azione::Pannello {
+                    self.close_quick_panel(registry);
+                }
+                self.fai(doppio, registry)
+            }
+            // Premere la rotella scuote gli occhiali: quel colpo non è un tocco.
+            ShellInput::TempleTap if self.pending_first_press().is_none() && (libero || !acceso) => self.fai(tempia, registry),
+            _ => false,
+        }
+    }
+
+    /// Torna falso per il solito: allora ci pensa chi lo faceva già.
+    fn fai(&mut self, azione: Azione, registry: &mut impl AppRegistry) -> bool {
+        let vista = match azione {
+            Azione::Solito | Azione::Luce | Azione::Altezza => return false,
+            Azione::Niente => return true,
+            Azione::Spegni => {
+                self.sleep(false);
+                return true;
+            }
+            Azione::Pannello => {
+                if self.quick_panel.is_open() {
+                    self.close_quick_panel(registry);
+                } else {
+                    self.wake_to_active(registry);
+                    self.open_quick_panel();
+                }
+                return true;
+            }
+            Azione::Ora | Azione::App | Azione::Testi => {
+                let app = match azione {
+                    Azione::App => AppId::Hub,
+                    Azione::Testi => AppId::Reader,
+                    _ => self.base(),
+                };
+                if azione == Azione::Ora && self.power_state == PowerState::Active && self.active_app == app {
+                    let mut cmds = ShellCmdQueue::new();
+                    registry.go_home(app, &self.sys, &mut cmds);
+                    self.process_app_cmds(cmds, registry);
+                    self.dirty.mark_dirty();
+                } else if self.power_state != PowerState::Active || self.active_app != app {
+                    self.active_idle_s = 0.0;
+                    self.open_app_internal(app, (VIEWPORT_CX, VIEWPORT_CY), registry);
+                }
+                return true;
+            }
+            Azione::Claude => DashboardView::Claude,
+            Azione::Strada => DashboardView::Strada,
+            Azione::Traduci => DashboardView::Traduci,
+            Azione::DaFare => DashboardView::Todos,
+            Azione::Giornata => DashboardView::Day,
+        };
+        self.active_idle_s = 0.0;
+        self.open_dashboard_at(vista, registry);
+        true
+    }
+
     fn pending_first_press(&self) -> Option<FirstPress> {
         self.first_press.filter(|(_, at)| self.sys.now_ms.wrapping_sub(*at) < FIRST_PRESS_STALE_MS).map(|(first, _)| first)
     }
@@ -1197,6 +1296,26 @@ impl IoLocalShell {
                     extra_memory_note: self.sys.extra_memory_note,
                 }));
             }
+            SystemMessage::Gesti(chiesti) => {
+                let nuovi = [chiesti.gira, chiesti.clic, chiesti.doppio, chiesti.lungo, chiesti.tempia];
+                for (adesso, nuovo) in self.sys.gesti.iter_mut().zip(nuovi) {
+                    *adesso = nuovo.unwrap_or(*adesso);
+                }
+                let [gira, clic, doppio, lungo, tempia] = self.sys.gesti.map(Some);
+                self.push_outbound(ShellOutbound::DiciGesti(Gesti { gira, clic, doppio, lungo, tempia }));
+            }
+            SystemMessage::Menu(chiesto) => {
+                if let Some(ordine) = chiesto {
+                    self.sys.menu = ordine;
+                    // Davanti agli occhi, il menu si riapre già nel nuovo ordine.
+                    if self.active_app == AppId::Hub && self.power_state == PowerState::Active {
+                        registry.on_enter(AppId::Hub, &self.sys);
+                        self.dirty.mark_dirty();
+                    }
+                }
+                self.push_outbound(ShellOutbound::DiciMenu(self.sys.menu));
+            }
+            SystemMessage::TornaOriginale => self.push_outbound(ShellOutbound::RequestStockRollback),
             SystemMessage::HandoffCmd(cmd) => {
                 self.handle_handoff_cmd(cmd, registry);
             }
@@ -1910,6 +2029,10 @@ impl IoLocalShell {
     }
 
     fn execute_long_press_action(&mut self, registry: &mut impl AppRegistry) {
+        // Solo dall'ora: dentro un'app tenere premuto esce sempre.
+        if self.power_state == PowerState::Active && !self.quick_panel.is_open() && registry.sull_ora(self.active_app) && self.fai(self.sys.gesti[3], registry) {
+            return;
+        }
         if self.quick_panel.is_open() {
             self.quick_panel.close();
             self.quick_panel_hits.clear();
@@ -2223,6 +2346,10 @@ impl IoLocalShell {
     fn process_app_cmds(&mut self, cmds: ShellCmdQueue, registry: &mut impl AppRegistry) {
         for cmd in cmds {
             match cmd {
+                // La strada arriva dal telefono sulla schermata di casa, con la mappa.
+                ShellCmd::OpenApp { app: AppId::Nav, .. } if self.home == Some(AppId::Dashboard) => {
+                    self.open_dashboard_at(DashboardView::Strada, registry);
+                }
                 ShellCmd::OpenApp { app, anchor } => {
                     self.open_app_internal(app, anchor, registry);
                 }

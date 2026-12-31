@@ -207,7 +207,7 @@ fn the_one_menu_lists_home_the_dashboards_views_the_apps_and_settings_last() {
     let targets: Vec<MenuTarget> = MENU_ITEMS.iter().map(|item| item.target).collect();
     assert_eq!(targets, ORDER);
     let labels: Vec<&str> = MENU_ITEMS.iter().map(|item| item.label).collect();
-    assert_eq!(labels, ["Home", "Da fare", "Dal vivo", "Agenti", "Giornata", "Navigatore", "Lettura", "App", "Impostazioni"]);
+    assert_eq!(labels, ["Home", "Da fare", "Dal vivo", "Agenti", "Giornata", "Navigatore", "Testi", "App", "Impostazioni"]);
     // No speaker, no Music; and the menu does not list itself.
     assert!(!targets.contains(&MenuTarget::App(AppId::Music)));
     assert!(!targets.contains(&MenuTarget::App(AppId::Hub)));
@@ -586,7 +586,7 @@ fn at_rest_the_chosen_item_is_centred_in_brackets_with_its_neighbours_dimmer() {
 
     // Its neighbours: 150 px either side, 19 px, the quiet tier.
     assert_eq!(frame.text("Giornata"), Some((120.0, 132.0, 19, 119)));
-    assert_eq!(frame.text("Lettura"), Some((420.0, 132.0, 19, 119)));
+    assert_eq!(frame.text("Testi"), Some((420.0, 132.0, 19, 119)));
     // Those beyond the key column are only a trace at the edge, and the rest are not drawn.
     assert_eq!(frame.text("App"), Some((570.0, 132.0, 19, 68)));
     assert_eq!(frame.text("Agenti"), Some((-30.0, 132.0, 19, 68)));
@@ -686,7 +686,7 @@ fn the_brackets_glide_to_the_item_chosen_and_the_caret_does_not_shake_with_the_h
         rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
         assert!(rig.hub.capabilities().continuous_render);
         // Against the row, in items: from Navigation (5) towards Reader (6).
-        let (reader_x, ..) = rig.draw().text("Lettura").unwrap();
+        let (reader_x, ..) = rig.draw().text("Testi").unwrap();
         seen.push(6.0 + (bracket_x(&mut rig) - reader_x) / 150.0);
     }
     assert!(seen[0] > 5.0 && seen[0] < 5.5, "{seen:?}");
@@ -733,4 +733,29 @@ fn the_brackets_glide_to_the_item_chosen_and_the_caret_does_not_shake_with_the_h
     rig.hub.tick(1.0 / 60.0, &rig.sys, &mut rig.anim, &mut cmds);
     let (chosen_x, ..) = rig.draw().text(MENU_ITEMS[rig.hub.selected_index()].label).unwrap();
     assert!((bracket_x(&mut rig) - chosen_x).abs() < 0.01);
+}
+
+#[test]
+fn la_fila_segue_l_ordine_scelto_sul_telefono() {
+    use io_local_protocol::system::OrdineMenu;
+    let mut hub = HubApp::new();
+    let mut sys = SystemSnapshot::default();
+    sys.menu = OrdineMenu::new(&[9, 6, 10]);
+    hub.on_enter(&sys);
+    let mut visti = std::vec::Vec::new();
+    for _ in 0..5 {
+        visti.push(hub.focused());
+        hub.on_input(AppInput::CrownRotate(1), &sys, &mut DefaultAnimBank::new(), &mut ShellCmdQueue::new());
+    }
+    assert_eq!(
+        visti,
+        [
+            MenuTarget::App(AppId::Dashboard),
+            MenuTarget::View(DashboardView::Claude),
+            MenuTarget::App(AppId::Reader),
+            MenuTarget::View(DashboardView::Traduci),
+            MenuTarget::App(AppId::Settings)
+        ]
+    );
+    assert!(!hub.focus(MenuTarget::App(AppId::Nav)), "tolta dalla fila non c'è più");
 }

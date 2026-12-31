@@ -13,7 +13,7 @@ use io_local_protocol::notify::{
 };
 use io_local_protocol::reader::{ReaderMessage, ReaderProgress};
 use io_local_protocol::system::{
-    ClockSync, HandoffCmd, OwnSettings, PhoneState, SettingsSync, SystemMessage, WakeMode,
+    Azione, ClockSync, Gesti, HandoffCmd, OwnSettings, PhoneState, SettingsSync, SystemMessage, WakeMode,
 };
 use io_local_ui::{
     DirtyTracker, HitTable, RectF, RenderBackend, StateHasher, StereoPainter, TextAlign, Tilt25D,
@@ -196,6 +196,8 @@ impl RenderBackend for RecordingBackend {
 }
 
 struct MockRegistry {
+    /// Davanti c'è la schermata dell'ora.
+    sull_ora: bool,
     entered: std::vec::Vec<AppId>,
     exited: std::vec::Vec<AppId>,
     rendered_last_frame: std::vec::Vec<AppId>,
@@ -213,6 +215,7 @@ struct MockRegistry {
 impl Default for MockRegistry {
     fn default() -> Self {
         Self {
+            sull_ora: false,
             entered: std::vec::Vec::new(),
             exited: std::vec::Vec::new(),
             rendered_last_frame: std::vec::Vec::new(),
@@ -229,6 +232,9 @@ impl Default for MockRegistry {
 }
 
 impl AppRegistry for MockRegistry {
+    fn sull_ora(&self, id: AppId) -> bool {
+        self.sull_ora && id == AppId::Dashboard
+    }
     fn stays_awake(&self, _id: AppId) -> bool {
         self.followed
     }
@@ -2766,4 +2772,89 @@ fn the_glasses_own_settings_are_changed_one_at_a_time_from_the_phone_and_answere
     let record = shell.settings_sync();
     shell.on_system_message(SystemMessage::SettingsSync(record), &mut reg);
     assert!(!shell.system().look_around && shell.system().dwell_open && shell.system().crown_level == 2);
+}
+
+fn coi_gesti(gesti: Gesti) -> (IoLocalShell, MockRegistry) {
+    let mut reg = MockRegistry::default();
+    let mut shell = IoLocalShell::new_active(&mut reg);
+    shell.set_home(AppId::Dashboard, &mut reg);
+    reg.sull_ora = true;
+    shell.on_system_message(SystemMessage::Gesti(gesti), &mut reg);
+    let _ = shell.drain_outbound();
+    (shell, reg)
+}
+
+#[test]
+fn i_gesti_si_cambiano_uno_alla_volta_e_gli_occhiali_dicono_come_stanno() {
+    let (mut shell, mut reg) = coi_gesti(Gesti { doppio: Some(Azione::Strada), ..Gesti::default() });
+    shell.on_system_message(SystemMessage::Gesti(Gesti { tempia: Some(Azione::Niente), ..Gesti::default() }), &mut reg);
+    assert_eq!(
+        shell.drain_outbound().as_slice(),
+        &[ShellOutbound::DiciGesti(Gesti { gira: Some(Azione::Solito), clic: Some(Azione::Solito), doppio: Some(Azione::Strada), lungo: Some(Azione::Solito), tempia: Some(Azione::Niente) })]
+    );
+}
+
+#[test]
+fn il_doppio_clic_e_la_tempia_scelti_valgono_dappertutto_anche_al_buio() {
+    let (mut shell, mut reg) = coi_gesti(Gesti { doppio: Some(Azione::Strada), tempia: Some(Azione::Giornata), ..Gesti::default() });
+    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Strada)));
+    // La prima delle due pressioni ha già aperto qualcosa: si disfa, e vale solo il doppio clic.
+    shell.handle_input(ShellInput::CrownFirstPress, &mut reg);
+    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+    assert_eq!(reg.views.last(), Some(&Some(DashboardView::Strada)));
+    shell.handle_input(ShellInput::TempleTap, &mut reg);
+    assert_eq!((shell.active_app(), reg.views.last()), (AppId::Dashboard, Some(&Some(DashboardView::Day))));
+    shell.handle_input(ShellInput::ShakeSleep, &mut reg);
+    assert_eq!(shell.power_state(), PowerState::Off);
+    shell.handle_input(ShellInput::CrownDoubleClick, &mut reg);
+    assert_eq!((shell.power_state(), reg.views.last()), (PowerState::Active, Some(&Some(DashboardView::Strada))));
+}
+
+#[test]
+fn sull_ora_girare_regola_la_luce_e_l_altezza_e_dentro_un_app_si_muove() {
+    let (mut shell, mut reg) = coi_gesti(Gesti { gira: Some(Azione::Luce), ..Gesti::default() });
+    shell.system_mut().brightness = 200;
+    shell.handle_input(ShellInput::CrownRotate(2), &mut reg);
+    assert_eq!(shell.system().brightness, 226);
+    shell.handle_input(ShellInput::CrownRotate(-90), &mut reg);
+    assert_eq!(shell.system().brightness, 10, "mai del tutto al buio");
+    shell.on_system_message(SystemMessage::Gesti(Gesti { gira: Some(Azione::Altezza), ..Gesti::default() }), &mut reg);
+    let _ = shell.drain_outbound();
+    shell.system_mut().picture_row = 30;
+    shell.handle_input(ShellInput::CrownRotate(-4), &mut reg);
+    assert_eq!(shell.system().picture_row, 18);
+    let detto = shell.drain_outbound();
+    assert!(detto.iter().any(|d| matches!(d, ShellOutbound::ApplyHardwareSetting(HardwareSetting::All(s)) if s.picture_row == 18)));
+    assert!(detto.iter().any(|d| matches!(d, ShellOutbound::SyncSettings(s) if s.picture_row == 18)), "il cursore dell'app segue");
+    reg.sull_ora = false;
+    shell.handle_input(ShellInput::CrownRotate(4), &mut reg);
+    assert_eq!(shell.system().picture_row, 18, "dentro un menu la rotella muove il menu");
+}
+
+#[test]
+fn da_un_app_si_esce_sempre_tenendo_premuto_qualunque_cosa_si_sia_scelta() {
+    let (mut shell, mut reg) = coi_gesti(Gesti { clic: Some(Azione::Niente), doppio: Some(Azione::Niente), lungo: Some(Azione::Niente), tempia: Some(Azione::Niente), gira: Some(Azione::Niente) });
+    let tieni = |shell: &mut IoLocalShell, reg: &mut MockRegistry| {
+        shell.handle_input(ShellInput::CrownLongPressStart, reg);
+        for _ in 0..60 {
+            shell.tick(0.033, reg);
+        }
+        shell.handle_input(ShellInput::CrownLongPressEnd, reg);
+    };
+    tieni(&mut shell, &mut reg);
+    assert_eq!(shell.power_state(), PowerState::Active, "sull'ora: niente, come scelto");
+    reg.sull_ora = false;
+    reg.pending_cmd = Some(ShellCmd::OpenApp { app: AppId::Reader, anchor: (0.0, 0.0) });
+    shell.handle_input(ShellInput::CrownShortPress, &mut reg);
+    assert_eq!(shell.active_app(), AppId::Reader, "dentro, il clic sceglie");
+    tieni(&mut shell, &mut reg);
+    assert_eq!(shell.active_app(), AppId::Dashboard);
+}
+
+#[test]
+fn il_ritorno_all_originale_chiesto_dall_app_parte() {
+    let (mut shell, mut reg) = coi_gesti(Gesti::default());
+    shell.on_system_message(SystemMessage::TornaOriginale, &mut reg);
+    assert_eq!(shell.drain_outbound().as_slice(), &[ShellOutbound::RequestStockRollback]);
 }

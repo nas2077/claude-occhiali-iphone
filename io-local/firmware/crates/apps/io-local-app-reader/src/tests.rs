@@ -698,7 +698,8 @@ fn protocol_meta_chunk_ingestion_progress_reporting_and_prefetch() {
         cur_offset: 0,
         title: hs("《流浪地球》"),
         chapter: hs("第一章 刹车时代"),
-    }));
+            lettura: None,
+        }));
     app.on_protocol(&meta, &sys, &mut cmds);
     assert!(!app.is_sample());
     assert_eq!(app.book_id(), 77);
@@ -952,7 +953,7 @@ fn mock_backend_renders_decardified_typography_and_both_mode_indicators() {
         app.render(&mut p, &sys, &mut anim, &mut hits);
         anim.end_frame();
     }
-    assert!(paused_backend.text_cmds().any(|(t, _, _, _, _, _, _)| t == "Paused"));
+    assert!(paused_backend.text_cmds().any(|(t, _, _, _, _, _, _)| t == "Fermo"));
     assert!(
         paused_backend
             .cmds
@@ -1505,6 +1506,7 @@ fn sample_mode_renders_honest_sample_cue_and_hides_it_for_real_books() {
             cur_offset: 0,
             title: hs("《沙丘》"),
             chapter: hs("第一章"),
+            lettura: None,
         })),
         &sys,
         &mut cmds,
@@ -1805,6 +1807,7 @@ fn fast_rewrap_uses_o1_measure_text_calls_for_long_cjk_and_ascii_passage() {
             cur_offset: 0,
             title: hs("《深空巡航日志与遥远星海观测全集》"),
             chapter: hs("Chapter 12 · 2026 轨道跃迁"),
+            lettura: None,
         })),
         &sys,
         &mut cmds,
@@ -2020,6 +2023,7 @@ fn new_standby_starts_clean_without_fake_novel_and_transitions_on_legado_sync() 
             cur_offset: 0,
             title: hs("《诡秘之主》"),
             chapter: hs("第一章 绯红"),
+            lettura: None,
         })),
         &sys,
         &mut cmds,
@@ -2092,4 +2096,82 @@ fn new_standby_starts_clean_without_fake_novel_and_transitions_on_legado_sync() 
     assert!(!app_chunk_first.is_sample());
     assert_eq!(app_chunk_first.book_id(), 902);
     assert_eq!(app_chunk_first.line_count(), 2);
+}
+
+/// Un testo mandato dall'app, a pezzi come li chiede il lettore. Gira `s` secondi e torna le parole accese, in fila.
+fn leggi(app: &mut ReaderApp, testo: &str, parole_min: u16, s: f32) -> std::vec::Vec<std::string::String> {
+    let sys = SystemSnapshot::default();
+    let mut anim = DefaultAnimBank::new();
+    let mut cmds = ShellCmdQueue::new();
+    let meta = BookMeta {
+        book_id: 41,
+        total_bytes: testo.len() as u32,
+        cur_offset: 0,
+        title: "Discorso".try_into().unwrap(),
+        chapter: Default::default(),
+        lettura: Some(io_local_protocol::reader::Lettura { parole_min, carattere: 22 }),
+    };
+    app.on_protocol(&AppPayload::Reader(ReaderMessage::Meta(meta)), &sys, &mut cmds);
+    assert!(cmds.iter().any(|c| matches!(c, ShellCmd::OpenApp { app: AppId::Reader, .. })), "si apre da solo");
+    let mut dette = std::vec::Vec::new();
+    for _ in 0..(s * 60.0) as usize {
+        for cmd in core::mem::take(&mut cmds) {
+            if let ShellCmd::RequestReaderChunk { offset, .. } = cmd {
+                let da = offset as usize;
+                let mut a = (da + 330).min(testo.len());
+                while !testo.is_char_boundary(a) {
+                    a -= 1;
+                }
+                let pezzo = BookTextChunk { book_id: 41, offset, text: testo[da..a].try_into().unwrap() };
+                app.on_protocol(&AppPayload::Reader(ReaderMessage::Chunk(pezzo)), &sys, &mut cmds);
+            }
+        }
+        app.tick(1.0 / 60.0, &sys, &mut anim, &mut cmds);
+        if let Some(parola) = app.parola() {
+            if dette.last().is_none_or(|p: &std::string::String| p != parola) {
+                dette.push(parola.into());
+            }
+        }
+    }
+    dette
+}
+
+#[test]
+fn il_leggio_accende_ogni_parola_una_volta_e_in_ordine_anche_a_pezzi() {
+    // Parole tutte diverse e con gli accenti, molto più lunghe del testo che gli occhiali tengono insieme.
+    let testo: std::string::String = (0..1200).map(|n| std::format!("però{n}{}", if n % 11 == 10 { ".\n" } else { " " })).collect();
+    let attese: std::vec::Vec<&str> = testo.split_whitespace().collect();
+    let mut app = ReaderApp::new_standby();
+    let dette = leggi(&mut app, &testo, 400, 330.0);
+    // Una parola a cavallo di due pezzi può accendersi prima a metà: conta quella intera.
+    let intere: std::vec::Vec<&str> = dette.iter().map(|p| p.as_str()).filter(|p| attese.contains(p)).collect();
+    assert_eq!(intere, attese);
+    assert_eq!(app.progress_permille(), 1000);
+    assert!(!app.stays_awake() && !app.capabilities().continuous_render, "finito, lo schermo può riposare");
+}
+
+#[test]
+fn il_leggio_va_al_passo_chiesto_si_ferma_col_clic_e_torna_indietro_con_la_rotella() {
+    let testo = "parola ".repeat(200);
+    let mut app = ReaderApp::new_standby();
+    let _ = leggi(&mut app, &testo, 120, 31.2);
+    let dette = app.current_byte_offset() / 7;
+    assert!((48..=54).contains(&dette), "120 al minuto sono circa 51 di queste in 30 secondi: {dette}");
+    assert!(app.stays_awake());
+    // La riga accesa sta sempre alla stessa altezza.
+    let (sys, mut anim, mut cmds) = (SystemSnapshot::default(), DefaultAnimBank::new(), ShellCmdQueue::new());
+    app.on_input(AppInput::CrownPress, &sys, &mut anim, &mut cmds);
+    for _ in 0..120 {
+        app.tick(1.0 / 60.0, &sys, &mut anim, &mut cmds);
+    }
+    assert!(app.is_paused() && app.current_byte_offset() / 7 == dette && !app.stays_awake());
+    let riga = app.riga_di(app.current_byte_offset() as usize);
+    assert!((app.scroll_y() - riga as f32 * app.line_height()).abs() < 0.5);
+    app.on_input(AppInput::CrownRotate(-1), &sys, &mut anim, &mut cmds);
+    assert_eq!(app.riga_di(app.current_byte_offset() as usize), riga - 1);
+    // Un doppio clic è Claude: la pausa del primo si disfa.
+    app.on_input(AppInput::CrownPress, &sys, &mut anim, &mut cmds);
+    assert!(!app.is_paused());
+    app.undo_press();
+    assert!(app.is_paused());
 }

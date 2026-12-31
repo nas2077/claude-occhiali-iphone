@@ -19,6 +19,7 @@ use io_local_app_sdk::{
     AppCapabilities, AppId, AppInput, DashboardView, IoLocalApp, ShellCmd, ShellCmdQueue,
     SystemSnapshot,
 };
+use io_local_protocol::system::{OrdineMenu, VOCI_MENU};
 use io_local_ui::motion::{Glide, MotionPolicy, Ms};
 use io_local_ui::{
     HitTable, MenuIcon, RenderBackend, StateHasher, StereoPainter, TextAlign, VIEWPORT_CX,
@@ -64,10 +65,25 @@ pub const MENU_ITEMS: [MenuItem; 9] = [
     view(DashboardView::Agents, MenuIcon::Agents, "Agenti"),
     view(DashboardView::Day, MenuIcon::Day, "Giornata"),
     app(AppId::Nav, MenuIcon::Navigation, "Navigatore"),
-    app(AppId::Reader, MenuIcon::Reader, "Lettura"),
+    app(AppId::Reader, MenuIcon::Reader, "Testi"),
     app(AppId::Hosted, MenuIcon::Apps, "App"),
     app(AppId::Settings, MenuIcon::Settings, "Impostazioni"),
 ];
+
+/// Le voci che non ci sono di serie: si aggiungono dal telefono. I numeri (`OrdineMenu`) vanno da [`MENU_ITEMS`] in poi.
+const ALTRE: [MenuItem; 2] = [view(DashboardView::Claude, MenuIcon::Agents, "Claude"), view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
+
+fn voce(numero: u8) -> Option<MenuItem> {
+    MENU_ITEMS.iter().chain(&ALTRE).nth(numero as usize).copied()
+}
+
+/// La fila scelta sul telefono, o quella di serie.
+fn fila(scelta: &OrdineMenu) -> heapless::Vec<MenuItem, VOCI_MENU> {
+    match scelta.voci() {
+        [] => MENU_ITEMS.into_iter().collect(),
+        voci => voci.iter().filter_map(|&n| voce(n)).collect(),
+    }
+}
 
 /// The item the menu opens on, always: so everything else is in a known place from it, and a
 /// press too many goes home, not somewhere new.
@@ -86,7 +102,7 @@ const COLUMN_R: f32 = 484.0;
 const ICON_Y: f32 = 70.0;
 const LABEL_Y: f32 = 132.0;
 const RAIL_Y: f32 = 186.0;
-/// Nine stops from edge to edge of the column (it was 60 with eight).
+/// Nine stops from edge to edge of the column (it was 60 with eight). With more they come closer.
 const RAIL_GAP: f32 = 53.0;
 // The mock-up has 213, which cuts the descenders at the foot of the 220 px display.
 const HINT_Y: f32 = 210.0;
@@ -101,6 +117,7 @@ const EASE_TAU_S: f32 = 0.045;
 #[derive(Debug, Clone)]
 pub struct HubApp {
     menu: Menu,
+    items: heapless::Vec<MenuItem, VOCI_MENU>,
     /// Where the row is drawn, in items: the head's position, smoothed.
     shown: f32,
     /// The filter's first stage.
@@ -124,7 +141,7 @@ impl HubApp {
     pub fn new() -> Self {
         let mut menu = Menu::new();
         menu.open(MENU_ITEMS.len() as u8, MENU_START);
-        Self { menu, shown: MENU_START as f32, mid: MENU_START as f32, dwell: false, mark: Glide::at(MENU_START as f32), now: 0, part_ms: 0.0, policy: MotionPolicy::Full }
+        Self { menu, items: fila(&OrdineMenu::default()), shown: MENU_START as f32, mid: MENU_START as f32, dwell: false, mark: Glide::at(MENU_START as f32), now: 0, part_ms: 0.0, policy: MotionPolicy::Full }
     }
 
     /// The model behind the picture.
@@ -137,14 +154,14 @@ impl HubApp {
     }
 
     /// What a press would open now.
-    pub const fn focused(&self) -> MenuTarget {
-        MENU_ITEMS[self.menu.selected() as usize].target
+    pub fn focused(&self) -> MenuTarget {
+        self.items[self.menu.selected() as usize].target
     }
 
     /// Choose the item that opens `target`, as steps of the crown would. `false` if the menu
     /// has none for it.
     pub fn focus(&mut self, target: MenuTarget) -> bool {
-        match MENU_ITEMS.iter().position(|item| item.target == target) {
+        match self.items.iter().position(|item| item.target == target) {
             Some(index) => {
                 self.menu.step(index as i32 - self.menu.selected() as i32);
                 true
@@ -155,7 +172,7 @@ impl HubApp {
 
     /// Back to the item the menu opens on.
     pub fn reset_focus(&mut self) {
-        self.menu.open(MENU_ITEMS.len() as u8, MENU_START);
+        self.menu.open(self.items.len() as u8, MENU_START);
         self.shown = MENU_START as f32;
         self.mid = self.shown;
         self.mark.snap(MENU_START as f32);
@@ -181,9 +198,9 @@ impl HubApp {
     fn act(&mut self, event: MenuEvent, cmds: &mut ShellCmdQueue) {
         match event {
             MenuEvent::Open(index) => {
-                let index = (index as usize).min(MENU_ITEMS.len() - 1);
+                let index = (index as usize).min(self.items.len() - 1);
                 let anchor = (self.item_x(index), ICON_Y);
-                let _ = cmds.push(match MENU_ITEMS[index].target {
+                let _ = cmds.push(match self.items[index].target {
                     MenuTarget::App(app) => ShellCmd::OpenApp { app, anchor },
                     MenuTarget::View(view) => ShellCmd::OpenDashboard(view),
                 });
@@ -214,13 +231,15 @@ impl IoLocalApp for HubApp {
         }
     }
 
-    /// Opening an app or a view can be taken back by the shell, which knows where from.
+    /// Opening an app or a view can be taken back by the shell, which knows where from. Non Claude, né la strada che
+    /// senza una meta è lui: quando si aprono comincia ad ascoltare.
     fn press_waits(&self, _sys: &SystemSnapshot) -> bool {
-        false
+        matches!(self.focused(), MenuTarget::View(DashboardView::Claude) | MenuTarget::App(AppId::Nav))
     }
 
     fn on_enter(&mut self, sys: &SystemSnapshot) {
         self.dwell = sys.dwell_open;
+        self.items = fila(&sys.menu);
         self.reset_focus();
     }
 
@@ -303,7 +322,7 @@ impl IoLocalApp for HubApp {
         let sel = self.selected_index();
         let ring = self.menu.ring();
 
-        for (index, item) in MENU_ITEMS.iter().enumerate() {
+        for (index, item) in self.items.iter().enumerate() {
             let x = self.item_x(index);
             if !(-40.0..=VIEWPORT_W + 40.0).contains(&x) {
                 continue;
@@ -349,13 +368,14 @@ impl IoLocalApp for HubApp {
         }
 
         // The rail: where the head is among the items.
-        let first = VIEWPORT_CX - (MENU_ITEMS.len() as f32 - 1.0) * 0.5 * RAIL_GAP;
-        let last = first + (MENU_ITEMS.len() as f32 - 1.0) * RAIL_GAP;
+        let gap = RAIL_GAP.min(424.0 / (self.items.len() as f32 - 1.0).max(1.0));
+        let first = VIEWPORT_CX - (self.items.len() as f32 - 1.0) * 0.5 * gap;
+        let last = first + (self.items.len() as f32 - 1.0) * gap;
         painter.stroke_line(first, RAIL_Y, last, RAIL_Y, 2.0, true, TRACE, 255);
-        for index in 0..MENU_ITEMS.len() {
-            draw_rail_stop(painter, first + index as f32 * RAIL_GAP, RAIL_Y, index == sel, PEAK, QUIET);
+        for index in 0..self.items.len() {
+            draw_rail_stop(painter, first + index as f32 * gap, RAIL_Y, index == sel, PEAK, QUIET);
         }
-        let head = first + self.shown * RAIL_GAP;
+        let head = first + self.shown * gap;
         painter.fill_poly(
             &[(head - 7.0, RAIL_Y - 20.0), (head + 7.0, RAIL_Y - 20.0), (head, RAIL_Y - 10.0)],
             PEAK,
@@ -366,7 +386,7 @@ impl IoLocalApp for HubApp {
         let mut opening = String::<48>::new();
         let hint = if ring.is_some() {
             let _ = opening.push_str("Apro ");
-            let _ = opening.push_str(MENU_ITEMS[sel].label);
+            let _ = opening.push_str(self.items[sel].label);
             let _ = opening.push_str("  \u{b7}  guarda altrove per annullare");
             opening.as_str()
         } else if self.menu.walking() {

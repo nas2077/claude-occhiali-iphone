@@ -1574,6 +1574,13 @@ fn list(
     }
 }
 
+impl DashboardApp {
+    /// La schermata dell'ora, ferma: nessun menu aperto e niente in corso.
+    pub fn sull_ora(&self) -> bool {
+        self.view == View::Glance && self.stage() == Stage::Idle && self.at == 0
+    }
+}
+
 impl IoLocalApp for DashboardApp {
     fn id(&self) -> AppId {
         AppId::Dashboard
@@ -1673,12 +1680,18 @@ impl IoLocalApp for DashboardApp {
             Some(DashboardView::Agents) => View::Agents,
             Some(DashboardView::Day) => View::Meetings,
             Some(DashboardView::Claude) => View::Ask,
+            Some(DashboardView::Traduci) => View::Translate,
+            Some(DashboardView::Strada) if board().nav().is_empty() => View::Ask,
+            Some(DashboardView::Strada) => {
+                self.driving = true;
+                View::Glance
+            }
             None => View::Glance,
         };
         // A view opened from the app menu has what the resting dashboard had a moment ago:
         // asking for it all again would have the lists change under the wearer's first press.
         self.refresh_due = sys.launch_view.is_none();
-        self.speak_due = sys.launch_view == Some(DashboardView::Claude);
+        self.speak_due = self.view == View::Ask;
         // Lines that came while the app was shut are not people talking now.
         self.live_seen = board().live_count();
     }
@@ -2095,14 +2108,14 @@ fn fitted<B: RenderBackend>(painter: &StereoPainter<'_, B>, text: &str, size: u8
     out
 }
 
-/// Map pixels to a 5 m step: the panel shows about a kilometre across.
+/// Map pixels to a 5 m step: the panel shows about six hundred metres across, so the streets around are told apart.
 /// The most map points, roads and route together, drawn in one frame. The graphics chip takes a
 /// fixed list of commands a frame (12288 words) and a line costs about 45 words a point; past
 /// that the words, drawn last, would be the part left out. Roads arrive biggest first, so the ones
 /// dropped are the smallest streets. A test draws the fullest frame through the real encoder.
 const MAP_POINT_BUDGET: usize = 170;
 
-const MAP_SCALE: f32 = 1.2;
+const MAP_SCALE: f32 = 2.2;
 
 /// Where a map point lands on the lens with the wearer at (`cx`, `cy`) facing up.
 fn on_lens(point: board::MapPoint, pose: board::Pose, cx: f32, cy: f32) -> (f32, f32) {

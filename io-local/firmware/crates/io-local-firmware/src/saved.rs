@@ -22,13 +22,14 @@
 #![allow(dead_code)]
 
 use core::cell::{RefCell, UnsafeCell};
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer};
 use io_local_app_sdk::SystemSnapshot;
+use io_local_protocol::system::{Azione, OrdineMenu, VOCI_MENU};
 use io_local_hal::log_println;
 use io_local_sensors::held;
 use io_local_storage::saved_log::{MAX_VALUE, Put, SaveError, SavedLog, Status, Why, key};
@@ -42,8 +43,8 @@ const AGAIN_SOON_MS: u64 = 5_000;
 const AGAIN_LATER_MS: u64 = 600_000;
 
 /// Values waiting to be written. More than this many different keys at once are not expected
-/// (there are fourteen keys); one more would be refused and said.
-const WAITING: usize = 14;
+/// (there are sixteen keys); one more would be refused and said.
+const WAITING: usize = 16;
 
 #[derive(Clone, Copy)]
 struct Waiting {
@@ -67,6 +68,8 @@ static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SWITCHES: AtomicU8 = AtomicU8::new(0);
 /// The crown's level as last seen in the shell.
 static CROWN: AtomicU8 = AtomicU8::new(1);
+static GESTI: AtomicU32 = AtomicU32::new(0);
+static MENU: Mutex<CriticalSectionRawMutex, RefCell<Option<OrdineMenu>>> = Mutex::new(RefCell::new(None));
 static SAID_REFUSED: AtomicBool = AtomicBool::new(false);
 
 fn say_status(status: Status) {
@@ -317,12 +320,29 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     sys.factory_depth = get_bool(key::FACTORY_DEPTH, sys.factory_depth);
     sys.crown_level = get_u8(key::CROWN_LEVEL, sys.crown_level).min(2);
     sys.extra_memory = crate::extra_memory::load();
+    let mut gesti = [0u8; 5];
+    if get_bytes(key::GESTI, &mut gesti) == Some(gesti.len()) {
+        for (n, (posto, v)) in sys.gesti.iter_mut().zip(gesti).enumerate() {
+            *posto = Azione::from_u8(v).filter(|a| if n == 0 { a.per_girare() } else { a.per_premere() }).unwrap_or_default();
+        }
+    }
+    GESTI.store(in_breve(sys), Relaxed);
+    let mut voci = [0u8; VOCI_MENU];
+    if let Some(quante) = get_bytes(key::MENU, &mut voci) {
+        sys.menu = OrdineMenu::new(&voci[..quante.min(VOCI_MENU)]);
+    }
+    MENU.lock(|m| *m.borrow_mut() = Some(sys.menu));
     CROWN.store(sys.crown_level, Relaxed);
     SWITCHES.store(switches(sys), Relaxed);
     log_println!(
         "[SAVE] look around {}, hold to open {}, motion full {}, factory depth {}, crown {}, extra memory {}",
         sys.look_around as u8, sys.dwell_open as u8, sys.motion_full as u8, sys.factory_depth as u8, sys.crown_level, sys.extra_memory as u8
     );
+}
+
+/// I cinque gesti in un numero solo, quattro bit l'uno.
+fn in_breve(sys: &SystemSnapshot) -> u32 {
+    sys.gesti.iter().fold(0, |n, a| n << 4 | *a as u32)
 }
 
 /// Each turn of the display's loop: notes a switch that has changed. One compare when none has.
@@ -344,6 +364,12 @@ pub fn watch(sys: &SystemSnapshot) {
     if (now ^ was) & 16 != 0 {
         // It has more than on and off to save.
         crate::extra_memory::switched(sys.extra_memory);
+    }
+    if MENU.lock(|m| m.borrow_mut().replace(sys.menu).is_some_and(|era| era != sys.menu)) {
+        set_bytes(key::MENU, sys.menu.voci());
+    }
+    if GESTI.swap(in_breve(sys), Relaxed) != in_breve(sys) {
+        set_bytes(key::GESTI, &sys.gesti.map(|a| a as u8));
     }
     if CROWN.swap(sys.crown_level, Relaxed) != sys.crown_level {
         set_u8(key::CROWN_LEVEL, sys.crown_level);

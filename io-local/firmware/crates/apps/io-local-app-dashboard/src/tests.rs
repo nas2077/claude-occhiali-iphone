@@ -577,12 +577,12 @@ fn the_map_turns_so_the_way_the_wearer_faces_is_up() {
     let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.2 && (a.1 - b.1).abs() < 0.2;
     // Facing north: a point 50 m north is straight up, one 50 m east is to the right.
     let north = Pose { at: here, cos: 127, sin: 0 };
-    assert!(near(on_lens((128, 138), north, 100.0, 100.0), (100.0, 88.0)));
-    assert!(near(on_lens((138, 128), north, 100.0, 100.0), (112.0, 100.0)));
+    assert!(near(on_lens((128, 138), north, 100.0, 100.0), (100.0, 78.0)));
+    assert!(near(on_lens((138, 128), north, 100.0, 100.0), (122.0, 100.0)));
     // Facing east: the point to the east is now straight up, and north is to the left.
     let east = Pose { at: here, cos: 0, sin: 127 };
-    assert!(near(on_lens((138, 128), east, 100.0, 100.0), (100.0, 88.0)));
-    assert!(near(on_lens((128, 138), east, 100.0, 100.0), (88.0, 100.0)));
+    assert!(near(on_lens((138, 128), east, 100.0, 100.0), (100.0, 78.0)));
+    assert!(near(on_lens((128, 138), east, 100.0, 100.0), (78.0, 100.0)));
 }
 
 /// Draw the current view through the glasses' own command encoder and report how many of the

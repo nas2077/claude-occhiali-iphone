@@ -83,6 +83,10 @@ pub mod key {
     /// three parts of 64 bytes: this key and the two after it (12, 13, 14). Written on the first
     /// good run and when the owner asks, never otherwise.
     pub const HELD: u16 = 12;
+    /// Cosa fanno i gesti (`io_local_protocol::system::Gesti`): cinque byte, gira, clic, doppio, lungo, tempia.
+    pub const GESTI: u16 = 15;
+    /// La fila delle app (`io_local_protocol::system::OrdineMenu`): un numero per voce, niente se è di serie.
+    pub const MENU: u16 = 16;
 }
 
 const BLOCK_MAGIC: u32 = 0x5641_534F; // "OSAV"

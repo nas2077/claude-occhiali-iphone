@@ -59,7 +59,15 @@ impl IoLocalAppSet {
 impl AppRegistry for IoLocalAppSet {
     #[inline]
     fn stays_awake(&self, id: AppId) -> bool {
-        id == AppId::Dashboard && self.dashboard.stays_awake()
+        match id {
+            AppId::Dashboard => self.dashboard.stays_awake(),
+            AppId::Reader => self.reader.stays_awake(),
+            _ => false,
+        }
+    }
+
+    fn sull_ora(&self, id: AppId) -> bool {
+        id == AppId::Dashboard && self.dashboard.sull_ora()
     }
 
     #[inline]

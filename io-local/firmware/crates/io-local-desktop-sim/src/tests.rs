@@ -1761,14 +1761,12 @@ mod hosted_apps {
         rig.input(ShellInput::CrownShortPress);
         assert_eq!(inputs(&mut rig), 2);
 
-        // Double press: the quick panel, over the app; what is done there is not the app's either.
+        // Double press: Claude, over the app; what is done there is not the app's either.
         rig.input(ShellInput::CrownDoubleClick);
-        assert!(rig.shell.quick_panel().is_open());
         rig.input(ShellInput::CrownRotate(1));
-        rig.input(ShellInput::CrownDoubleClick);
         rig.rest(0.5);
-        assert!(!rig.shell.quick_panel().is_open());
-        assert_eq!((inputs(&mut rig), rig.shell.active_app()), (0, AppId::Hosted));
+        assert_eq!((inputs(&mut rig), rig.shell.active_app()), (0, AppId::Dashboard));
+        let mut rig = Rig::open();
 
         // Long press: home, and the app is closed on the glasses.
         rig.input(ShellInput::CrownLongPressStart);

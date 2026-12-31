@@ -12,7 +12,7 @@ use io_local_hal::ispi::RtcDateTime;
 use io_local_protocol::music::MusicControl;
 use io_local_protocol::notify::NotifyMessage;
 use io_local_protocol::reader::ReaderProgress;
-use io_local_protocol::system::{GlassesStatus, OwnSettings, SettingsSync, SystemMessage};
+use io_local_protocol::system::{Gesti, GlassesStatus, OrdineMenu, OwnSettings, SettingsSync, SystemMessage};
 use io_local_protocol::AppPayload;
 
 /// Unified OS event delivered to `display_ui_task` (`IoLocalShell` + `IoLocalAppSet`).
@@ -86,6 +86,8 @@ pub enum BleOutbound {
     GlassesStatus(GlassesStatus),
     SettingsSync(SettingsSync),
     OwnSettings(OwnSettings),
+    Gesti(Gesti),
+    Menu(OrdineMenu),
     /// About dashboards made in Lens (`0xF1`, app tag `0x05`): how things stand, half of the
     /// slots; and what became of a message.
     Dashboards { part: u8 },

@@ -227,6 +227,51 @@ mod tests {
     // -------------------------------------------------------------------------
 
     #[test]
+    fn la_fila_delle_app_tiene_sempre_casa_e_impostazioni() {
+        use system::OrdineMenu;
+        let mut buf = [0u8; 16];
+        let chiesto = SystemMessage::decode(&[1, 10, 1, 5, 9, 8, 6, 9, 77]).unwrap();
+        assert_eq!(chiesto, SystemMessage::Menu(Some(OrdineMenu::new(&[9, 6]))));
+        let n = chiesto.encode(&mut buf).unwrap();
+        assert_eq!(&buf[..n], &[1, 10, 1, 4, 0, 9, 6, 8]);
+        assert_eq!(SystemMessage::decode(&[1, 10, 1, 0]), Ok(SystemMessage::Menu(Some(OrdineMenu::default()))));
+        assert_eq!(SystemMessage::decode(&[1, 10, 1, 0xFF]), Ok(SystemMessage::Menu(None)));
+        assert!(SystemMessage::decode(&[1, 10, 1, 3, 1]).is_err());
+    }
+
+    #[test]
+    fn un_testo_da_leggere_porta_il_passo_e_uno_vecchio_no() {
+        use reader::Lettura;
+        let mut meta = BookMeta { book_id: 7, total_bytes: 900, cur_offset: 0, title: "Discorso".try_into().unwrap(), chapter: Default::default(), lettura: None };
+        let mut buf = [0u8; 160];
+        let n = ReaderMessage::Meta(meta.clone()).encode(&mut buf).unwrap();
+        assert_eq!(ReaderMessage::decode(&buf[..n]), Ok(ReaderMessage::Meta(meta.clone())));
+        meta.lettura = Some(Lettura { parole_min: 130, carattere: 22 });
+        let m = ReaderMessage::Meta(meta.clone()).encode(&mut buf).unwrap();
+        assert_eq!(m, n + 3);
+        assert_eq!(ReaderMessage::decode(&buf[..m]), Ok(ReaderMessage::Meta(meta)));
+    }
+
+    #[test]
+    fn i_gesti_e_il_ritorno_all_originale_sul_filo() {
+        use system::{Azione, Gesti};
+        let tutti = SystemMessage::Gesti(Gesti { gira: Some(Azione::Luce), clic: None, doppio: Some(Azione::Claude), lungo: Some(Azione::Spegni), tempia: Some(Azione::Niente) });
+        let mut buf = [0u8; 16];
+        let n = tutti.encode(&mut buf).unwrap();
+        assert_eq!(&buf[..n], &[1, 8, 1, 12, 0xFF, 1, 10, 11]);
+        assert_eq!(SystemMessage::decode(&buf[..n]), Ok(tutti));
+        // Un numero di domani, uno che non è di quel gesto, un messaggio tagliato: niente cambia.
+        assert!(SystemMessage::decode(&[1, 8, 1, 0, 0, 99, 0, 0]).is_err());
+        assert!(SystemMessage::decode(&[1, 8, 1, 1, 0, 0, 0, 0]).is_err());
+        assert!(SystemMessage::decode(&[1, 8, 1, 0, 12, 0, 0, 0]).is_err());
+        assert!(SystemMessage::decode(&[1, 8, 1, 0, 0]).is_err());
+        let n = SystemMessage::TornaOriginale.encode(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"\x01\x09RN!");
+        assert_eq!(SystemMessage::decode(b"\x01\x09RN!"), Ok(SystemMessage::TornaOriginale));
+        assert!(SystemMessage::decode(b"\x01\x09RN").is_err() && SystemMessage::decode(b"\x01\x09").is_err() && SystemMessage::decode(b"\x01\x09RN?").is_err());
+    }
+
+    #[test]
     fn the_glasses_own_settings_are_as_lens_writes_them() {
         // `ios/Lens/Link/OwnSettings.swift` writes and reads these bytes.
         let asks = [1, 0x07, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0];
@@ -828,6 +873,7 @@ mod tests {
             cur_offset: 12_288,
             title: hs("《三体》"),
             chapter: hs("第一章 科学边界"),
+            lettura: None,
         });
         let n = meta.encode(&mut buf).unwrap();
         assert!(n <= MAX_PAYLOAD_BYTES);

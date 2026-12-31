@@ -10,6 +10,9 @@ use io_local_desktop_sim::IoLocalAppSet;
 use io_local_desktop_sim::png_out::{WAVEGUIDE_H, WAVEGUIDE_W, write_waveguide_png};
 use io_local_desktop_sim::scenes::render_mono;
 use io_local_desktop_sim::soft_backend::SoftBackend;
+use io_local_protocol::AppPayload;
+use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, ReaderMessage};
+use io_local_protocol::system::OrdineMenu;
 use io_local_shell::{IoLocalShell, ShellInput};
 
 const DT: f32 = 1.0 / 60.0;
@@ -27,8 +30,11 @@ struct Rig {
 
 impl Rig {
     fn new(out: &Path) -> Self {
-        let backend = FONTS
+        let scelto = std::env::var("IO_LOCAL_TEST_FONT").ok();
+        let backend = scelto
             .iter()
+            .map(String::as_str)
+            .chain(FONTS)
             .find_map(|path| SoftBackend::with_font_path(Some(Path::new(path))).ok())
             .unwrap_or_else(SoftBackend::without_font);
         let mut apps = IoLocalAppSet::new();
@@ -102,6 +108,37 @@ impl Rig {
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).expect("the directory to write to"));
     std::fs::create_dir_all(&out).unwrap();
+
+    // Un testo dal telefono, col passo e la parola accesa.
+    let testo = "Buonasera a tutti. Vi ringrazio di essere qui stasera, perché quello che sto per raccontarvi è cominciato quasi per caso, su un tavolo di cucina.\nVolevo un paio di occhiali che parlassero la mia lingua: niente menu da imparare, niente telefono da tirare fuori. Solo le cose giuste, al momento giusto.";
+    let mut rig = Rig::new(&out);
+    let lettura = Some(Lettura { parole_min: 130, carattere: 22 });
+    let meta = BookMeta { book_id: 3, total_bytes: testo.len() as u32, cur_offset: 0, title: "Discorso".try_into().unwrap(), chapter: Default::default(), lettura };
+    rig.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Meta(meta)), &mut rig.apps);
+    let pezzo = BookTextChunk { book_id: 3, offset: 0, text: testo.try_into().unwrap() };
+    rig.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Chunk(pezzo)), &mut rig.apps);
+    assert_eq!(rig.shell.active_app(), AppId::Reader);
+    render_mono(&mut rig.shell, &mut rig.apps, &mut rig.backend);
+    rig.rest(1.0);
+    rig.save("testi_01_parte");
+    rig.rest(9.0);
+    rig.save("testi_02_a_meta");
+    rig.shell.handle_input(ShellInput::CrownShortPress, &mut rig.apps);
+    rig.rest(0.6);
+    rig.save("testi_03_fermo");
+    rig.shell.handle_input(ShellInput::CrownShortPress, &mut rig.apps);
+    rig.rest(25.0);
+    rig.save("testi_04_finito");
+
+    // La fila scelta sul telefono: tutte e undici, e poche.
+    for (nome, voci, passi) in [("fila_tutte", &[9u8, 10, 1, 2, 3, 4, 5, 6, 7][..], 2), ("fila_poche", &[9, 5, 6][..], 1)] {
+        let mut rig = Rig::new(&out);
+        rig.shell.system_mut().menu = OrdineMenu::new(voci);
+        rig.shell.open_menu(&mut rig.apps);
+        rig.head(0.0, 0.0);
+        rig.steps(passi);
+        rig.save(nome);
+    }
 
     // As it opens: the first item, the way home.
     let mut rig = Rig::menu(&out);

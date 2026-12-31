@@ -51,6 +51,7 @@ use io_local_ui::{
 };
 
 pub mod head_control;
+mod leggio;
 mod sample;
 pub mod wrap;
 
@@ -83,13 +84,13 @@ pub const HEADER_FONT_PX: u8 = 12;
 /// Delicate bottom multiplier / HUD font size (`11 px`).
 pub const HUD_FONT_PX: u8 = 11;
 /// Honest footer cue displayed whenever the built-in offline sample passage is active.
-pub const SAMPLE_CUE_TEXT: &str = "Sample - add TXT from phone";
+pub const SAMPLE_CUE_TEXT: &str = "Prova: i tuoi testi arrivano dal telefono";
 /// App title displayed in clean standby mode before any Legado book is synced.
-pub const STANDBY_TITLE: &str = "Reader";
+pub const STANDBY_TITLE: &str = "Testi";
 /// Primary centered prompt displayed in clean standby mode.
-pub const STANDBY_PROMPT: &str = "Waiting for a book from your phone";
+pub const STANDBY_PROMPT: &str = "Aspetto un testo dal telefono";
 /// Concise secondary guidance displayed beneath the standby prompt.
-pub const STANDBY_SUBTITLE: &str = "Open the reading app and send a chapter";
+pub const STANDBY_SUBTITLE: &str = "Nell'app apri Testi e mandane uno";
 
 /// Top header vertical center (`14.0 px`).
 const HEADER_Y: f32 = 14.0;
@@ -243,8 +244,8 @@ impl ReaderMode {
     #[inline]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::PitchFollow => "Tilt",
-            Self::AutoRollSpeed => "Auto",
+            Self::PitchFollow => "Testa",
+            Self::AutoRollSpeed => "Da solo",
         }
     }
 }
@@ -340,6 +341,8 @@ pub struct ReaderApp {
     progress_cooldown_s: f32,
     requested_offset: Option<u32>,
     chunk_req_cooldown_s: f32,
+    /// C'è mentre si legge un testo mandato dall'app.
+    leggio: Option<leggio::Leggio>,
 }
 
 impl Default for ReaderApp {
@@ -421,6 +424,7 @@ impl ReaderApp {
             progress_cooldown_s: 0.0,
             requested_offset: None,
             chunk_req_cooldown_s: 0.0,
+            leggio: None,
         }
     }
 
@@ -612,6 +616,9 @@ impl ReaderApp {
         if self.standby {
             return false;
         }
+        if self.leggio.is_some() {
+            return self.leggio_si_muove();
+        }
         if self.is_crown_scrolling() {
             return true;
         }
@@ -652,6 +659,8 @@ impl ReaderApp {
         match self.font_size_px {
             FONT_SIZE_SMALL_PX => 20.0,
             FONT_SIZE_LARGE_PX => 25.0,
+            22 => 31.0,
+            26 => 36.0,
             _ => LINE_HEIGHT,
         }
     }
@@ -662,6 +671,7 @@ impl ReaderApp {
         match self.font_size_px {
             FONT_SIZE_SMALL_PX => 8,
             FONT_SIZE_LARGE_PX => 6,
+            22 | 26 => 5,
             _ => VISIBLE_LINES,
         }
     }
@@ -701,7 +711,8 @@ impl ReaderApp {
 
     #[inline]
     pub fn max_scroll_y(&self) -> f32 {
-        let scrollable_lines = self.lines.len().saturating_sub(self.visible_lines());
+        let restano = if self.leggio.is_some() { 1 } else { self.visible_lines() };
+        let scrollable_lines = self.lines.len().saturating_sub(restano);
         (scrollable_lines as f32) * self.line_height()
     }
 
@@ -781,7 +792,9 @@ impl ReaderApp {
             return self.buf_start_offset;
         }
         let max_y = self.max_scroll_y();
-        let offset_in_buf: u32 = if max_y <= 0.0 {
+        let offset_in_buf: u32 = if let Some(l) = self.leggio {
+            (if l.finito { self.text_len } else { l.parola }) as u32
+        } else if max_y <= 0.0 {
             if self.buf_end_offset() >= self.total_bytes && self.scroll_y > 0.0 {
                 self.text_len as u32
             } else {
@@ -926,6 +939,7 @@ impl ReaderApp {
 
         self.text_buf.copy_within(bytes_to_drop..self.text_len, 0);
         self.text_len -= bytes_to_drop;
+        self.leggio_accorcia(bytes_to_drop);
         self.buf_start_offset = self.buf_start_offset.saturating_add(bytes_to_drop as u32);
         self.scroll_y = (self.scroll_y - (dropped_lines as f32) * self.line_height()).max(0.0);
         self.rewrap_estimated();
@@ -999,6 +1013,11 @@ impl ReaderApp {
             return;
         }
 
+        if meta.lettura.is_some() {
+            // Mandato apposta per leggerlo: gli occhiali lo aprono da soli.
+            let _ = cmds.push(ShellCmd::OpenApp { app: AppId::Reader, anchor: (VIEWPORT_CX, 110.0) });
+        }
+
         // New book, transitioning out of standby / offline sample, or seeking outside window.
         let was_standby = self.standby;
         self.standby = false;
@@ -1016,6 +1035,7 @@ impl ReaderApp {
         self.scroll_y = 0.0;
         self.scroll_velocity = 0.0;
         self.crown_scroll_spring.snap(0.0);
+        self.apri_leggio(meta.lettura);
         self.wake_hud();
         self.layout_dirty = true;
         self.header_dirty = true;
@@ -1120,6 +1140,12 @@ impl ReaderApp {
                 // Allow retrying if a BLE chunk packet was lost in transit.
                 self.requested_offset = None;
             }
+        }
+
+        if self.leggio.is_some() {
+            self.passo_leggio(dt);
+            self.maybe_emit_telemetry(cmds);
+            return;
         }
 
         let max_y = self.max_scroll_y();
@@ -1249,7 +1275,8 @@ impl ReaderApp {
             && self.requested_offset != Some(buf_end)
         {
             let remaining_px = (self.max_scroll_y() - self.scroll_y).max(0.0);
-            let prefetch_px = (4.0 * self.line_height()).max(PREFETCH_THRESHOLD_PX);
+            let righe = if self.leggio.is_some() { 8.0 } else { 4.0 };
+            let prefetch_px = (righe * self.line_height()).max(PREFETCH_THRESHOLD_PX);
             if remaining_px <= prefetch_px
                 && cmds
                     .push(ShellCmd::RequestReaderChunk {
@@ -1304,8 +1331,17 @@ impl ReaderApp {
     }
 
     fn render_body<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>) {
-        let clip_top = HEADER_HAIRLINE_Y + 1.0;
-        let clip_bot = BOTTOM_PROGRESS_Y - 6.0;
+        // Col leggio si vedono solo righe intere: una già detta, quella accesa e tre dopo.
+        let (clip_top, clip_bot) = if self.leggio.is_some() {
+            let accesa = CONTENT_FIRST_LINE_Y + self.line_height() * 1.3;
+            let mezza = self.line_height() * 0.55;
+            let sotto = libm::floorf((BOTTOM_PROGRESS_Y - 4.0 - mezza - accesa) / self.line_height());
+            (accesa - self.line_height() - mezza, accesa + sotto * self.line_height() + mezza)
+        } else {
+            (HEADER_HAIRLINE_Y + 1.0, BOTTOM_PROGRESS_Y - 6.0)
+        };
+        // Col leggio la riga che si legge è la seconda: sopra resta quella appena detta.
+        let base = CONTENT_FIRST_LINE_Y + if self.leggio.is_some() { self.line_height() * 1.3 } else { 0.0 };
         let clip_rect = RectF::new(
             CONTENT_X - 4.0,
             clip_top,
@@ -1317,7 +1353,7 @@ impl ReaderApp {
             p.with_clip(clip_rect, |p| {
                 if self.lines.is_empty() {
                     p.draw_text(
-                        "Syncing chapter...",
+                        "Arriva il testo...",
                         VIEWPORT_CX,
                         114.0,
                         14,
@@ -1334,11 +1370,11 @@ impl ReaderApp {
                 let top_cull_y = clip_top - half_h;
                 let bot_cull_y = clip_bot + half_h;
                 let first_idx = libm::floorf(
-                    ((top_cull_y + self.scroll_y - CONTENT_FIRST_LINE_Y) / lh).max(0.0),
+                    ((top_cull_y + self.scroll_y - base) / lh).max(0.0),
                 ) as usize;
 
                 for (idx, span) in self.lines.iter().enumerate().skip(first_idx) {
-                    let y = CONTENT_FIRST_LINE_Y + (idx as f32) * lh - self.scroll_y;
+                    let y = base + (idx as f32) * lh - self.scroll_y;
                     if y < top_cull_y {
                         continue;
                     }
@@ -1346,7 +1382,9 @@ impl ReaderApp {
                         break;
                     }
                     let line = span.slice(text);
-                    if !line.is_empty() {
+                    if let Some(l) = self.leggio.as_ref().filter(|_| !line.is_empty()) {
+                        self.disegna_riga(p, l, span.start as usize, line, y);
+                    } else if !line.is_empty() {
                         p.draw_text(
                             line,
                             CONTENT_X,
@@ -1436,19 +1474,25 @@ impl ReaderApp {
                     _ => "16px",
                 };
                 (Icon::AppReader, sz_label)
+            } else if let Some(l) = self.leggio {
+                match (self.paused, l.finito) {
+                    (_, true) => (Icon::Pause, "Finito"),
+                    (true, _) => (Icon::Pause, "Fermo"),
+                    _ => (Icon::Play, "Si legge"),
+                }
             } else {
                 match self.mode {
                     ReaderMode::PitchFollow => (
                         Icon::HeadDown,
                         if self.recal_flash_s > 0.0 {
-                            "Leveled"
+                            "Fatto"
                         } else {
                             self.mode.label()
                         },
                     ),
                     ReaderMode::AutoRollSpeed => {
                         if self.paused {
-                            (Icon::Pause, "Paused")
+                            (Icon::Pause, "Fermo")
                         } else {
                             (Icon::Play, self.mode.label())
                         }
@@ -1736,7 +1780,7 @@ impl ReaderApp {
             // Compact multiplier readout (`1.0x`, `2.6x`, `0.0x`, `-0.35x`, or `暂停`)
             let mut mult_str: String<16> = String::new();
             if self.paused {
-                let _ = mult_str.push_str("Paused");
+                let _ = mult_str.push_str("Fermo");
             } else {
                 format_multiplier(&mut mult_str, mult);
             }
@@ -1906,6 +1950,12 @@ impl IoLocalApp for ReaderApp {
             return;
         }
         match input {
+            AppInput::CrownRotate(steps) if self.leggio.is_some() => {
+                self.wake_hud();
+                self.leggio_righe(i32::from(steps));
+                self.maybe_emit_telemetry(cmds);
+            }
+            AppInput::NodConfirm if self.leggio.is_some() => {}
             AppInput::CrownPress => {
                 self.before = Some(BeforePress {
                     mode: self.mode,
@@ -1916,7 +1966,12 @@ impl IoLocalApp for ReaderApp {
                     scroll_velocity: self.scroll_velocity,
                     roll_multiplier: self.roll_multiplier,
                 });
-                self.set_mode(self.mode.toggle());
+                if self.leggio.is_some() {
+                    self.paused = !self.paused;
+                    self.wake_hud();
+                } else {
+                    self.set_mode(self.mode.toggle());
+                }
             }
             AppInput::TempleTap => match self.mode {
                 ReaderMode::AutoRollSpeed => {
@@ -2054,6 +2109,7 @@ impl IoLocalApp for ReaderApp {
         hasher.write_str(self.title.as_str());
         hasher.write_str(self.chapter.as_str());
         hasher.write_f32_quantized(self.scroll_y, 0.1);
+        hasher.write_u32(self.leggio.map_or(u32::MAX, |l| (l.parola as u32) << 1 | u32::from(l.finito)));
         hasher.write_f32_quantized(self.scroll_target_y(), 0.1);
         hasher.write_u16(self.progress_permille());
         hasher.write_f32_quantized(self.base_speed_px_s, 0.5);
@@ -2149,6 +2205,7 @@ impl IoLocalApp for ReaderApp {
 
         // 3. Mode-specific subtle peripheral motion indicator.
         match self.mode {
+            _ if self.leggio.is_some() => {}
             ReaderMode::PitchFollow => self.render_pitch_indicator(painter, anim),
             ReaderMode::AutoRollSpeed => self.render_roll_speed_arc(painter, anim, hud_alpha),
         }

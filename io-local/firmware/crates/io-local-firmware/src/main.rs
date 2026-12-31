@@ -867,6 +867,8 @@ async fn send_ble_outbound(bt: &mut BtController, msg: BleOutbound) {
             rnlink::Business::System,
             SystemMessage::SettingsSync(sync).encode(&mut buf),
         ),
+        BleOutbound::Menu(m) => (rnlink::Business::System, SystemMessage::Menu(Some(m)).encode(&mut buf)),
+        BleOutbound::Gesti(g) => (rnlink::Business::System, SystemMessage::Gesti(g).encode(&mut buf)),
         BleOutbound::OwnSettings(own) => (
             rnlink::Business::System,
             SystemMessage::OwnSettings(own).encode(&mut buf),
@@ -2449,6 +2451,8 @@ async fn dispatch_shell_outbound(
             ShellOutbound::SyncSettings(sync) => {
                 post_ble_outbound(BleOutbound::SettingsSync(sync));
             }
+            ShellOutbound::DiciMenu(m) => post_ble_outbound(BleOutbound::Menu(m)),
+            ShellOutbound::DiciGesti(g) => post_ble_outbound(BleOutbound::Gesti(g)),
             ShellOutbound::TellOwnSettings(own) => post_ble_outbound(BleOutbound::OwnSettings(own)),
             ShellOutbound::ApplyHardwareSetting(setting) => {
                 apply_hardware_setting(setting, display, manual_brightness_override);
