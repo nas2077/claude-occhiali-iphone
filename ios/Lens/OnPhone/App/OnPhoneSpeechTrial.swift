@@ -31,7 +31,7 @@ struct OnPhoneSpeechTrial: View {
                 if let languages, !languages.isEmpty {
                     if trial.running {
                         LabeledContent("In corso", value: "minuto \((trial.latest?.minutes.count).map { max($0, 1) } ?? 1) di \(trial.latest?.asked ?? minutes)")
-                        if let missing { Text(missing).font(.footnote).foregroundStyle(.orange) }
+                        if let missing { Text(missing).font(.footnote).foregroundStyle(Theme.alarm) }
                         Button("Finisci ora", role: .destructive) { trial.stop(); looked += 1 }
                     } else {
                         Picker("Durata", selection: $minutes) {
@@ -44,7 +44,7 @@ struct OnPhoneSpeechTrial: View {
                             Button("Scarica questa lingua da Apple") { run { try await OnPhoneSpeech.download(language) } }.disabled(working)
                         } else {
                             Button("Inizia") { run { try await start() } }.disabled(working || state == nil || missing != nil)
-                            if let missing { Text(missing).font(.footnote).foregroundStyle(.orange) }
+                            if let missing { Text(missing).font(.footnote).foregroundStyle(Theme.alarm) }
                         }
                     }
                 } else if languages != nil {
@@ -53,7 +53,7 @@ struct OnPhoneSpeechTrial: View {
                     ProgressView()
                 }
                 if working { ProgressView() }
-                if let problem { Text(problem).foregroundStyle(.red) }
+                if let problem { Text(problem).foregroundStyle(Theme.alarm) }
             }
             if let result = trial.latest {
                 Section {

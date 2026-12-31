@@ -28,11 +28,7 @@ struct MirrorView: View {
             }
 
             Panel {
-                Picker("Colore", selection: $mirror.grey) {
-                    Text("Verde").tag(false)
-                    Text("Grigio").tag(true)
-                }
-                .pickerStyle(.segmented)
+                Linguette(scelta: $mirror.grey, voci: [(false, "Verde"), (true, "Grigio")])
                 Rule()
                 desktop
             }

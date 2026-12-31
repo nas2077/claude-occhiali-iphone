@@ -104,7 +104,7 @@ struct MaintenanceView: View {
                     if case .done(let complete, _) = backup.state {
                         Label(complete ? "Backup fatto e controllato" : "Finito, con parti mancanti",
                               systemImage: complete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(complete ? Theme.signal : .orange)
+                            .foregroundStyle(complete ? Theme.signal : Theme.alarm)
                     }
                     if case .failed(let why) = backup.state {
                         ProblemBanner(text: why)
@@ -140,7 +140,7 @@ struct MaintenanceView: View {
                     }
                 }
                 if let problem = compass.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(Theme.alarm)
                 }
                 Button(role: .destructive) {
                     confirmCompass = true
@@ -289,7 +289,7 @@ struct MaintenanceView: View {
                     .disabled(memoryBusy || !link.connected)
                 Text("Chiude il passo 2, come fa un riavvio degli occhiali. L’interruttore Memoria extra in Sugli occhiali tiene il clock da solo.").font(.footnote).foregroundStyle(Theme.dim)
                 if let memoryNote {
-                    Text(memoryNote).font(.footnote).foregroundStyle(.orange)
+                    Text(memoryNote).font(.footnote).foregroundStyle(Theme.alarm)
                 }
             } header: {
                 Text("Memoria extra")
@@ -318,7 +318,7 @@ struct MaintenanceView: View {
                 // TODO: enable again, and take the line out, once the firmware that fixes this is on the glasses.
                 .disabled(true)
                 Text("Non usarla ancora: dopo questa prova i display sono rimasti spenti. La correzione è in lavorazione.")
-                    .font(.footnote).foregroundStyle(.orange)
+                    .font(.footnote).foregroundStyle(Theme.alarm)
                 if let power = ears.status?.power, power & 7168 != 0 {
                     Text(power & 1024 != 0 ? "Rifiutata: gli occhiali non sono in carica. Non è stato scritto niente."
                         : power & 2048 != 0 ? "La richiesta è arrivata a entrambe le batterie. Togli gli occhiali dalla carica: se si spengono, la modalità spedizione funziona; rimettili in carica per accenderli. Se dopo un minuto sono ancora accesi, gli occhiali annullano l’impostazione."

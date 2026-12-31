@@ -52,6 +52,7 @@ jobs:
           foto riscalda -startTab casa
           for t in casa giornata claude app regola; do foto $t -startTab $t; done
           for p in strada traduci trascrivi testi avvisi schermate mie nuova fila schermo gesti voce occhiali aspetto dati avanzate sistema; do foto p-$p -apri $p; done
+          foto viaggio -apri strada -vai 'Duomo di Milano'; sleep 15; xcrun simctl io "$D" screenshot foto/viaggio.png
           for t in casa giornata claude app regola; do foto scuro-$t -startTab $t -aspetto scuro; done
           for p in schermo gesti traduci testi; do foto scuro-$p -apri $p -aspetto scuro; done
           find ~/Library/Logs/DiagnosticReports -name 'Lens*' -exec cp {} foto/ \; || true

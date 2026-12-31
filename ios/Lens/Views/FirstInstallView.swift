@@ -57,7 +57,7 @@ struct FirstInstallView: View {
             }
         case .stopped(let why):
             Section {
-                Label(why, systemImage: "xmark.octagon").foregroundStyle(.orange)
+                Label(why, systemImage: "xmark.octagon").foregroundStyle(Theme.alarm)
                 Button("Controlla di nuovo") { run { await flow.begin() } }
             }
         case .custom:
@@ -67,7 +67,7 @@ struct FirstInstallView: View {
             }
         case .notReady(let problems):
             Section {
-                ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(.orange) }
+                ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(Theme.alarm) }
                 Button("Controlla di nuovo") { run { await flow.begin() } }
             } footer: {
                 Text("Non è cambiato niente.")
@@ -84,7 +84,7 @@ struct FirstInstallView: View {
             }
         case .trial(let version):
             Section {
-                Label(FirstInstall.trialWarning(version), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(FirstInstall.trialWarning(version), systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm)
                 field("Scrivi \(FirstInstall.trialWord) per andare avanti")
                 Button("Vai avanti con la prova", role: .destructive) {
                     let word = typed
@@ -107,7 +107,7 @@ struct FirstInstallView: View {
             }
         case .ready:
             Section {
-                Label("Il pacchetto è pronto e ha superato tutti i controlli.", systemImage: "checkmark.circle").foregroundStyle(.green)
+                Label("Il pacchetto è pronto e ha superato tutti i controlli.", systemImage: "checkmark.circle").foregroundStyle(Theme.ok)
                 field("Scrivi \(flow.confirmation) per confermare")
                 Button("Installa sugli occhiali", role: .destructive) {
                     let text = typed
@@ -183,7 +183,7 @@ struct FirstInstallView: View {
 struct InstallWarningSection: View {
     var body: some View {
         Section {
-            Label(FirstInstall.firstWarning, systemImage: "exclamationmark.triangle.fill").font(.callout.weight(.semibold)).foregroundStyle(.orange)
+            Label(FirstInstall.firstWarning, systemImage: "exclamationmark.triangle.fill").font(.callout.weight(.semibold)).foregroundStyle(Theme.alarm)
         }
     }
 }

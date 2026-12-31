@@ -21,6 +21,7 @@ import Foundation
             Testi.shared.salva(.init(titolo: "Brindisi di fine anno", testo: "Buonasera a tutti. Quest'anno ci siamo visti poco, e stasera siamo di nuovo tutti qui. Alziamo i bicchieri: a chi c'è, a chi è lontano, e a quello che viene."))
             Testi.shared.salva(.init(titolo: "Pane fatto in casa", testo: "Cinquecento grammi di farina, trecento di acqua, dieci di sale. Impasta, poi lascia riposare due ore."))
         }
+        if let meta = UserDefaults.standard.string(forKey: "vai") { Task { await Navigator.shared.start(meta) } }
         if UserDefaults.standard.string(forKey: "apri") == "traduci" {
             TranslateSaid.shared.comincia()
             TranslateSaid.shared.riga("Where are you from?", "Di dove sei?", numero: 1)

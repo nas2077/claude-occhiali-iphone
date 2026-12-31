@@ -39,9 +39,9 @@ private struct DesktopInstallView: View {
                 case .working(let what):
                     HStack { ProgressView(); Text(what) }
                 case .ready:
-                    Label("Gli occhiali sono pronti per questo pacchetto.", systemImage: "checkmark.circle").foregroundStyle(.green)
+                    Label("Gli occhiali sono pronti per questo pacchetto.", systemImage: "checkmark.circle").foregroundStyle(Theme.ok)
                 case .blocked(let problems):
-                    ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(.orange) }
+                    ForEach(problems, id: \.self) { Label($0, systemImage: "xmark.circle").foregroundStyle(Theme.alarm) }
                 case .custom:
                     Text("Gli occhiali hanno già il firmware personalizzato. Questa pagina è solo per gli occhiali con il firmware originale. Torna indietro e usa \"Aggiorna gli occhiali\".")
                     Button("Torna indietro") { dismiss() }

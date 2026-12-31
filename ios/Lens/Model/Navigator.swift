@@ -24,6 +24,10 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
     private(set) var instruction = ""
     private(set) var toTurn = ""
     private(set) var totals = ""
+    /// Il percorso, dove si è e verso dove si va, per la mappa sul telefono.
+    private(set) var percorso: [CLLocationCoordinate2D] = []
+    private(set) var qui: CLLocationCoordinate2D?
+    private(set) var verso = 0.0
     /// Whether the last request for street lines worked. The route shows either way.
     private(set) var streets = true
 
@@ -194,6 +198,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         roadsFor = nil
         strays = 0
         onFoot = NavMap.OnFoot()
+        (percorso, qui) = ([], nil)
         state = .idle
         instruction = ""
         toTurn = ""
@@ -216,6 +221,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         guard let route = strada else { return false }
         var points = [CLLocationCoordinate2D](repeating: .init(), count: route.polyline.pointCount)
         route.polyline.getCoordinates(&points, range: NSRange(location: 0, length: points.count))
+        percorso = points
         path = points.map { NavMap.Place(lat: $0.latitude, lon: $0.longitude) }
         along = [0]
         for (a, b) in zip(path, path.dropFirst()) { along.append(along[along.count - 1] + NavMap.distance(a, b)) }
@@ -289,6 +295,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         }
         guard let anchor else { return }
         let heading = location.course >= 0 && location.speed > 1.5 ? location.course : spot.bearing
+        (qui, verso) = (location.coordinate, heading)
         if roadsFor != anchor { fetchRoads(for: anchor, heading: heading) }
         // On foot the glasses turn their arrow to the way to go, against the way the head faces:
         // they are told the bearing to walk. In a car they are not, and draw the turn as ever.

@@ -46,21 +46,12 @@ struct OwnSettingsSection: View {
         Rule()
         VStack(alignment: .leading, spacing: 10) {
             Text("Movimento")
-            Picker("Movimento", selection: Binding(get: { own.fullMotion }, set: { change(.fullMotion($0)) })) {
-                Text("Completo").tag(true)
-                Text("Ridotto").tag(false)
-            }
-            .pickerStyle(.segmented)
+            Linguette(scelta: Binding(get: { own.fullMotion }, set: { change(.fullMotion($0)) }), voci: [(true, "Completo"), (false, "Ridotto")])
         }
         Rule()
         VStack(alignment: .leading, spacing: 10) {
             Text("Rotella")
-            Picker("Rotella", selection: Binding(get: { own.crown }, set: { change(.crown($0)) })) {
-                Text("Leggera").tag(0)
-                Text("Media").tag(1)
-                Text("Dura").tag(2)
-            }
-            .pickerStyle(.segmented)
+            Linguette(scelta: Binding(get: { own.crown }, set: { change(.crown($0)) }), voci: [(0, "Leggera"), (1, "Media"), (2, "Dura")])
         }
         Rule()
         Toggle("Tieni premuto per aprire", isOn: Binding(get: { own.holdToOpen }, set: { change(.holdToOpen($0)) }))

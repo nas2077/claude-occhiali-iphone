@@ -59,7 +59,7 @@ struct CompassSetupView: View {
                             if busy == pose {
                                 ProgressView()
                             } else if let words = said[pose] {
-                                Text(words).font(.footnote).foregroundStyle(words == "Salvato" ? Color.green : Color.orange)
+                                Text(words).font(.footnote).foregroundStyle(words == "Salvato" ? Theme.ok : Theme.alarm)
                             }
                         }
                     }

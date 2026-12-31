@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 
 /// Start and stop driving directions for the glasses.
@@ -57,15 +58,11 @@ struct NavigateView: View {
     private var scelte: some View {
         Panel {
             Text("Come ti muovi").font(Theme.heading)
-            Picker("Come ti muovi", selection: $mezzo) {
-                ForEach(Navigator.Mezzo.allCases, id: \.rawValue) { Text($0.nome).tag($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.top, 8)
+            Linguette(scelta: $mezzo, voci: Navigator.Mezzo.allCases.map { ($0.rawValue, $0.nome) }).padding(.top, 10)
+            Rule()
             TextField("Indirizzo di casa", text: $casa, prompt: Text("Indirizzo di casa, per «portami a casa»").foregroundStyle(Theme.dim))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
-                .padding(.top, 14)
         }
     }
 
@@ -165,13 +162,14 @@ struct NavigateView: View {
     /// La strada in corso, come la fanno vedere gli occhiali.
     @ViewBuilder
     private var route: some View {
+        if navigator.percorso.count > 1 { MappaStrada(navigator: navigator) }
         Lente {
             HStack {
                 Text(navigator.state == .arrived ? "Sei arrivato" : "Verso \(navigator.destination)").lineLimit(1)
                 Spacer()
             }
             .font(.subheadline.weight(.medium)).opacity(0.65)
-            Text(navigator.toTurn).font(.system(size: 72, weight: .medium)).kerning(-2).minimumScaleFactor(0.5).lineLimit(1).padding(.top, 12)
+            Text(navigator.toTurn).font(.system(size: 64, weight: .medium)).kerning(-2).minimumScaleFactor(0.5).lineLimit(1).padding(.top, 8)
             Text(navigator.instruction).font(.title2.weight(.semibold))
             Text(navigator.totals).font(.subheadline.monospacedDigit()).opacity(0.65).padding(.top, 14)
         }
@@ -191,5 +189,40 @@ struct NavigateView: View {
         guard !wanted.isEmpty else { return }
         typing = false
         Task { await navigator.start(wanted) }
+    }
+}
+
+/// La mappa del viaggio, in bianco e nero, girata dalla parte in cui si va.
+private struct MappaStrada: View {
+    let navigator: Navigator
+    @State private var vista = MapCameraPosition.automatic
+    @Environment(\.colorScheme) private var schema
+
+    var body: some View {
+        Map(position: $vista, interactionModes: [.pan, .zoom]) {
+            MapPolyline(coordinates: navigator.percorso).stroke(schema == .dark ? Color.white : Color.black, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            if let arrivo = navigator.percorso.last {
+                Annotation("", coordinate: arrivo) { Circle().fill(Theme.signal).frame(width: 22, height: 22).overlay(Circle().fill(Theme.surface).frame(width: 8, height: 8)) }
+            }
+            if let qui = navigator.qui {
+                Annotation("", coordinate: qui) {
+                    Image(systemName: "location.north.fill").font(.title3).foregroundStyle(Theme.sopra).frame(width: 44, height: 44).background(Theme.signal, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 3))
+                }
+            }
+        }
+        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
+        .mapControlVisibility(.hidden)
+        .grayscale(1)
+        .frame(height: 300)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .onAppear(perform: segui)
+        .onChange(of: navigator.qui?.latitude) { _, _ in segui() }
+        .accessibilityLabel("Mappa del percorso")
+    }
+
+    private func segui() {
+        guard let qui = navigator.qui else { return }
+        withAnimation(.easeInOut(duration: 0.9)) { vista = .camera(MapCamera(centerCoordinate: qui, distance: 850, heading: navigator.verso, pitch: 45)) }
     }
 }

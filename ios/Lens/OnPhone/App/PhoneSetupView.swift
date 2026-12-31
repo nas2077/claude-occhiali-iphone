@@ -28,7 +28,7 @@ struct PhoneSetupView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                if let missing = setup.phone?.missing { Text(missing.message).font(.footnote).foregroundStyle(kept.account ? Theme.dim : .orange) }
+                if let missing = setup.phone?.missing { Text(missing.message).font(.footnote).foregroundStyle(kept.account ? Theme.dim : Theme.alarm) }
             } header: {
                 Text("Chi risponde")
             } footer: {
@@ -86,7 +86,7 @@ struct PhoneSetupView: View {
                         _ = await RemindersBridge.shared.allowed()
                     }
                 }
-            default: Text("Il riconoscimento vocale è spento per l'app. Consentilo nelle Impostazioni del telefono > Privacy e sicurezza > Riconoscimento vocale.").foregroundStyle(.orange)
+            default: Text("Il riconoscimento vocale è spento per l'app. Consentilo nelle Impostazioni del telefono > Privacy e sicurezza > Riconoscimento vocale.").foregroundStyle(Theme.alarm)
             }
             if let languages {
                 Picker("Tu parli", selection: $kept.language) {
@@ -95,7 +95,7 @@ struct PhoneSetupView: View {
                 .onChange(of: kept.language) { save() }
                 if languages.first(where: { $0.id == kept.language })?.state == .needsDownload { get(kept.language) }
             }
-            if let problem { Text(problem).foregroundStyle(.red) }
+            if let problem { Text(problem).foregroundStyle(Theme.alarm) }
         } header: {
             Text("Parlato in testo")
         } footer: {
@@ -167,7 +167,7 @@ private struct TongueRow: View {
             if words == .needsDownload {
                 Button("Scarica la traduzione da Apple") { fetching += 1 }.buttonStyle(.borderless)
             }
-            if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(Theme.alarm) }
         }
         .task { await look() }
         .background { if #available(iOS 26, *) { Fetch(code: code, times: fetching) { await look() } } }
