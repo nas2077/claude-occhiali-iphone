@@ -387,7 +387,7 @@ enum Say {
         _ = try await ai.complete(system: "S", user: "hello")
         one.settle(try one.reserve(.ask, model: opus, input: 0, output: 1, searches: 1), AIUsage(searches: 2))
         let error = try await failure { _ = try await ai.complete(system: "S", user: "hello") }
-        try same([error.kind.rawValue, error.lens], ["cap", "Daily AI limit reached"])
+        try same([error.kind.rawValue, error.lens], ["cap", "Limite IA di oggi raggiunto"])
         try same(Stub.asked.count, 1)
 
         let again = meter()

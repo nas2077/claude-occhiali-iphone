@@ -11,7 +11,7 @@ import Foundation
     await test("as it comes Apple's model answers, nothing goes anywhere, cards are off and a dollar a day is the limit") {
         let setup = fresh(["anthropic": testKey])
         try expect(!setup.usesAccount && setup.ai().account == nil && setup.ai().phone != nil, "a key alone is enough to be asked")
-        try same([setup.name, setup.goes], ["Assistant", "Nowhere: Apple's model on this iPhone answers."])
+        try same([setup.name, setup.goes], ["Assistant", "Da nessuna parte: risponde il modello di Apple su questo iPhone."])
         let mind = setup.mind(phrase: nil)
         try same([mind.phrase, mind.name, mind.language], ["Hey Assistant", "Assistant", "en-US"])
         try expect(!mind.cards, "cards are on")
@@ -32,7 +32,7 @@ import Foundation
         try setup.keys.keep(SecretKey(testKey), as: "anthropic")
         try expect(setup.usesAccount && setup.mind(phrase: nil).cards, "not asked with one")
         try same([setup.name, setup.mind(phrase: nil).phrase, setup.mind(phrase: "Hey Jarvis").phrase], ["Claude", "Hey Claude", "Hey Jarvis"])
-        try same(setup.goes, "To Claude, from Anthropic, with your own key.")
+        try same(setup.goes, "A Claude, di Anthropic, con la tua chiave.")
         Stub.lay(.json(Say.claude("One.")), .json(Say.openai("Two.")))
         _ = try await setup.ai().ask(asking())
         // Another provider: the first one's key does not go there, and nothing is asked until there is one and a model.
@@ -112,7 +112,7 @@ import Foundation
             return result.plain
         }
         for (words, wanted) in [
-            (said(lines: 100, prompt: 99), "It works locked. "), (said(lines: 73, prompt: 50), "It works locked, but text can come late. "),
+            (said(lines: 100, prompt: 99), "Da bloccato funziona. "), (said(lines: 73, prompt: 50), "Da bloccato funziona, ma il testo può arrivare in ritardo. "),
             (said(lines: 100, prompt: 99, deaf: 2), "It works locked, but not all the time: 2 times"), (said(lines: 0, prompt: 0), "It does not work locked: somebody spoke for 200 s"),
             (said(voice: 3, lines: 0, prompt: 0), "Nobody spoke for long"), (said(voice: nil, lines: 0, prompt: 0), "No text came while the phone was locked, and"),
             (said(voice: 20, lines: 4, prompt: 2), "What was said came out as text, but it was only 4"), (said(locked: 5, lines: 100, prompt: 100), "The phone was locked for 5 seconds"),
@@ -121,7 +121,7 @@ import Foundation
         // As an earlier Lens kept it: read, and not judged by what it could not know.
         let old = #"{"began":0,"asked":30,"language":"en-US","over":true,"minutes":[{"words":88,"speech":50,"background":true,"locked":true}],"lines":73,"prompt":50,"slowest":8.4,"lockedLines":73,"lockedPrompt":50,"stretches":30,"wordless":8,"soundGaps":0,"wordGaps":2,"longestSoundGap":0,"sessions":30,"restarts":0,"errors":{}}"#
         let read = try JSONDecoder().decode(SpeechTrial.Result.self, from: Data(old.utf8))
-        try expect(read.plain.hasPrefix("This is from an earlier Lens") && read.text.contains("1 min locked at some moment"), read.text)
+        try expect(read.plain.hasPrefix("È from an earlier Lens") && read.text.contains("1 min locked at some moment"), read.text)
     }
 
     await test("a voice is told from noise by the phone itself, and a loud machine is none") {
@@ -168,7 +168,7 @@ import Foundation
         try same(result.spent, .init(front: 50, away: 20, locked: 80, asleep: 60))
         try same(result.minutes.map(\.mark), ["", "L", "L", "z"], "\(result.minutes.map(\.spent))")
         try same([result.lockedVoice, result.voice, result.lockedDeaf.map(Double.init)], [12, 12, 1])
-        try expect(result.text.contains("locked (protected files shut) 1:20, unlocked with Lens not in front 0:20, Lens in front 0:50, Lens not running 1:00"), result.text)
+        try expect(result.text.contains("bloccato (file protetti chiusi) 1:20, sbloccato con l'app non in primo piano 0:20, app in primo piano 0:50, app non in funzione 1:00"), result.text)
         try expect(result.plain.hasPrefix("Nobody spoke for long while the phone was locked (12 seconds)"), result.plain)
     }
 

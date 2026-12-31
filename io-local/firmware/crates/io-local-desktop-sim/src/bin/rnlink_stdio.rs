@@ -37,6 +37,7 @@ use io_local_bt::link_service::MAX_LINK_REPLY_BYTES;
 use io_local_bt::rnlink::{self, Business, FrameDecoder};
 use io_local_bt::{BleAppEvent, DiagProvider, LinkService};
 use io_local_desktop_sim::IoLocalAppSet;
+use io_local_protocol::reader::ReaderMessage;
 use io_local_protocol::system::SystemMessage;
 use io_local_shell::{IoLocalShell, ShellInput, ShellOutbound};
 
@@ -867,6 +868,10 @@ fn send_outbound(shell: &mut IoLocalShell, link: &mut LinkService, out: &mut imp
                 .ok(),
             ),
             ShellOutbound::SendHosted(reply) => (Business::NativeAppData, reply.encode(&mut body).ok()),
+            ShellOutbound::SendReaderProgress(p) => (Business::NativeAppData, ReaderMessage::Progress(p.clone()).encode(&mut body).ok()),
+            ShellOutbound::RequestReaderChunk { book_id, offset } => {
+                (Business::NativeAppData, ReaderMessage::RequestChunk { book_id: *book_id, offset: *offset }.encode(&mut body).ok())
+            }
             ShellOutbound::PushGlassesStatus(status) => {
                 (Business::System, SystemMessage::GlassesStatus(*status).encode(&mut body).ok())
             }

@@ -117,11 +117,11 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
 
     await test("a question in two sentences is put together, and one of the wearer's own phrases calls too") {
         relayLike()
-        let bench = Bench(settings: .init(name: "Assistant", phrase: "Hey Jarvis", terms: ["Priya"]))
-        try same(try await bench.say("Hey Jervis, how far is")["pushes"], ["Assistant: go on..."])
+        let bench = Bench(settings: .init(name: "Assistant", phrase: "Hey Jarvis", terms: ["Priya"], language: "en-US"))
+        try same(try await bench.say("Hey Jervis, how far is the")["pushes"], ["Assistant: go on..."])
         try same(bench.ears.words, ["Hey Jarvis", "Priya"], "not listened for")
         bench.clock.pass(5)
-        let second = try await bench.say("the moon from here")
+        let second = try await bench.say("moon from here")
         try same(await bench.later(second)["pushes"], ["Paris."])
         try expect(Stub.asked.contains { user($0.body) == "how far is the moon from here" }, "the question")
     }
@@ -146,7 +146,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         try same(made["captured"]?["due"]?.string.flatMap(PhoneDay.date), Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 13, hour: 16)))
         try same(Stub.asked.count, 1, "it was answered as a question too")
         let twice = try await Bench(day: .init(reminders: [["title": "call the front desk", "due": .null]])).mind.answer("Remind me to call the front desk tomorrow at four")
-        try expect(twice["captured"] == nil && twice["answer"] == "Already on your list: call the front desk", twice.text)
+        try expect(twice["captured"] == nil && twice["answer"] == "È già nella tua lista: call the front desk", twice.text)
         // Only the wearer's own words put something on the list.
         let not = try await bench.mind.answer("Remember when we went to Lisbon?")
         try expect(not["captured"] == nil && not["answer"]?.string == PhoneMind.noPast, not.text)
@@ -154,7 +154,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
 
     await test("a question about the past says that it needs a relay, and nothing is made up") {
         relayLike(sorts: call("recall", ["from": "", "to": "", "words": ["deadline"]]), answers: "Invented.")
-        try same(try await Bench().mind.answer("What deadline did Dana give me?")["answer"], "Looking back needs your own relay.")
+        try same(try await Bench().mind.answer("What deadline did Dana give me?")["answer"], PhoneMind.noPast)
     }
 
     await test("what needs today's web is looked up where the provider can, and said not to be where it cannot") {
@@ -178,7 +178,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         try same(try await bench.mind.answer("How many ounces are in a pound?")["answer"], "16.")
         try same(try await bench.mind.answer("What is the latest price of gold?")["answer"], "Not looked up: About 60.")
         let kept = try await bench.mind.answer("Please remind me to call Bob tomorrow at five.")
-        try same(kept["answer"], "Added, with no alarm: Call Bob tomorrow at five")
+        try same(kept["answer"], "Aggiunto, senza sveglia: Call Bob tomorrow at five")
         try same(kept["captured"], ["title": "Call Bob tomorrow at five", "due": .null])
         try same(try await bench.mind.answer("Remind me what we agreed")["answer"]?.string, PhoneMind.noPast)
         try same(phone.asked.count, 2)
@@ -198,7 +198,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
             let error = try await failure { _ = try await bench.mind.answer("Who wrote Dune?") }
             try same(error.kind, .noKey)
             try expect(error.message.contains("Settings"), error.message)
-            try same(await bench.later(try await bench.say("Hey Claude, who wrote Dune, please?"))["pushes"], ["No AI key yet"])
+            try same(await bench.later(try await bench.say("Hey Claude, who wrote Dune, please?"))["pushes"], ["Manca la chiave IA"])
             try same(try await bench.say("Fine.")["heard"], "Fine.")
         }
         try same(Stub.asked.count, 0)
@@ -211,7 +211,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         let account = client(meter: meter)
         try same(try await Bench(PhoneFirst(phone: FakePhone(.success(AIReply(text: "Herbert."))), account: account)).mind.answer("Who wrote Dune?")["answer"], "Herbert.")
         let bench = Bench(PhoneFirst(account: account))
-        try same(await bench.later(try await bench.say("Hey Claude, who wrote Dune, please?"))["pushes"], ["Daily AI limit reached"])
+        try same(await bench.later(try await bench.say("Hey Claude, who wrote Dune, please?"))["pushes"], ["Limite IA di oggi raggiunto"])
         try same(Stub.asked.count, 0)
         meter.cap = .init(dollars: 0, off: true)
         try same(try await bench.mind.answer("Who wrote Dune?")["answer"], "Paris.")
@@ -231,7 +231,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
             if line.contains("tell me all") { return .json(Say.claude(long)) }
             return .json(Say.claude("NONE"))
         }
-        let bench = Bench(settings: .init(cards: true, terms: ["Priya"]))
+        let bench = Bench(settings: .init(cards: true, terms: ["Priya"], language: "en-US"))
         let first = try await bench.say("How far is the moon?")
         try same([first["card"], first["kind"]], ["384,400 km on average", "card"])
         let asked = Stub.asked[0].body
@@ -263,7 +263,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         let bench = Bench()
         let one = Task { try await bench.say("Hey Claude, how far is") }
         try await Task.sleep(for: .milliseconds(20))
-        let two = Task { try await bench.say("the moon from here") }
+        let two = Task { try await bench.say("moon from here") }
         try same(try await one.value["pushes"], ["Claude: go on..."])
         let last = try await two.value
         try same(last["pushes"], ["Claude: thinking..."])
@@ -289,7 +289,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         try same(try await failure { _ = try await bench.mind.translate(french, .init(from: "auto")) }.message, PhoneMind.pickLanguage)
         let bare = Bench(PhoneFirst())
         let none = try await failure { _ = try await bare.mind.translate(bare.ears.sound("", ["mr-IN": ("x", 1)]), .init(from: "mr")) }
-        try expect(none.kind == .noKey && none.message.hasPrefix("Translating Marathi needs an AI key"), none.message)
+        try expect(none.kind == .noKey && none.message.hasPrefix("La traduzione in Marathi richiede una chiave IA"), none.message)
     }
 
     let german = "{\"spoken\": \"en\", \"translation\": \"Wo ist der Bahnhof?\", \"phrases\": [{\"text\": \"Wo ist der Bahnhof?\", \"say\": \"voh ist dehr BAHN-hohf?\", \"means\": \"Where is the station?\"}]}"
@@ -339,7 +339,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         let mine = bench.ears.sound("Good day.")
         try same(try await bench.mind.translate(mine, .init(from: "de-en", say: true)), ["heard": "Good day.", "english": "Guten Tag."])
         let error = try await failure { _ = try await bench.mind.translate(mine, .init(from: "hi-en", say: true)) }
-        try expect(error.kind == .noKey && error.message.hasPrefix("How to say it in Hindi needs an AI key"), error.message)
+        try expect(error.kind == .noKey && error.message.hasPrefix("Sapere come si dice in Hindi richiede una chiave IA"), error.message)
     }
 
     await test("the dashboard has the weather, the calendar, Reminders and the last answer, from the phone alone") {
@@ -353,7 +353,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         _ = try await bench.mind.answer("What is the capital of France?")
         let made = await bench.mind.glance()
         try same(made["weather"], "61\u{B0}F Clear \u{B7} H 68\u{B0} L 54\u{B0}")
-        try same(made["nextEvent"], "Leave in 45 min \u{B7} Lunch")
+        try same(made["nextEvent"], "Parti tra 45 min \u{B7} Lunch")
         try same(made["agenda"]?.array?.count, 1)
         try same(made["nextReminder"], "Next: Call Ann \u{B7} Fri 1:04 PM (+1)")
         try same(made["todos"]?.array?.compactMap { $0["dueShort"]?.string }, ["overdue 2h", "tmrw", ""])
@@ -362,7 +362,7 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         try expect(!Stub.asked.contains { $0.body.text.contains("Lunch") || $0.body.text.contains("Pay rent") }, "the calendar or Reminders were sent")
         var wet = day
         wet.weather?.rainStart = now + 1200
-        try same(await Bench(day: wet).mind.glance()["weather"], "Rain in 20 min \u{B7} 61\u{B0}F")
+        try same(await Bench(day: wet).mind.glance()["weather"], "Pioggia tra 20 min \u{B7} 61\u{B0}F")
         wet.weather?.at = now - 4 * 3600
         try same(await Bench(day: wet).mind.glance()["weather"], "")
     }
@@ -397,7 +397,7 @@ private final class Domande: @unchecked Sendable {
 
 /// La traduzione per chi parla italiano, e le app scritte da Claude.
 @MainActor func italianoTests() async {
-    let mio = "6.f8", altri = "6.00"
+    let mio = "50.fffffffffffff", altri = "50.0000000000000"
 
     await test("traduzione: chi parla inglese si legge in italiano, dal telefono e senza mandare niente") {
         Stub.lay()

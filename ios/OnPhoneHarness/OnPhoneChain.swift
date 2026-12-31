@@ -262,7 +262,7 @@ func listen(_ engine: any SpeechEngine, _ sound: [Int16], language: String = "en
         let sentence = HeardSentence(number: 1, samples: Toy.say(0..<4), began: Date())
         do {
             _ = try await OnPhoneSpeech.hear(sentence, by: ToyRecogniser(hangs: [1]), language: "en-US", vocabulary: [], within: .milliseconds(200))
-        } catch { return try same(error as? SpeechFailure, .recogniser("no answer")) }
+        } catch { return try same(error as? SpeechFailure, .recogniser("nessuna risposta")) }
         throw Wrong(what: "taken for nothing said")
     }
 

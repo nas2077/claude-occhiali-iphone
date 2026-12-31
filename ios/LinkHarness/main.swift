@@ -414,7 +414,7 @@ await test("when the phone cannot listen the glasses say why") {
 await test("translation is switched on and off from the glasses") {
     // Out of Ask: one turn asks, the second leaves.
     await wearer("up")
-    try await shows("asked first") { $0[1] == "ASK" && $0.last == "Turn again to go back" }
+    try await shows("asked first") { $0[1] == "ASK" && $0.last == "Gira ancora per tornare" }
     await wearer("up", "down", "press")
     try await shows("translate") { $0[1] == "TRANSLATE - off" }
     await wearer("press")
@@ -440,7 +440,7 @@ await test("reopening the dashboard gets everything again, as after a restart of
 await test("a desktop that cannot be reached is reported on the glasses") {
     await desktop.setDown(true)
     bridge.post(.refresh)
-    try await shows("problem") { $0.last == "Can't reach your relay." }
+    try await shows("problem") { $0.last == "Non raggiungo il tuo computer." }
     await desktop.setDown(false)
     try await shows("cleared") { $0.last == "Needs you: relay - 1 working" }
 }
@@ -807,7 +807,7 @@ await test("a new build is sent in pieces, checked whole by the glasses, and the
         try await session.install(payload, crc32: 1, sha256: hash(Data([1, 2, 3])), progress: { _ in })
         try expect(false, "a build that does not match its hash was accepted")
     } catch let refused as RNLink.Failure {
-        try expect(refused.message.contains("did not arrive whole"), refused.message)
+        try expect(refused.message.contains("non è arrivato intero"), refused.message)
     }
     try expect(try await session.status().firmware == "io-local 0.1.0", "the glasses still run what they ran")
     payload.append(0x55)
@@ -966,7 +966,7 @@ await test("a pause asked for from the glasses reaches the phone, and the glasse
     let link = bridge
     await microphone.onPause { minutes in
         link.post(.pause(until: minutes > 0 ? Date().addingTimeInterval(Double(minutes) * 60) : nil))
-        if minutes == 0 { link.post(.note("Listening again")) }
+        if minutes == 0 { link.post(.note("Ascolto di nuovo")) }
     }
     // The pause is the last of the four things in the list past the to-dos on the resting dashboard.
     await wearer("more", "down", "down", "down")
@@ -993,7 +993,7 @@ await test("a pause asked for from the glasses reaches the phone, and the glasse
     try await shows("not LISTENING while paused") { !$0[1].contains("LISTENING") && !$0[1].contains("REC") && counting($0[1], 30) }
 
     await wearer("more", "down", "down", "down", "press")
-    try await shows("listening again, and said so") { $0[1] == "MORE" && $0.contains("> Pause 30 min") && $0.last == "Listening again" }
+    try await shows("listening again, and said so") { $0[1] == "MORE" && $0.contains("> Pause 30 min") && $0.last == "Ascolto di nuovo" }
     try expect(await microphone.pauses == [30, 0], "the phone was asked \(await microphone.pauses)")
     await desktop.setFeed(before)
     bridge.post(.refresh)
@@ -1324,7 +1324,7 @@ if let address = ProcessInfo.processInfo.environment["LENS_BACKUP_DESK"], let ba
         let troubles = Troubles()
         let last = try await GlassesBackup.run(
             link: {
-                if await troubles.linkDown() { throw RNLink.Failure("The glasses are not connected.") }
+                if await troubles.linkDown() { throw RNLink.Failure("Gli occhiali non sono collegati.") }
                 return session
             },
             desk: FlakyDesk(real: HTTPBackupDesk(base: base), troubles: troubles),
@@ -1481,7 +1481,7 @@ if ProcessInfo.processInfo.environment["LENS_BACKUP_DESK"] != nil {
             try expect(await GlassesStorage.keepByDefault(session, defaults: defaults) == .notAgreed, "the area was not asked about")
             try expect(!(try await GlassesStorage.keeping(session)).keep, "taken without a yes")
             try expect(try await GlassesStorage.status(session) == before, "the storage was touched before a yes")
-            // The second time round after "Not now".
+            // The second time round after "Non ora".
             GlassesStorage.answerArea(false, in: defaults)
             try expect(defaults.bool(forKey: GlassesStorage.areaAskedKey), "asked again after Not now")
         }
@@ -1650,7 +1650,7 @@ await test("the extra memory's trial goes a step at a time, in order, and lets i
             _ = try await ExtraMemory.make(session, step, pause: .milliseconds(5), note: note)
             throw Failed(message: "\(step) made out of order")
         } catch let failure as RNLink.Failure {
-            try expect(failure.message.contains("step before"), failure.message)
+            try expect(failure.message.contains("passo precedente"), failure.message)
         }
     }
     for step in ExtraMemory.Step.allCases {
@@ -1731,7 +1731,7 @@ await test("the compass is set up step by step: turned in the hand, four directi
     let down = try await CompassSetup.perform(session, .down, pause: .milliseconds(5))
     try expect(down.result == 1 && down.kept(.down), "\(down)")
     let shaken = try await CompassSetup.perform(session, .tilt, pause: .milliseconds(5))
-    try expect(shaken.result == 2 && !shaken.kept(.tilt) && CompassSetup.markWords(shaken) == "Hold still and try again", "\(shaken)")
+    try expect(shaken.result == 2 && !shaken.kept(.tilt) && CompassSetup.markWords(shaken) == "Stai fermo e riprova", "\(shaken)")
     try expect((shaken.accelScatter ?? 0) > 0.04, "\(shaken)")
     let leant = try await CompassSetup.perform(session, .tilt, pause: .milliseconds(5))
     try expect(leant.result == 1 && leant.have == 63, "\(leant)")
@@ -1752,7 +1752,7 @@ await test("east and west faced the wrong way round are named, not believed, and
         json: Data("{\"ok\":1,\"st\":0,\"pose\":5,\"res\":1,\"have\":31,\"t\":0}".utf8),
         data: Data("{\"mount\":[0,0,0],\"map\":[0,5,660,3,1000,0,0,1,1,-2,3,-5,9999,9999],\"swap\":1}".utf8))
     try expect(told?.swap == .eastWest && told?.swap?.poses == [.east, .west], "\(String(describing: told))")
-    try expect(told.flatMap(CompassSetup.resultWords) == "East and west look swapped. Face each direction again by the phone's Compass app and press.", "the words for east and west")
+    try expect(told.flatMap(CompassSetup.resultWords) == "Est e ovest sembrano invertiti. Guarda di nuovo ogni direzione con la Bussola del telefono e premi.", "the words for east and west")
     let other = try CompassSetup.state(
         json: Data("{\"ok\":1,\"st\":0,\"pose\":5,\"res\":1,\"have\":31,\"t\":0}".utf8),
         data: Data("{\"mount\":[0,0,0],\"map\":[0,5,660,3,1000,0,0,1,1,-2,3,-5,9999,9999],\"swap\":2}".utf8))
@@ -1874,7 +1874,7 @@ await test("the compass is checked against twenty straight walks, and looking as
         clock += 30
         return walks
     }
-    try expect(check.words == "Not checked while walking yet." && check.correction == nil, check.words)
+    try expect(check.words == "Non ancora controllata camminando." && check.correction == nil, check.words)
     try expect(walk(90, heading: 94) == 1 && check.walks == 1, "a straight walk east: \(check.walks)")
     try expect(walk(90, heading: 94, glanceAt: 5) == 0, "a glance aside counted")
     try expect(walk(90, heading: 150) == 0, "looking sideways all the way counted")
