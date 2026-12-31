@@ -11,6 +11,7 @@ io-local-icons = { workspace = true }
 io-local-font = { workspace = true }
 io-local-protocol = { workspace = true }
 io-local-ui = { workspace = true }
+io-local-prove = { workspace = true }
 io-local-app-sdk = { workspace = true }
 io-local-shell = { workspace = true }
 io-local-app-hub = { workspace = true }

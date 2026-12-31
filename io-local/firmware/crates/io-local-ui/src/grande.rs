@@ -5,6 +5,8 @@
 //! mai la memoria lenta dei caratteri e può crescere o rimpicciolire a ogni fotogramma restando nitida.
 //! Le misure sono in altezze di una maiuscola: `h` è quanti punti è alta una H o una cifra.
 
+use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+
 static DATI: &[u8] = include_bytes!("lettere.bin");
 
 /// Unità del disegno per l'altezza di una maiuscola.
@@ -59,6 +61,11 @@ impl Serie {
     }
 
     fn trova(&self, ch: char) -> Option<usize> {
+        // Le lettere sono in ordine e quelle comuni ci sono tutte: il posto si sa già, senza cercare.
+        let diretto = (ch as usize).wrapping_sub(32);
+        if diretto < self.quante.min(95) && u16_a(self.lettere + diretto * 6) as u32 == ch as u32 {
+            return Some(diretto);
+        }
         let (mut da, mut a) = (0, self.quante);
         while da < a {
             let mezzo = (da + a) / 2;
@@ -77,18 +84,69 @@ impl Serie {
 
     /// Quanto si avvicinano due lettere vicine, come la T e la r.
     fn coppia(&self, a: usize, b: usize) -> f32 {
-        let cerca = (a, b);
-        let (mut da, mut fino) = (0, self.quante_coppie);
-        while da < fino {
-            let mezzo = (da + fino) / 2;
-            let qui = self.coppie + mezzo * 3;
-            match (DATI[qui] as usize, DATI[qui + 1] as usize).cmp(&cerca) {
-                core::cmp::Ordering::Equal => return DATI[qui + 2] as i8 as f32,
-                core::cmp::Ordering::Less => da = mezzo + 1,
-                core::cmp::Ordering::Greater => fino = mezzo,
+        let fino = self.prima_coppia(a + 1);
+        for n in self.prima_coppia(a)..fino {
+            let qui = self.coppie + n * 3;
+            if DATI[qui + 1] as usize >= b {
+                return if DATI[qui + 1] as usize == b { DATI[qui + 2] as i8 as f32 } else { 0.0 };
             }
         }
         0.0
+    }
+
+    /// Dove cominciano le coppie che hanno per prima la lettera `a`. Quelle delle lettere alte, che si chiedono centinaia di
+    /// volte a fotogramma, si cercano una volta sola.
+    fn prima_coppia(&self, a: usize) -> usize {
+        let tiene = if self.coppie == u16_a(0) + 4 { INIZI.get(a) } else { None };
+        if let Some(n) = tiene.map(|n| n.load(Ordering::Relaxed)).filter(|n| *n != 0) {
+            return n as usize - 1;
+        }
+        let (mut da, mut fino) = (0, self.quante_coppie);
+        while da < fino {
+            let mezzo = (da + fino) / 2;
+            if (DATI[self.coppie + mezzo * 3] as usize) < a { da = mezzo + 1 } else { fino = mezzo }
+        }
+        if let Some(n) = tiene {
+            n.store(da as u16 + 1, Ordering::Relaxed);
+        }
+        da
+    }
+}
+
+/// Dove comincia ogni lettera fra le coppie delle lettere alte, più uno: zero è «non ancora cercato».
+static INIZI: [AtomicU16; 257] = [const { AtomicU16::new(0) }; 257];
+
+/// Mette in fila le lettere una per volta, e sa sempre quanto è lunga la fila.
+struct Fila {
+    serie: Serie,
+    cifre: Cifre,
+    cifra: f32,
+    k: f32,
+    x: f32,
+    prima: Option<usize>,
+}
+
+impl Fila {
+    fn nuova(cifre: Cifre, h: f32) -> Self {
+        let serie = Serie::di(cifre);
+        // Le cifre sono tutte larghe uguali: i minuti che passano non spostano quello che hanno accanto.
+        let cifra = serie.trova('0').map_or(0.0, |i| serie.passo(i));
+        Self { serie, cifre, cifra, k: h / CAPO, x: 0.0, prima: None }
+    }
+
+    /// La lettera dopo: quale disegno è, e dove sta.
+    fn metti(&mut self, ch: char) -> Option<(usize, f32)> {
+        let ch = if ch == '\u{2019}' && self.cifre != Cifre::Alte { '\'' } else { ch };
+        let i = self.serie.trova(ch)?;
+        if let Some(p) = self.prima {
+            self.x += self.serie.coppia(p, i) * self.k;
+        }
+        let passo = self.serie.passo(i);
+        let largo = if ch.is_ascii_digit() { self.cifra } else { passo };
+        let qui = self.x + (largo - passo) * 0.5 * self.k;
+        self.x += largo * self.k;
+        self.prima = (!ch.is_ascii_digit()).then_some(i);
+        Some((i, qui))
     }
 }
 
@@ -108,31 +166,20 @@ impl Lettera {
 
 /// Le lettere di `testo` alte `h`, da sinistra. Dà la larghezza. Quello che il carattere non ha (faccine, segni) si salta.
 pub fn componi(testo: &str, cifre: Cifre, h: f32, mut a: impl FnMut(Lettera)) -> f32 {
-    let (serie, k) = (Serie::di(cifre), h / CAPO);
-    let (mut x, mut prima) = (0.0, None);
-    // Le cifre sono tutte larghe uguali: i minuti che passano non spostano quello che hanno accanto.
-    let cifra = serie.trova('0').map_or(0.0, |i| serie.passo(i));
+    let mut fila = Fila::nuova(cifre, h);
     for ch in testo.chars() {
-        let ch = match ch {
-            '\u{2019}' if cifre != Cifre::Alte => '\'',
-            c => c,
-        };
-        let Some(i) = serie.trova(ch) else { continue };
-        if let Some(p) = prima {
-            x += serie.coppia(p, i) * k;
+        if let Some((i, x)) = fila.metti(ch) {
+            let serie = &fila.serie;
+            a(Lettera { x, dove: serie.lettere + serie.quante * 6 + u16_a(serie.lettere + i * 6 + 4) });
         }
-        let passo = serie.passo(i);
-        let largo = if ch.is_ascii_digit() { cifra } else { passo };
-        let dove = serie.lettere + serie.quante * 6 + u16_a(serie.lettere + i * 6 + 4);
-        a(Lettera { x: x + (largo - passo) * 0.5 * k, dove });
-        x += largo * k;
-        prima = (!ch.is_ascii_digit()).then_some(i);
     }
-    x
+    fila.x
 }
 
 pub fn larga(testo: &str, cifre: Cifre, h: f32) -> f32 {
-    componi(testo, cifre, h, |_| {})
+    let mut fila = Fila::nuova(cifre, h);
+    testo.chars().for_each(|ch| _ = fila.metti(ch));
+    fila.x
 }
 
 /// Ogni lettera di `testo` c'è. Un nome in arabo o in cinese si scrive col carattere di sempre.
@@ -209,15 +256,16 @@ pub fn a_capo<'t>(testo: &'t str, h: f32, max: f32, mut a: impl FnMut(usize, &'t
     for pezzo in testo.split('\n') {
         let mut resto = pezzo.trim();
         while !resto.is_empty() {
-            let (mut taglio, mut ultimo) = (resto.len(), None);
-            for (i, c) in resto.char_indices().chain(core::iter::once((resto.len(), ' '))) {
-                if c != ' ' {
-                    continue;
-                }
-                if larga(&resto[..i], Cifre::Alte, h) <= max {
+            // Una lettera per volta, una volta sola: la fila sa quanto è lunga senza ricominciare da capo a ogni parola.
+            let (mut fila, mut ultimo, mut taglio) = (Fila::nuova(Cifre::Alte, h), None, resto.len());
+            for (i, c) in resto.char_indices() {
+                if c == ' ' {
                     ultimo = Some(i);
-                } else {
-                    taglio = ultimo.unwrap_or_else(|| spezza(&resto[..i], h, max));
+                }
+                fila.metti(c);
+                if fila.x > max && c != ' ' {
+                    // Una parola più lunga della riga si spezza: almeno una lettera ci sta sempre.
+                    taglio = ultimo.unwrap_or(if i == 0 { c.len_utf8() } else { i });
                     break;
                 }
             }
@@ -229,26 +277,38 @@ pub fn a_capo<'t>(testo: &'t str, h: f32, max: f32, mut a: impl FnMut(usize, &'t
     riga
 }
 
-/// Fin dove una parola sola sta nella riga: almeno una lettera.
-fn spezza(parola: &str, h: f32, max: f32) -> usize {
-    let mut fin = 0;
-    for (i, c) in parola.char_indices() {
-        let dopo = i + c.len_utf8();
-        if fin > 0 && larga(&parola[..dopo], Cifre::Alte, h) > max {
-            break;
-        }
-        fin = dopo;
+/// Le ultime misure trovate, e per che cosa: una pagina ferma o che scorre chiede sempre le stesse.
+static TROVATE: [(AtomicU32, AtomicU16); 8] = [const { (AtomicU32::new(0), AtomicU16::new(0)) }; 8];
+static PROSSIMA: AtomicU16 = AtomicU16::new(0);
+
+/// La misura più grande, da `grande` in giù fino a `piccola`, con cui `testo` sta in `righe(h)` righe. Sempre intera: solo le
+/// misure intere hanno le lettere già pronte.
+pub fn misura_in(testo: &str, max: f32, grande: f32, piccola: f32, chiave: u32, righe: impl Fn(f32) -> usize) -> f32 {
+    let mut segno = 0x811c_9dc5u32;
+    let numeri = [max.to_bits(), grande.to_bits(), piccola.to_bits(), chiave];
+    for b in testo.bytes().chain(numeri.iter().flat_map(|n| n.to_le_bytes())) {
+        segno = (segno ^ b as u32).wrapping_mul(0x0100_0193);
     }
-    fin.max(1)
+    let segno = segno | 1;
+    if let Some((_, h)) = TROVATE.iter().find(|(s, _)| s.load(Ordering::Relaxed) == segno) {
+        return h.load(Ordering::Relaxed) as f32;
+    }
+    let tutto = larga(testo, Cifre::Alte, 1.0);
+    let mut h = libm::floorf(grande);
+    // Più lungo di tutte le righe messe in fila non ci sta di sicuro: non serve provare.
+    while h > piccola && (tutto * h > max * righe(h) as f32 || a_capo(testo, h, max, |_, _| {}) > righe(h)) {
+        h -= 1.0;
+    }
+    let h = h.max(libm::ceilf(piccola));
+    let (s, m) = &TROVATE[PROSSIMA.fetch_add(1, Ordering::Relaxed) as usize % TROVATE.len()];
+    m.store(h as u16, Ordering::Relaxed);
+    s.store(segno, Ordering::Relaxed);
+    h
 }
 
-/// La misura più grande, da `grande` in giù fino a `piccola`, con cui `testo` sta in `righe` righe.
+/// Lo stesso, con un numero di righe fisso.
 pub fn misura(testo: &str, max: f32, grande: f32, piccola: f32, righe: usize) -> f32 {
-    let mut h = grande;
-    while h > piccola && a_capo(testo, h, max, |_, _| {}) > righe {
-        h -= 2.0;
-    }
-    h.max(piccola)
+    misura_in(testo, max, grande, piccola, righe as u32, |_| righe)
 }
 
 #[cfg(test)]
@@ -347,6 +407,6 @@ mod tests {
     #[test]
     fn la_misura_e_la_piu_grande_che_ci_sta() {
         let h = misura("Dov’è il binario?", 504.0, 118.0, 30.0, 1);
-        assert!(h > 60.0 && larga("Dov’è il binario?", Cifre::Alte, h) <= 504.0 && larga("Dov’è il binario?", Cifre::Alte, h + 2.0) > 504.0 || h == 118.0, "{h}");
+        assert!(h > 60.0 && larga("Dov’è il binario?", Cifre::Alte, h) <= 504.0 && larga("Dov’è il binario?", Cifre::Alte, h + 1.0) > 504.0 || h == 118.0, "{h}");
     }
 }

@@ -1,9 +1,10 @@
-//! Lo stile delle lenti: StandBy. Una cosa sola per volta, grande quanto la lente.
+//! Lo stile delle lenti: come le app originali degli occhiali. Scritte piccole e sottili, e solo l'ora è grande.
 //!
 //! - Un carattere solo ([`crate::grande`]), alto e stretto, e tre luci: piena per la cosa da leggere, media per quello
 //!   che la accompagna, bassa per i segni.
-//! - Ogni elenco è un rullo: la voce scelta sta al centro ed è grande, le altre salgono e scendono nel verso della corona.
-//! - Ogni testo è grande quanto può restando intero: poche parole riempiono la lente, molte si stringono.
+//! - Ogni elenco è un rullo di cinque righe tutte uguali: quella scelta sta al centro ed è accesa. Girando si spostano e
+//!   cambiano luce, ma mai misura: così le lettere sono sempre quelle già pronte e il rullo resta fluido.
+//! - Un testo ha sempre la stessa altezza ([`CORPO`]); si stringe solo se se no non ci sta.
 //! - Niente righe, cornici o istruzioni: quello che si può fare è quello che si vede.
 
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -27,8 +28,10 @@ pub const MEDIA: u8 = luma::TEXT;
 pub const LIEVE: u8 = luma::DIM;
 
 /// Quanto sono alte le maiuscole di quello che accompagna, e di quello che si legge accanto alla cosa grande.
-pub const PICCOLA: f32 = 21.0;
-pub const NORMALE: f32 = 30.0;
+pub const PICCOLA: f32 = 16.0;
+pub const NORMALE: f32 = 24.0;
+/// Quello che si legge: messaggi, schede, traduzioni.
+pub const CORPO: f32 = 20.0;
 
 /// Da una riga alla prossima, in altezze di maiuscola: accenti e gambe non si toccano mai.
 pub const RIGA: f32 = 1.46;
@@ -143,26 +146,27 @@ pub const TANTE: usize = 110;
 pub const PRONTE_H: f32 = 34.0;
 
 /// Un messaggio a tutta lente: chi scrive, piccolo, e quello che dice grande quanto può. `quando` sta in alto a destra; il segno
-/// lo mette chi chiama, al centro di `(LEFT + 17, 36)`, largo 38.
+/// lo mette chi chiama, al centro di [`SEGNO_MESSAGGIO`].
 pub fn messaggio<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, chi: &str, quando: &str, parole: &str) {
-    let largo = riga(painter, quando, RIGHT, 52.0, PICCOLA, 120.0, LIEVE, TextAlign::Right);
+    let largo = riga(painter, quando, RIGHT, 44.0, PICCOLA, 120.0, LIEVE, TextAlign::Right);
     messaggio_fra(painter, chi, parole, largo, 206.0);
 }
 
+/// Il segno accanto a chi scrive: il centro, e quanto è largo.
+pub const SEGNO_MESSAGGIO: (f32, f32, f32) = (LEFT + 11.0, 35.0, 24.0);
+
 /// Lo stesso, lasciando libero `destra` accanto al nome e tutto quello che c'è sotto `fondo`.
 pub fn messaggio_fra<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, chi: &str, parole: &str, destra: f32, fondo: f32) {
-    riga(painter, chi, LEFT + 50.0, 52.0, 34.0, RIGHT - LEFT - 66.0 - destra, MEDIA, TextAlign::Left);
-    testo(painter, parole, RectF::from_min_max(LEFT, 78.0, RIGHT, fondo), 78.0, 20.0, PIENA);
+    riga(painter, chi, LEFT + 34.0, 44.0, PICCOLA + 2.0, RIGHT - LEFT - 50.0 - destra, MEDIA, TextAlign::Left);
+    testo(painter, parole, RectF::from_min_max(LEFT, 68.0, RIGHT, fondo), CORPO + 2.0, 15.0, PIENA);
 }
 
 /// Il testo intero dentro `dove`, più grande che può fra `grande` e `piccola`, dall'alto. Dà la misura usata e dove finisce.
 pub fn testo<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, testo: &str, dove: RectF, grande: f32, piccola: f32, luce: u8) -> (f32, f32) {
     // Tante lettere grandi non stanno in un fotogramma del chip: oltre questo numero si resta fra quelle già pronte.
-    let mut h = if testo.chars().count() > TANTE { grande.min(PRONTE_H) } else { grande };
+    let grande = if testo.chars().count() > TANTE { grande.min(PRONTE_H) } else { grande };
     let righe = |h: f32| (1.0 + (dove.h - h).max(0.0) / (h * RIGA)) as usize;
-    while h > piccola && grande::a_capo(testo, h, dove.w, |_, _| {}) > righe(h) {
-        h -= if h > 60.0 { 3.0 } else { 1.0 };
-    }
+    let h = grande::misura_in(testo, dove.w, grande, piccola, dove.h.to_bits() | 1, righe);
     let ci_stanno = righe(h);
     let mut fine = dove.y;
     let quante = grande::a_capo(testo, h, dove.w, |_, _| {});
@@ -200,115 +204,98 @@ pub enum Segno {
     Cerchio(bool),
 }
 
-/// Il passo del rullo, e quanto sono alte le lettere della voce scelta e delle altre.
-pub const PASSO: f32 = 83.0;
-const SCELTA: f32 = 80.0;
-const ALTRA: f32 = 30.0;
-/// Sotto questa misura una voce scelta passa su due righe.
-const DUE_RIGHE: f32 = 46.0;
-const SEGNO_X: f32 = 66.0;
-const PAROLE_X: f32 = 134.0;
+/// Il passo del rullo: cinque righe sulla lente.
+pub const PASSO: f32 = 44.0;
+/// Quante righe sopra e sotto quella scelta si vedono, e in quanto spazio svaniscono: prima di toccare il bordo.
+const VISTE: f32 = 2.0;
+const SVANISCE: f32 = 0.35;
+/// Una riga lunga si stringe fino a qui, e poi va su due.
+const STRETTA: f32 = 18.0;
+pub const SEGNO_X: f32 = 36.0;
+pub const PAROLE_X: f32 = 68.0;
+const SEGNO: (f32, f32) = (28.0, 2.6);
 
 /// Quanto una voce a distanza `d` dal centro è quella scelta: 1 al centro, 0 da una voce in là.
 pub fn vicina(d: f32) -> f32 {
     (1.0 - libm::fabsf(d)).clamp(0.0, 1.0)
 }
 
-/// Una voce del rullo, `d` voci sotto il centro (sopra, se negativo). `valore` sta sotto la parola, solo per quella scelta.
+/// Una voce del rullo, `d` voci sotto il centro (sopra, se negativo). `valore` sta a destra sulla stessa riga.
 pub fn voce<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, d: f32, segno: Segno, parola: &str, valore: &str) {
     let lontana = libm::fabsf(d);
-    if lontana > 1.7 {
+    if lontana >= VISTE + SVANISCE {
         return;
     }
     let k = vicina(d);
     let y = MID_Y + d * PASSO;
-    // Quella che esce o entra dal bordo si spegne prima di essere tagliata.
-    let luce = ((0.42 + 0.58 * k) * ((1.7 - lontana) / 0.7).clamp(0.0, 1.0) * 255.0) as u8;
+    let resta = ((VISTE + SVANISCE - lontana) / SVANISCE).clamp(0.0, 1.0);
+    let luce = ((0.44 + 0.56 * k) * resta * 255.0) as u8;
     let x = if segno == Segno::Niente { LEFT } else { PAROLE_X };
-    let (icona, tratto) = (32.0 + 48.0 * k, 2.6 + 3.4 * k);
-    match segno {
-        Segno::Niente => {}
-        Segno::Menu(icon) => draw_menu_icon(painter, icon, SEGNO_X, y, icona, tratto, luce, 255),
-        Segno::Glifo(glyph) => stroke::draw_glyph_stroked(painter, glyph, SEGNO_X, y, icona, tratto, luce),
-        Segno::Cerchio(fatto) => {
-            let r = icona * 0.42;
-            painter.stroke_circle(SEGNO_X, y, r, tratto, luce, 255);
-            if fatto {
-                spunta(painter, SEGNO_X, y, r, tratto, luce, 1.0);
-            }
-        }
-    }
-    let largo = RIGHT - x;
-    // Quanto grande può essere la parola da scelta: la stessa misura per tutto il viaggio, così cresce liscia.
-    let giusta = largo / grande::larga(parola, Cifre::Alte, 1.0).max(0.01);
-    if giusta < DUE_RIGHE {
-        // Lunga: di passaggio è una riga tagliata, arrivando al centro si apre su due righe intere, o tre. La prima riga è
-        // sempre la stessa che cresce, e le altre si accendono sotto: niente si spegne per strada.
-        let apre = ((k - 0.3) / 0.35).clamp(0.0, 1.0);
-        if apre <= 0.0 {
-            riga(painter, parola, x, y + ALTRA * 0.5, ALTRA, largo, luce, TextAlign::Left);
-            return;
-        }
-        // In tutto non più di quanto lasciano libero le voci vicine.
-        let (grande, sotto) = if valore.is_empty() { (37.0, 0.0) } else { (32.0, 29.0) };
-        let due = grande::misura(parola, largo, grande, 25.0, 2);
-        // Su due righe non ci sta: tre, più piccole.
-        let h = if grande::a_capo(parola, due, largo, |_, _| {}) <= 2 { due } else { grande::misura(parola, largo, 25.0, PICCOLA, 3) };
-        let tutte = grande::a_capo(parola, h, largo, |_, _| {});
-        let quante = tutte.min(3);
-        // Se alla fine una riga basta, il valore è grande come sotto le altre voci.
-        let (sotto, piccolo) = if quante == 1 && !valore.is_empty() { (40.0, NORMALE - 2.0) } else { (sotto, PICCOLA - 2.0) };
-        let intero = h + (quante as f32 - 1.0) * h * RIGA + sotto;
-        let fra = |da: f32, a: f32| da + (a - da) * apre;
-        let (ora, prima) = (fra(ALTRA.min(h), h), fra(y + ALTRA * 0.5, y - intero * 0.5 + h));
-        let sale = (luce as f32 * apre) as u8;
-        grande::a_capo(parola, h, largo, |n, parole| {
-            if n >= quante {
-                return;
-            }
-            let (base, luce) = (prima + n as f32 * ora * RIGA, if n == 0 { luce } else { sale });
-            if n + 1 == quante && tutte > quante {
-                let mut ultima = String::<160>::new();
-                let _ = ultima.push_str(parole);
-                let _ = ultima.push('\u{2026}');
-                riga(painter, &ultima, x, base, ora, largo, luce, TextAlign::Left);
-            } else {
-                painter.draw_big(parole, x, base, ora, Cifre::Alte, luce, 255, TextAlign::Left);
-            }
-        });
-        riga(painter, valore, x, y + intero * 0.5, piccolo, largo, (MEDIA as f32 * apre) as u8, TextAlign::Left);
-        return;
-    }
-    let piena = giusta.min(SCELTA);
-    let mut h = ALTRA.min(piena) + (piena - ALTRA.min(piena)) * k;
-    let mut base = y + h * 0.5;
-    if !valore.is_empty() {
-        h = h.min(ALTRA + (62.0 - ALTRA) * k);
-        base = y + h * 0.5 - 20.0 * k;
-        if k > 0.5 {
-            let luce = ((k - 0.5) * 2.0 * MEDIA as f32) as u8;
-            riga(painter, valore, x, base + 44.0, NORMALE - 2.0, largo, luce, TextAlign::Left);
-        }
-    }
-    riga(painter, parola, x, base, h, largo, luce, TextAlign::Left);
+    disegna_segno(painter, segno, y, luce);
+    // Il valore è più tenue della parola, e le lascia almeno due terzi della riga.
+    let destra = if valore.is_empty() {
+        RIGHT
+    } else {
+        let luce = ((0.42 + 0.3 * k) * resta * 255.0) as u8;
+        RIGHT - riga(painter, valore, RIGHT, y + STRETTA * 0.5, STRETTA, (RIGHT - x) * 0.4, luce, TextAlign::Right) - 18.0
+    };
+    parola_in(painter, parola, x, y, destra - x, luce);
 }
 
-/// Una voce col suo valore che si apre per cambiarlo: la parola sale e si fa piccola, il valore prende la lente. `t` va da 0,
-/// la voce scelta di [`voce`], a 1; `quanto` è la barra sotto, per quello che si misura.
-pub fn aperta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, t: f32, icon: MenuIcon, parola: &str, valore: &str, quanto: Option<f32>) {
-    let fra = |da: f32, a: f32| da + (a - da) * t.clamp(0.0, 1.0);
-    let largo = RIGHT - PAROLE_X;
-    let sta = |testo: &str| largo / grande::larga(testo, Cifre::Alte, 1.0).max(0.01);
-    draw_menu_icon(painter, icon, SEGNO_X, MID_Y, 80.0, 6.0, PIENA, 255);
-    let scelta = sta(parola).min(62.0);
-    let base = MID_Y + scelta * 0.5 - 20.0;
-    riga(painter, parola, PAROLE_X, fra(base, 46.0), fra(scelta, PICCOLA + 3.0), largo, fra(PIENA as f32, MEDIA as f32) as u8, TextAlign::Left);
-    let grande = sta(valore).min(96.0);
-    let sotto = MID_Y + 12.0 + grande * 0.5;
-    riga(painter, valore, PAROLE_X, fra(base + 44.0, sotto), fra(NORMALE - 2.0, grande), largo, fra(MEDIA as f32, PIENA as f32) as u8, TextAlign::Left);
-    if let Some(quanto) = quanto {
-        painter.with_opacity(t.clamp(0.0, 1.0), |painter| avanzamento(painter, PAROLE_X, 194.0, largo, quanto));
+fn disegna_segno<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Segno, y: f32, luce: u8) {
+    match segno {
+        Segno::Niente => {}
+        Segno::Menu(icon) => draw_menu_icon(painter, icon, SEGNO_X, y, SEGNO.0, SEGNO.1, luce, 255),
+        Segno::Glifo(glyph) => stroke::draw_glyph_stroked(painter, glyph, SEGNO_X, y, SEGNO.0, SEGNO.1, luce),
+        Segno::Cerchio(fatto) => {
+            painter.stroke_circle(SEGNO_X, y, 11.0, 2.2, luce, 255);
+            if fatto {
+                spunta(painter, SEGNO_X, y, 11.0, 2.4, luce, 1.0);
+            }
+        }
     }
+}
+
+/// Una parola su una riga alta [`NORMALE`]; se è lunga si stringe, e se ancora non ci sta va su due righe. Non dipende da
+/// dove sta la voce: girando non cambia mai.
+fn parola_in<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parola: &str, x: f32, y: f32, largo: f32, luce: u8) {
+    let h = libm::floorf(largo / grande::larga(parola, Cifre::Alte, 1.0).max(0.01)).min(NORMALE);
+    if h >= STRETTA {
+        painter.draw_big(parola, x, y + h * 0.5, h, Cifre::Alte, luce, 255, TextAlign::Left);
+        return;
+    }
+    let intero = STRETTA * (1.0 + RIGA);
+    testo(painter, parola, RectF::new(x, y - intero * 0.5, largo, intero + 0.5), STRETTA, STRETTA, luce);
+}
+
+/// Una voce col suo valore che si apre per cambiarlo: la parola resta e sale, il valore va sotto, da solo.
+/// `t` va da 0, la voce scelta di [`voce`], a 1; `quanto` è la barra sotto, per quello
+/// che si misura.
+pub fn aperta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, t: f32, icon: MenuIcon, parola: &str, valore: &str, quanto: Option<f32>) {
+    let t = t.clamp(0.0, 1.0);
+    let y = MID_Y - 42.0 * t;
+    draw_menu_icon(painter, icon, SEGNO_X, y, SEGNO.0, SEGNO.1, PIENA, 255);
+    parola_in(painter, parola, PAROLE_X, y, RIGHT - PAROLE_X, (255.0 - (PIENA - MEDIA) as f32 * t) as u8);
+    painter.with_opacity(t, |painter| {
+        riga(painter, valore, PAROLE_X, MID_Y + 24.0, APERTO, RIGHT - PAROLE_X, PIENA, TextAlign::Left);
+        if let Some(quanto) = quanto {
+            avanzamento(painter, PAROLE_X, MID_Y + 48.0, RIGHT - PAROLE_X, quanto);
+        }
+    });
+    painter.with_opacity(1.0 - t, |painter| {
+        riga(painter, valore, RIGHT, MID_Y + STRETTA * 0.5, STRETTA, 180.0, 184, TextAlign::Right);
+    });
+}
+
+/// Il valore che si sta cambiando.
+const APERTO: f32 = 32.0;
+
+/// Una frase sola quando in una pagina non c'è niente: il segno e le parole, al centro, e sotto cosa fare.
+pub fn vuoto<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Segno, parole: &str, sotto: &str) {
+    let y = if sotto.is_empty() { MID_Y } else { MID_Y - 14.0 };
+    disegna_segno(painter, segno, y, PIENA);
+    parola_in(painter, parole, PAROLE_X, y, RIGHT - PAROLE_X, PIENA);
+    riga(painter, sotto, PAROLE_X, y + 38.0, PICCOLA, RIGHT - PAROLE_X, MEDIA, TextAlign::Left);
 }
 
 /// La spunta che si disegna da sola, dentro un cerchio di raggio `r`.

@@ -19,10 +19,8 @@ pub enum MenuIcon {
     Settings,
     Brightness,
     Focus,
-    LookAround,
     Tap,
     Wake,
-    Hold,
     Quiet,
     Parallax,
     Debug,
@@ -32,6 +30,8 @@ pub enum MenuIcon {
     ChevronLeft,
     ChevronRight,
     Apps,
+    Notifiche,
+    Traduci,
 }
 
 /// One stroke: a line through points, an arc (centre, radius, from and to in degrees, clockwise
@@ -55,15 +55,24 @@ const fn ops(icon: MenuIcon) -> &'static [Op] {
             A(12.0, 12.0, 8.5, 0.0, 360.0),
             L(&[(8.0, 12.3), (11.0, 15.2), (16.2, 9.0)]),
         ],
-        // What is being said: a microphone.
+        // La giornata ascoltata: la forma di una voce.
         MenuIcon::Live => &[
-            A(12.0, 7.0, 3.0, 180.0, 360.0),
-            A(12.0, 12.0, 3.0, 0.0, 180.0),
-            L(&[(9.0, 7.0), (9.0, 12.0)]),
-            L(&[(15.0, 7.0), (15.0, 12.0)]),
-            A(12.0, 12.0, 6.5, 0.0, 180.0),
-            L(&[(12.0, 18.5), (12.0, 21.5)]),
-            L(&[(8.5, 21.5), (15.5, 21.5)]),
+            L(&[(3.5, 10.0), (3.5, 14.0)]),
+            L(&[(7.75, 6.5), (7.75, 17.5)]),
+            L(&[(12.0, 3.5), (12.0, 20.5)]),
+            L(&[(16.25, 7.5), (16.25, 16.5)]),
+            L(&[(20.5, 10.0), (20.5, 14.0)]),
+        ],
+        // Una campana.
+        MenuIcon::Notifiche => &[
+            A(12.0, 10.0, 5.5, 180.0, 360.0),
+            L(&[(6.5, 10.0), (6.5, 14.0), (4.5, 17.0), (19.5, 17.0), (17.5, 14.0), (17.5, 10.0)]),
+            A(12.0, 18.5, 2.2, 20.0, 160.0),
+        ],
+        // Due fumetti: uno parla e l'altro capisce.
+        MenuIcon::Traduci => &[
+            L(&[(14.5, 13.0), (7.5, 13.0), (4.0, 16.0), (4.0, 4.0), (14.5, 4.0), (14.5, 13.0)]),
+            L(&[(17.5, 9.0), (20.5, 9.0), (20.5, 21.0), (17.0, 18.0), (9.5, 18.0), (9.5, 16.0)]),
         ],
         // The six-ray spark of an answer.
         MenuIcon::Agents => &[
@@ -118,11 +127,6 @@ const fn ops(icon: MenuIcon) -> &'static [Op] {
             L(&[(17.23, 6.77), (19.07, 4.93)]),
         ],
         MenuIcon::Focus => &[A(12.0, 12.0, 8.5, 0.0, 360.0), A(12.0, 12.0, 3.2, 0.0, 360.0)],
-        MenuIcon::LookAround => &[
-            L(&[(8.0, 6.5), (2.5, 12.0), (8.0, 17.5)]),
-            L(&[(16.0, 6.5), (21.5, 12.0), (16.0, 17.5)]),
-            D(12.0, 12.0, 1.8),
-        ],
         MenuIcon::Tap => &[
             D(12.0, 12.0, 2.2),
             A(12.0, 12.0, 6.0, -50.0, 50.0),
@@ -135,8 +139,6 @@ const fn ops(icon: MenuIcon) -> &'static [Op] {
             L(&[(5.5, 13.5), (12.0, 7.0), (18.5, 13.5)]),
             L(&[(4.0, 19.0), (20.0, 19.0)]),
         ],
-        // The dwell ring, part full.
-        MenuIcon::Hold => &[A(12.0, 12.0, 8.5, -90.0, 150.0), D(12.0, 12.0, 2.2)],
         MenuIcon::Quiet => &[A(12.0, 12.0, 8.5, 0.0, 360.0), L(&[(8.0, 12.0), (16.0, 12.0)])],
         // Two eyes' pictures, a little apart.
         MenuIcon::Parallax => &[A(9.0, 12.0, 5.5, 0.0, 360.0), A(15.0, 12.0, 5.5, 0.0, 360.0)],

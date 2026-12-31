@@ -227,13 +227,13 @@ mod tests {
     // -------------------------------------------------------------------------
 
     #[test]
-    fn la_fila_delle_app_tiene_sempre_casa_e_impostazioni() {
+    fn la_fila_delle_app_tiene_sempre_le_impostazioni() {
         use system::OrdineMenu;
         let mut buf = [0u8; 16];
         let chiesto = SystemMessage::decode(&[1, 10, 1, 5, 9, 8, 6, 9, 77]).unwrap();
-        assert_eq!(chiesto, SystemMessage::Menu(Some(OrdineMenu::new(&[9, 6]))));
+        assert_eq!(chiesto, SystemMessage::Menu(Some(OrdineMenu::new(&[6]))));
         let n = chiesto.encode(&mut buf).unwrap();
-        assert_eq!(&buf[..n], &[1, 10, 1, 4, 0, 9, 6, 8]);
+        assert_eq!(&buf[..n], &[1, 10, 1, 2, 6, 8]);
         assert_eq!(SystemMessage::decode(&[1, 10, 1, 0]), Ok(SystemMessage::Menu(Some(OrdineMenu::default()))));
         assert_eq!(SystemMessage::decode(&[1, 10, 1, 0xFF]), Ok(SystemMessage::Menu(None)));
         assert!(SystemMessage::decode(&[1, 10, 1, 3, 1]).is_err());
@@ -241,15 +241,24 @@ mod tests {
 
     #[test]
     fn un_testo_da_leggere_porta_il_passo_e_uno_vecchio_no() {
-        use reader::Lettura;
+        use reader::{Lettura, Modo};
         let mut meta = BookMeta { book_id: 7, total_bytes: 900, cur_offset: 0, title: "Discorso".try_into().unwrap(), chapter: Default::default(), lettura: None };
         let mut buf = [0u8; 160];
         let n = ReaderMessage::Meta(meta.clone()).encode(&mut buf).unwrap();
         assert_eq!(ReaderMessage::decode(&buf[..n]), Ok(ReaderMessage::Meta(meta.clone())));
-        meta.lettura = Some(Lettura { parole_min: 130, carattere: 22 });
+        meta.lettura = Some(Lettura { parole_min: 130, carattere: 22, modo: Modo::Voce });
         let m = ReaderMessage::Meta(meta.clone()).encode(&mut buf).unwrap();
-        assert_eq!(m, n + 3);
+        assert_eq!(m, n + 4);
+        assert_eq!(ReaderMessage::decode(&buf[..m]), Ok(ReaderMessage::Meta(meta.clone())));
+        // Un'app di prima non dice chi lo fa andare avanti, una di domani un modo che qui non c'è: va da solo.
+        meta.lettura = Some(Lettura { parole_min: 130, carattere: 22, modo: Modo::DaSolo });
+        assert_eq!(ReaderMessage::decode(&buf[..n + 3]), Ok(ReaderMessage::Meta(meta.clone())));
+        buf[n + 3] = 9;
         assert_eq!(ReaderMessage::decode(&buf[..m]), Ok(ReaderMessage::Meta(meta)));
+        let voce = ReaderMessage::Segui { book_id: 7, offset: 300 };
+        let n = voce.encode(&mut buf).unwrap();
+        assert_eq!(&buf[..n], &[1, 3, 5, 7, 0, 0, 0, 44, 1, 0, 0]);
+        assert_eq!(ReaderMessage::decode(&buf[..n]), Ok(voce));
     }
 
     #[test]
@@ -274,13 +283,13 @@ mod tests {
     #[test]
     fn the_glasses_own_settings_are_as_lens_writes_them() {
         // `ios/Lens/Link/OwnSettings.swift` writes and reads these bytes.
-        let asks = [1, 0x07, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF];
+        let asks = [1, 0x07, 4, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF];
         let mut buf = [0u8; 16];
         let n = SystemMessage::OwnSettings(OwnSettings::default()).encode(&mut buf).unwrap();
         assert_eq!(&buf[..n], &asks);
         // A later revision, with a setting more: these are read, the new one is passed over.
         let crown = SystemMessage::OwnSettings(OwnSettings { crown_level: Some(0), ..OwnSettings::default() });
-        assert_eq!(SystemMessage::decode(&[1, 0x07, 4, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF, 0xFF, 9]), Ok(crown));
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 5, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 9]), Ok(crown));
         // An app from before the numerals says nothing of them.
         assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0]), Ok(crown));
         let tondi = SystemMessage::OwnSettings(OwnSettings { cifre: Some(2), ..OwnSettings::default() });
@@ -290,9 +299,13 @@ mod tests {
         assert_eq!(SystemMessage::decode(&[1, 0x07, 2, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF]), Ok(crown));
         let inverso = SystemMessage::OwnSettings(OwnSettings { verso: Some(1), ..OwnSettings::default() });
         let n = inverso.encode(&mut buf).unwrap();
-        assert_eq!(&buf[..n], &[1, 0x07, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 1]);
+        assert_eq!(&buf[..n], &[1, 0x07, 4, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 1, 0xFF, 0xFF]);
         assert_eq!(SystemMessage::decode(&buf[..n]), Ok(inverso));
         assert_eq!(SystemMessage::decode(&[1, 0x07, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 2]), Err(ProtoError::InvalidTag));
+        // Dalla 4 la luce automatica e cosa c'è accanto all'ora.
+        let casa = SystemMessage::OwnSettings(OwnSettings { luce_auto: Some(0), accanto: Some(2), ..OwnSettings::default() });
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 4, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 2]), Ok(casa));
+        assert_eq!(SystemMessage::decode(&[1, 0x07, 4, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0, 3]), Err(ProtoError::InvalidTag));
         // A value there is not changes nothing at all.
         assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 0, 0xFF, 3, 0xFF, 0xFF, 0]), Err(ProtoError::InvalidTag));
         assert_eq!(SystemMessage::decode(&[1, 0x07, 1, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0]), Err(ProtoError::InvalidTag));
@@ -366,6 +379,8 @@ mod tests {
                 extra_memory_note: 29,
                 cifre: Some(1),
                 verso: Some(0),
+                luce_auto: Some(1),
+                accanto: Some(2),
             }),
             SystemMessage::HandoffCmd(HandoffCmd::StartNav),
             SystemMessage::HandoffCmd(HandoffCmd::StartMusic),

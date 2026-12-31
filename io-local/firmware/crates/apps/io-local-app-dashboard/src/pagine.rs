@@ -1,226 +1,209 @@
-//! Le pagine del cruscotto in stile StandBy (vedi `io_local_ui::standby`): gli elenchi sono rulli, i testi riempiono la
-//! lente. Cosa dire lo decidono `compose` e la bacheca; qui si decide solo dove e quanto grande.
+//! Le pagine oltre la Home, in stile StandBy (vedi `io_local_ui::standby`): gli elenchi sono rulli, i testi hanno una misura
+//! sola. Cosa dire lo decidono la bacheca e l'app; qui si decide solo dove sta.
+
+use core::fmt::Write;
 
 use super::*;
-use io_local_ui::motion::ListeningMark;
-use io_local_ui::standby::{self, LEFT, LIEVE, MEDIA, PICCOLA, PIENA, RIGHT, Segno};
+use io_local_ui::grande::{self, Cifre};
+use io_local_ui::standby::{self, CORPO, LEFT, LIEVE, MEDIA, PICCOLA, PIENA, RIGHT, Segno};
 use io_local_ui::stroke::{self, Glyph};
 
 const LARGO: f32 = RIGHT - LEFT;
-/// La base della riga piccola in alto, e di quella in basso.
-const ALTO: f32 = 36.0;
-const BASSO: f32 = 206.0;
+/// La base della riga in alto, il titolo della pagina, e di quella in fondo.
+const ALTO: f32 = 34.0;
+const BASSO: f32 = 207.0;
+/// I titoli, e il testo da leggere a lungo.
+const TITOLO: f32 = 18.0;
+const LUNGO: f32 = 17.0;
+const PASSO_LUNGO: f32 = 26.0;
+/// Da dove comincia quello che c'è sotto il titolo.
+const SOTTO: f32 = 48.0;
 
-/// La riga piccola in alto: di cosa si parla.
-fn sopra<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str, largo: f32) {
-    standby::riga(painter, parole, LEFT, ALTO, PICCOLA, largo, MEDIA, TextAlign::Left);
-}
+/// Il calendario: quanti impegni si vedono insieme, e dove finisce la loro colonna. A destra c'è il mese.
+pub(crate) const RIGHE_GIORNO: usize = 5;
+const GIORNO_X: f32 = 326.0;
+/// Quante righe di un momento del Life Log si vedono insieme.
+pub(crate) const RIGHE_MOMENTO: usize = 6;
 
-fn sotto<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str) {
-    standby::riga(painter, parole, LEFT, BASSO, PICCOLA, LARGO, MEDIA, TextAlign::Left);
-}
-
-/// Una frase sola, grande, al centro dell'altezza: quando non c'è altro da dire.
-fn frase<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Segno, parole: &str) {
-    standby::voce(painter, 0.0, segno, parole, "");
-}
-
-/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo da `da` in giù, e poi se ne va. I testi
-/// gli fanno posto (vedi `Intorno`): una riga coperta a metà non si legge.
-pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str, da: f32) {
+/// Quello che gli occhiali o il telefono dicono per un momento: copre il fondo, e poi se ne va.
+pub(crate) fn avviso<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, parole: &str) {
     if parole.is_empty() {
         return;
     }
-    painter.fill_rect(RectF::new(0.0, da, 540.0, 240.0 - da), 0.0, 0, 255);
-    standby::riga(painter, parole, LEFT, BASSO, PICCOLA + 1.0, LARGO, PIENA, TextAlign::Left);
+    painter.fill_rect(RectF::new(0.0, BASSO - PICCOLA - 12.0, 540.0, 60.0), 0.0, 0, 255);
+    standby::riga(painter, parole, LEFT, BASSO, PICCOLA, LARGO, PIENA, TextAlign::Left);
 }
 
-/// Dove comincia l'avviso sulle pagine, e in cammino, dove sopra c'è una riga in più.
-pub(crate) const AVVISO: f32 = BASSO - PICCOLA - 12.0;
-pub(crate) const AVVISO_STRADA: f32 = 180.0;
-
-/// Quello che sta attorno a una pagina e le toglie posto: l'angolo in alto a destra, largo così, e l'avviso in fondo.
-#[derive(Clone, Copy)]
-struct Intorno {
-    angolo: f32,
-    avviso: bool,
+/// Il titolo della pagina in alto a sinistra, e quello che lo accompagna subito dopo.
+fn testata<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, titolo: &str, accanto: &str, fino: f32) {
+    let largo = standby::riga(painter, titolo, LEFT, ALTO, TITOLO, fino - LEFT, PIENA, TextAlign::Left);
+    standby::riga(painter, accanto, LEFT + largo + 12.0, ALTO, PICCOLA - 1.0, fino - LEFT - largo - 12.0, LIEVE, TextAlign::Left);
 }
 
-impl Intorno {
-    /// Il posto delle parole: sotto la riga in alto, sopra quella in basso, se ci sono.
-    fn posto(self, sopra: bool, sotto: bool) -> RectF {
-        let alto = if sopra || self.angolo > 0.0 { ALTO + 18.0 } else { 20.0 };
-        RectF::from_min_max(LEFT, alto, RIGHT, if sotto || self.avviso { BASSO - PICCOLA - 14.0 } else { 204.0 })
-    }
-}
-
-/// In alto a destra, solo quando serve: il timer che corre, e che il telefono non sta ascoltando.
-fn nell_angolo(timer: &str, sys: &SystemSnapshot) -> Option<(Glyph, String<16>)> {
-    use core::fmt::Write;
+/// In alto a destra, solo quando serve: che il telefono non sta ascoltando, o il timer che corre. Dà quanto occupa.
+fn angolo<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot) -> f32 {
     let mut parole = String::<16>::new();
     let segno = if let Some((minuti, _)) = board().paused(sys.hour as u16 * 60 + sys.minute as u16) {
         let _ = write!(parole, "{minuti} min");
         Glyph::Pause
-    } else if let Some(resta) = timer.strip_prefix("TIMER ") {
-        push_clipped(&mut parole, resta);
+    } else if let Some((resta, _, quanti)) = board().timer(uptime_ms()) {
+        let _ = match (resta / 3600, resta / 60 % 60, resta % 60) {
+            (0, minuti, secondi) => write!(parole, "{minuti}:{secondi:02}"),
+            (ore, minuti, secondi) => write!(parole, "{ore}:{minuti:02}:{secondi:02}"),
+        };
+        if quanti > 1 {
+            let _ = write!(parole, " +{}", quanti - 1);
+        }
         Glyph::Timer
     } else {
-        return None;
+        return 0.0;
     };
-    Some((segno, parole))
+    let largo = standby::riga(painter, &parole, RIGHT, ALTO, PICCOLA, 120.0, MEDIA, TextAlign::Right);
+    stroke::draw_glyph_stroked(painter, segno, RIGHT - largo - 16.0, ALTO - 8.0, 20.0, 2.2, MEDIA);
+    largo + 38.0
 }
 
-fn angolo<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Glyph, parole: &str) {
-    let largo = standby::riga(painter, parole, RIGHT, ALTO, PICCOLA, 120.0, PIENA, TextAlign::Right);
-    stroke::draw_glyph_stroked(painter, segno, RIGHT - largo - 18.0, ALTO - 10.0, 22.0, 2.4, PIENA);
+/// Di quante righe può scorrere il calendario.
+pub(crate) fn da_scorrere(board: &Board) -> usize {
+    home::events(board).count().saturating_sub(RIGHE_GIORNO)
 }
 
-/// Gli impegni che restano, uno per riga: l'ora allineata a sinistra, poi cosa. Quello di adesso è pieno.
-fn impegni<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot, intorno: Intorno) {
-    use core::fmt::Write;
+/// Da dove comincia: dal primo impegno non ancora finito, se sotto ce ne sono abbastanza.
+pub(crate) fn da_dove(board: &Board, now: u16) -> u8 {
+    home::events(board).take_while(|event| event.end <= now).count().min(da_scorrere(board)) as u8
+}
+
+/// Gli impegni di oggi, l'ora in colonna e poi cosa. Quello di adesso, o il prossimo, è acceso; quelli finiti sono spenti.
+fn calendario<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot, elenco: f32) {
+    const PASSO: f32 = 32.0;
     let now = sys.hour as u16 * 60 + sys.minute as u16;
-    let quanti = home::coming(board(), now).count().min(3);
-    if quanti == 0 {
-        return frase(painter, Segno::Glifo(Glyph::Calendar), "Per oggi basta");
-    }
-    // Uno riempie la lente, tre se la dividono.
-    let (h, passo) = match quanti {
-        1 => (60.0, 0.0),
-        2 => (44.0, 84.0),
-        _ if intorno.avviso => (32.0, 52.0),
-        _ => (34.0, 60.0),
+    let quanti = home::events(board()).count();
+    let mut accanto = String::<24>::new();
+    let _ = match quanti {
+        0 => Ok(()),
+        1 => write!(accanto, "un impegno"),
+        n => write!(accanto, "{n} impegni"),
     };
-    let mezzo = if intorno.avviso { (AVVISO + 6.0) * 0.5 } else { 110.0 };
-    let prima = mezzo + h * 0.5 - passo * (quanti as f32 - 1.0) * 0.5;
-    for (n, home::Event { start, title, .. }) in home::coming(board(), now).take(3).enumerate() {
-        let mut ora = String::<8>::new();
-        home::clock_words(start, true, &mut ora);
-        if start <= now {
-            ora.clear();
-            let _ = write!(ora, "ora");
-        }
-        let base = prima + n as f32 * passo;
-        let largo = standby_ora(h);
-        standby::riga(painter, &ora, LEFT, base, h, largo, if n == 0 { PIENA } else { MEDIA }, TextAlign::Left);
-        let angolo = if base - h * 1.35 < ALTO + 6.0 { intorno.angolo } else { 0.0 };
-        standby::titolo(painter, title, LEFT + largo + 18.0, base, h, LARGO - largo - 18.0 - angolo, if n == 0 { PIENA } else { MEDIA });
+    testata(painter, "Oggi", &accanto, GIORNO_X);
+    focus::mese(painter, sys);
+    if quanti == 0 {
+        standby::riga(painter, "Nessun impegno", LEFT, 76.0, TITOLO, GIORNO_X - LEFT, MEDIA, TextAlign::Left);
+        // Il telefono sa anche del primo dei giorni dopo.
+        let mut poi = String::<128>::new();
+        let detto = board().text(FIELD_NEXT_EVENT).unwrap_or("");
+        home::plain(detto.strip_prefix("Next: ").unwrap_or(detto), &mut poi);
+        standby::testo(painter, &poi, RectF::from_min_max(LEFT, 92.0, GIORNO_X, 170.0), PICCOLA, PICCOLA, LIEVE);
+        return;
     }
+    let acceso = home::events(board()).position(|event| event.end > now);
+    painter.with_clip(RectF::from_min_max(0.0, SOTTO, GIORNO_X + 8.0, 219.0), |painter| {
+        for (n, home::Event { start, end, title, .. }) in home::events(board()).enumerate() {
+            let base = 74.0 + (n as f32 - elenco) * PASSO;
+            if !(SOTTO..240.0).contains(&base) {
+                continue;
+            }
+            let luce = if Some(n) == acceso { PIENA } else if end <= now { LIEVE } else { MEDIA };
+            let mut ora = String::<8>::new();
+            if start == 0 && end >= 1439 {
+                let _ = ora.push_str("Oggi");
+            } else {
+                home::clock_words(start, true, &mut ora);
+            }
+            standby::riga(painter, &ora, LEFT + 46.0, base, PICCOLA, 50.0, luce, TextAlign::Right);
+            standby::riga(painter, title, LEFT + 60.0, base, PICCOLA + 1.0, GIORNO_X - LEFT - 60.0, luce, TextAlign::Left);
+        }
+    });
 }
 
-/// Quanto è larga la colonna delle ore: la stessa per tutte, così i titoli sono in fila.
-fn standby_ora(h: f32) -> f32 {
-    io_local_ui::grande::larga("00:00", io_local_ui::grande::Cifre::Alte, h)
-}
-
-/// Chi scrive, e quello che dice grande quanto può.
-fn notizia<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, notice: &board::Notice, now: u16, intorno: Intorno) {
+/// Chi scrive, quando, e quello che dice.
+fn notizia<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, notice: &board::Notice, now: u16, libero: f32) {
     let mut ago = String::<16>::new();
     match notice.age_min(now) {
-        0 => {}
+        0 => push_clipped(&mut ago, "adesso"),
         DAY_MIN.. => push_clipped(&mut ago, "ieri"),
         minuti => home::span_words(minuti, &mut ago),
     }
-    stroke::draw_glyph_stroked(painter, Glyph::Bell, LEFT + 17.0, 36.0, 38.0, 3.4, PIENA);
+    let (x, y, largo) = standby::SEGNO_MESSAGGIO;
+    stroke::draw_glyph_stroked(painter, Glyph::Bell, x, y, largo, 2.4, PIENA);
     let chi = if notice.from.is_empty() { notice.app.as_str() } else { notice.from.as_str() };
-    // Quant'è passato, se l'angolo è libero.
-    let destra = if intorno.angolo > 0.0 { intorno.angolo } else { standby::riga(painter, &ago, RIGHT, 52.0, PICCOLA, 120.0, LIEVE, TextAlign::Right) };
-    standby::messaggio_fra(painter, chi, &notice.body, destra, if intorno.avviso { AVVISO - 6.0 } else { 206.0 });
+    let destra = if libero > 0.0 { libero } else { standby::riga(painter, &ago, RIGHT, 44.0, PICCOLA - 1.0, 120.0, LIEVE, TextAlign::Right) };
+    standby::messaggio_fra(painter, chi, &notice.body, destra, BASSO);
 }
 
-/// La domanda, piccola, e la risposta grande quanto può.
-fn risposta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, domanda: &str, risposta: &str, intorno: Intorno) {
-    sopra(painter, domanda, LARGO - intorno.angolo);
-    standby::testo(painter, risposta, intorno.posto(!domanda.is_empty(), false), 84.0, 17.0, PIENA);
+/// Il testo di un momento: cos'è successo, e poi le cose da fare che ne sono uscite.
+fn momento(meeting: &MeetingNote, mut riga: impl FnMut(usize, &str, bool)) -> usize {
+    let mut n = grande::a_capo(&meeting.summary, LUNGO, LARGO, |i, parole| riga(i, parole, false));
+    if !meeting.actions.is_empty() {
+        let da = n + usize::from(n > 0);
+        riga(da, "Da fare", true);
+        n = da + 1 + grande::a_capo(&meeting.actions, LUNGO, LARGO, |i, parole| riga(da + 1 + i, parole, false));
+    }
+    n
 }
 
-/// Quello che si dice, con l'ultima frase grande e quella di prima piccola sopra.
-fn dal_vivo<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveLine], rewound_s: u32, intorno: Intorno) {
-    let fine = lines.len();
-    let da = board::card_start(lines, fine - 1);
-    let ultima = board::joined::<{ board::CARD_BYTES }>(&lines[da..fine]);
-    let kind = lines[da].kind;
-    let mut back = String::<16>::new();
-    if rewound_s > 0 {
-        live::span_words(rewound_s, &mut back);
-    }
-    if da > 0 {
-        let destra = io_local_ui::grande::larga(&back, io_local_ui::grande::Cifre::Alte, PICCOLA) + 20.0;
-        standby::riga(painter, &lines[da - 1].text, LEFT, ALTO, PICCOLA, LARGO - destra - intorno.angolo, LIEVE, TextAlign::Left);
-    }
-    let mut dove = intorno.posto(true, rewound_s > 0);
-    let segno = match kind {
-        LiveKind::Heard => None,
-        LiveKind::Task => Some(Glyph::Todo),
-        LiveKind::Reminder => Some(Glyph::Bell),
-        _ => Some(Glyph::Spark),
+pub(crate) fn righe_momento(meeting: &MeetingNote) -> usize {
+    momento(meeting, |_, _, _| {})
+}
+
+/// Quello che si dice, dal basso: l'ultima frase è accesa, quelle prima salgono e si spengono. Le schede hanno il loro segno.
+fn in_diretta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, lines: &[LiveLine], fondo: f32) {
+    let mut base = fondo;
+    let mut fine = lines.len();
+    painter.with_clip(RectF::from_min_max(0.0, SOTTO, 540.0, 219.0), |painter| {
+        while fine > 0 && base > SOTTO {
+            let da = board::card_start(lines, fine - 1);
+            let parole = board::joined::<{ board::CARD_BYTES }>(&lines[da..fine]);
+            let segno = match lines[da].kind {
+                LiveKind::Heard => None,
+                LiveKind::Task => Some(Glyph::Todo),
+                LiveKind::Reminder => Some(Glyph::Bell),
+                _ => Some(Glyph::Spark),
+            };
+            let x = if segno.is_some() { LEFT + 30.0 } else { LEFT };
+            let ultima = fine == lines.len();
+            let luce = if ultima { PIENA } else if segno.is_some() { MEDIA } else { LIEVE };
+            let righe = grande::a_capo(&parole, LUNGO, RIGHT - x, |_, _| {});
+            let prima = base - righe.saturating_sub(1) as f32 * PASSO_LUNGO;
+            grande::a_capo(&parole, LUNGO, RIGHT - x, |n, parole| {
+                let y = prima + n as f32 * PASSO_LUNGO;
+                if y > SOTTO {
+                    painter.draw_big(parole, x, y, LUNGO, Cifre::Alte, luce, 255, TextAlign::Left);
+                }
+            });
+            if let Some(segno) = segno.filter(|_| prima > SOTTO) {
+                stroke::draw_glyph_stroked(painter, segno, LEFT + 10.0, prima - LUNGO * 0.5, 20.0, 2.2, luce);
+            }
+            base = prima - PASSO_LUNGO - 6.0;
+            fine = da;
+        }
+    });
+}
+
+/// "-45 s", "-2 min": quanto si è tornati indietro.
+fn indietro(secondi: u32) -> String<16> {
+    let mut out = String::new();
+    let _ = match (secondi / 60, secondi % 60) {
+        (0, s) => write!(out, "{s} s fa"),
+        (m, 0) => write!(out, "{m} min fa"),
+        (m, s) => write!(out, "{m} min {s} s fa"),
     };
-    if let Some(segno) = segno {
-        stroke::draw_glyph_stroked(painter, segno, LEFT + 20.0, dove.y + 24.0, 40.0, 3.6, PIENA);
-        dove = RectF::from_min_max(LEFT + 56.0, dove.y, RIGHT, dove.y + dove.h);
-    }
-    standby::testo(painter, &ultima, dove, 58.0, 18.0, PIENA);
-    if rewound_s > 0 {
-        standby::riga(painter, &back, RIGHT - intorno.angolo, ALTO, PICCOLA, 120.0, PIENA, TextAlign::Right);
-        standby::avanzamento(painter, LEFT, 202.0, LARGO, 1.0 - (rewound_s as f32 / board::LIVE_KEEP_S as f32).min(1.0));
-    } else if intorno.angolo == 0.0 {
-        painter.fill_circle(RIGHT - 6.0, ALTO - 9.0, 5.0, PIENA, 255);
-    }
+    out
 }
 
 impl DashboardApp {
-    /// Quale voce dell'elenco aperto è scelta.
-    pub(crate) fn scelta(&self) -> u8 {
-        if self.view == View::Menu { self.menu_at } else { self.at }
-    }
-
     /// Tutte le pagine tranne la Home.
-    pub(crate) fn draw_pagina<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, screen: &Screen, sys: &SystemSnapshot) {
+    pub(crate) fn draw_pagina<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, sys: &SystemSnapshot) {
         let moves = self.moves.frame(self.policy);
         let board = board();
         let testo = |field| board.text(field).unwrap_or("");
         let now = sys.hour as u16 * 60 + sys.minute as u16;
         let elenco = moves.elenco;
-        // Su ogni pagina si vede se il telefono non sta ascoltando, e quanto manca al timer. Non sui rulli, che arrivano
-        // fino in cima, né su quello che si sta per mandare.
-        let angolo_c_e = nell_angolo(&screen.timer, sys).filter(|_| !matches!(self.view, View::Menu | View::Todos) && self.stage() != Stage::Draft);
-        let intorno = Intorno {
-            angolo: angolo_c_e.as_ref().map_or(0.0, |(_, parole)| io_local_ui::grande::larga(parole, io_local_ui::grande::Cifre::Alte, PICCOLA) + 44.0),
-            avviso: !screen.avviso.is_empty(),
-        };
-        if let Some((segno, parole)) = &angolo_c_e {
-            angolo(painter, *segno, parole);
-        }
-        // Una pagina intera per voce: scorrono una sopra l'altra come il rullo.
-        let pagine = |quante: usize| (0..quante).map(move |n| (n, (n as f32 - elenco) * 220.0)).filter(|(_, y)| y.abs() < 219.5);
-        match (self.stage(), self.view) {
-            (Stage::Listening, _) => {
-                // Chi ascolta, e sotto tre barre che crescono con la voce: anche in silenzio si vede che è acceso.
-                standby::marchio(painter, 66.0, 92.0, 78.0, PIENA, 255);
-                let mut bars = moves.bars.unwrap_or([0; 3]);
-                for (bar, ferma) in bars.iter_mut().zip([9, 15, 9]) {
-                    *bar = (*bar).max(ferma);
-                }
-                painter.with_layer(io_local_ui::VisualProps::IDENTITY.with_offset(66.0, 170.0).with_scale(2.6), |painter| ListeningMark::draw(painter, bars, 0.0, 0.0, PIENA));
-                painter.draw_big("Ti ascolto", 134.0, 152.0, 84.0, io_local_ui::grande::Cifre::Alte, PIENA, 255, TextAlign::Left);
-            }
-            (Stage::Thinking, _) => frase(painter, Segno::Glifo(Glyph::Spark), "Un attimo"),
-            (Stage::Draft, _) => {
-                standby::testo(painter, testo(FIELD_DRAFT), intorno.posto(false, true), 66.0, 19.0, PIENA);
-                sotto(painter, "Premi per inviare, gira per annullare");
-            }
-            _ if self.attesa.is_some() => frase(painter, Segno::Glifo(Glyph::Spark), "Un attimo"),
-            (_, View::Glance) => {}
-            (_, View::Menu) => {
-                for (n, line) in screen.lines.iter().enumerate() {
-                    let parola = line.text.get(2..).unwrap_or("");
-                    let segno = [Glyph::Bell, Glyph::Spark, Glyph::Mic, Glyph::Pause][n.min(3)];
-                    standby::voce(painter, n as f32 - elenco, Segno::Glifo(segno), parola, "");
-                }
-            }
-            (_, View::Todos) => {
+        match self.view {
+            View::Glance => {}
+            View::Todos => {
                 let todos = board.todos();
                 if todos.is_empty() {
-                    frase(painter, Segno::Cerchio(true), "Tutto fatto");
+                    standby::vuoto(painter, Segno::Cerchio(true), "Tutto fatto", "");
                 }
                 for (n, todo) in todos.iter().enumerate() {
                     let mut quando = String::<24>::new();
@@ -229,196 +212,93 @@ impl DashboardApp {
                     standby::voce(painter, n as f32 - elenco + vuoto, Segno::Cerchio(false), &todo.title, &quando);
                 }
             }
-            (_, View::Notices) => {
+            View::Day => calendario(painter, sys, elenco),
+            View::Notices => {
                 let notices = board.notices();
                 if notices.is_empty() {
-                    frase(painter, Segno::Glifo(Glyph::Bell), "Niente di nuovo");
+                    return standby::vuoto(painter, Segno::Glifo(Glyph::Bell), "Nessuna notifica", "");
                 }
-                for (n, y) in pagine(notices.len()) {
-                    painter.with_offset(0.0, y, |painter| notizia(painter, &notices[n], now, intorno));
+                let libero = angolo(painter, sys);
+                // Una pagina intera per notifica: scorrono una sopra l'altra come il rullo.
+                for (n, notice) in notices.iter().enumerate() {
+                    let y = (n as f32 - elenco) * 220.0;
+                    if y.abs() < 219.5 {
+                        painter.with_offset(0.0, y, |painter| notizia(painter, notice, now, libero));
+                    }
                 }
             }
-            (_, View::Meetings) => {
-                let meetings = board.meetings();
-                for (n, y) in pagine(meetings.len() + 1) {
-                    painter.with_offset(0.0, y, |painter| match n.checked_sub(1).and_then(|at| meetings.get(at)) {
-                        None => impegni(painter, sys, intorno),
-                        Some(meeting) => {
-                            let cose = self.show_actions && n == self.at as usize;
-                            let parole = match (cose, meeting.actions.is_empty()) {
-                                (false, _) => meeting.summary.as_str(),
-                                (true, true) => "Niente da fare dopo.",
-                                (true, false) => meeting.actions.as_str(),
-                            };
-                            sopra(painter, &meeting.title, LARGO - intorno.angolo);
-                            standby::testo(painter, parole, intorno.posto(true, false), 50.0, 17.0, PIENA);
-                        }
+            View::Translate => {
+                angolo(painter, sys);
+                let (detto, sentito) = (testo(FIELD_TRANSLATION), testo(FIELD_HEARD));
+                let acceso = board.voice() == Voice::Translating;
+                if self.attesa.is_some_and(|(prima, _)| prima != Voice::Translating) || self.traduci_due {
+                    return standby::vuoto(painter, Segno::Menu(io_local_ui::MenuIcon::Traduci), "Un attimo", "");
+                }
+                if !acceso {
+                    return standby::vuoto(painter, Segno::Menu(io_local_ui::MenuIcon::Traduci), "Traduzione in pausa", "Premi per riprendere");
+                }
+                if detto.is_empty() && sentito.is_empty() {
+                    return standby::vuoto(painter, Segno::Menu(io_local_ui::MenuIcon::Traduci), "Ti ascolto e traduco", "Premi per fermare");
+                }
+                // La traduzione, e sotto le parole vere: le ultime, se sono tante.
+                standby::testo(painter, detto, RectF::from_min_max(LEFT, 44.0, RIGHT, if sentito.is_empty() { 206.0 } else { 150.0 }), CORPO + 2.0, 15.0, PIENA);
+                standby::testo(painter, sentito, RectF::from_min_max(LEFT, 168.0, RIGHT, 208.0), PICCOLA, 13.0, LIEVE);
+            }
+            View::Live => match (self.in_diretta(), self.momento()) {
+                (true, _) => {
+                    let libero = angolo(painter, sys);
+                    let secondi = self.rewound_s();
+                    testata(painter, "In diretta", &if secondi > 0 { indietro(secondi) } else { String::new() }, RIGHT - libero);
+                    if let (Some((_, fino)), 0) = (board.paused(now), secondi) {
+                        let mut quando = String::<24>::new();
+                        push_clipped(&mut quando, "Fino alle ");
+                        home::clock_words(fino, true, &mut quando);
+                        return standby::vuoto(painter, Segno::Glifo(Glyph::Pause), "Ascolto in pausa", &quando);
+                    }
+                    if board.live().is_empty() {
+                        let mode = testo(FIELD_MODE);
+                        let acceso = mode.starts_with("LISTENING") || mode.starts_with("REC");
+                        let (parole, sotto) = if acceso { ("Ti ascolto", "Quello che si dice compare qui") } else { ("L’ascolto è spento", "Si accende dall’app sul telefono") };
+                        return standby::vuoto(painter, Segno::Glifo(Glyph::Mic), parole, sotto);
+                    }
+                    in_diretta(painter, self.live_lines(), if secondi > 0 { 186.0 } else { BASSO });
+                    if secondi > 0 {
+                        standby::avanzamento(painter, LEFT, 202.0, LARGO, 1.0 - (secondi as f32 / board::LIVE_KEEP_S as f32).min(1.0));
+                    } else if libero == 0.0 {
+                        painter.fill_circle(RIGHT - 5.0, ALTO - 9.0, 4.0, PIENA, 255);
+                    }
+                }
+                (_, Some(meeting)) => {
+                    let mut quando = String::<24>::new();
+                    italiano::due(&meeting.when, &mut quando);
+                    let largo = standby::riga(painter, &quando, RIGHT, ALTO, PICCOLA - 1.0, 160.0, LIEVE, TextAlign::Right);
+                    standby::riga(painter, &meeting.title, LEFT, ALTO, TITOLO, LARGO - largo - 16.0, PIENA, TextAlign::Left);
+                    painter.with_clip(RectF::from_min_max(0.0, SOTTO, 540.0, 219.0), |painter| {
+                        momento(meeting, |n, parole, titolo| {
+                            let base = 74.0 + (n as f32 - elenco) * PASSO_LUNGO;
+                            if base > SOTTO && base < 240.0 {
+                                painter.draw_big(parole, LEFT, base, LUNGO, Cifre::Alte, if titolo { PIENA } else { MEDIA }, 255, TextAlign::Left);
+                            }
+                        });
                     });
                 }
-            }
-            (_, View::Translate) => {
-                let detto = testo(FIELD_TRANSLATION);
-                if detto.is_empty() {
-                    let acceso = board.voice() == Voice::Translating;
-                    return frase(painter, Segno::Glifo(Glyph::Mic), if acceso { "Ti traduco" } else { "Premi e traduco" });
+                _ => {
+                    let in_pausa = board.paused(now);
+                    standby::voce(painter, -elenco, Segno::Menu(io_local_ui::MenuIcon::Live), "In diretta", if in_pausa.is_some() { "in pausa" } else { "ora" });
+                    for (n, meeting) in board.meetings().iter().enumerate() {
+                        let mut quando = String::<24>::new();
+                        italiano::due(&meeting.when, &mut quando);
+                        standby::voce(painter, n as f32 + 1.0 - elenco, Segno::Glifo(Glyph::Calendar), &meeting.title, &quando);
+                    }
+                    let (parola, valore) = if in_pausa.is_some() { ("Riprendi l’ascolto", "") } else { ("Metti in pausa", "30 min") };
+                    let mut resta = String::<16>::new();
+                    if let Some((minuti, _)) = in_pausa {
+                        let _ = write!(resta, "{minuti} min");
+                    }
+                    let valore = if resta.is_empty() { valore } else { &resta };
+                    standby::voce(painter, board.meetings().len() as f32 + 1.0 - elenco, Segno::Glifo(if in_pausa.is_some() { Glyph::Mic } else { Glyph::Pause }), parola, valore);
                 }
-                let sentito = testo(FIELD_HEARD);
-                standby::testo(painter, detto, intorno.posto(false, !sentito.is_empty()), 84.0, 18.0, PIENA);
-                sotto(painter, sentito);
-            }
-            (_, View::Ask) => match testo(FIELD_LAST_ANSWER) {
-                "" => frase(painter, Segno::Glifo(Glyph::Spark), "Chiedi pure"),
-                detto => risposta(painter, testo(FIELD_LAST_QUESTION), detto, intorno),
             },
-            (_, View::Live) => {
-                if let (Some((_, fino)), 0) = (board.paused(now), self.rewind) {
-                    let mut quando = String::<24>::new();
-                    push_clipped(&mut quando, "fino alle ");
-                    home::clock_words(fino, true, &mut quando);
-                    return standby::voce(painter, 0.0, Segno::Glifo(Glyph::Pause), "Non ascolto", &quando);
-                }
-                if board.live().is_empty() {
-                    return frase(painter, Segno::Glifo(Glyph::Mic), "Ti ascolto");
-                }
-                dal_vivo(painter, self.live_lines(), self.rewound_s(), intorno);
-            }
         }
-    }
-
-    /// Una pagina accanto alla Home, con «guardati intorno».
-    pub(crate) fn draw_accanto<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, page: look::Page, sys: &SystemSnapshot) {
-        let board = board();
-        let testo = |field| board.text(field).unwrap_or("");
-        let intorno = Intorno { angolo: 0.0, avviso: false };
-        match page {
-            look::Page::Today => impegni(painter, sys, intorno),
-            look::Page::Todos => {
-                for (n, todo) in board.todos().iter().take(2).enumerate() {
-                    let mut quando = String::<24>::new();
-                    italiano::due(&todo.due, &mut quando);
-                    standby::voce(painter, n as f32, Segno::Cerchio(false), &todo.title, &quando);
-                }
-            }
-            look::Page::Card => {
-                let (kind, card) = board.newest_card().unwrap_or((LiveKind::Card, String::new()));
-                let segno = if kind == LiveKind::Reminder { Glyph::Bell } else if kind == LiveKind::Task { Glyph::Todo } else { Glyph::Spark };
-                stroke::draw_glyph_stroked(painter, segno, LEFT + 20.0, 44.0, 40.0, 3.6, PIENA);
-                standby::testo(painter, &card, RectF::from_min_max(LEFT + 56.0, 20.0, RIGHT, 204.0), 66.0, 18.0, PIENA);
-            }
-            look::Page::Answer => risposta(painter, testo(FIELD_LAST_QUESTION), testo(FIELD_LAST_ANSWER), intorno),
-            look::Page::Notices => {
-                if let Some(notice) = board.notices().first() {
-                    notizia(painter, notice, sys.hour as u16 * 60 + sys.minute as u16, intorno);
-                }
-            }
-            look::Page::Made => {}
-        }
-    }
-}
-
-/// Fin qui la freccia prende il posto della mappa: è il momento di girare, non di orientarsi.
-const VICINO_M: f32 = 500.0;
-
-/// I metri scritti dal telefono: «450 m», «1,2 km».
-fn metri(detto: &str) -> Option<f32> {
-    let (numero, unita) = detto.trim().split_once([' ', '\u{a0}'])?;
-    let mut n = 0.0f32;
-    let mut decimale = 0.0f32;
-    for c in numero.chars() {
-        match c {
-            '0'..='9' if decimale > 0.0 => {
-                n += (c as u8 - b'0') as f32 * decimale;
-                decimale *= 0.1;
-            }
-            '0'..='9' => n = n * 10.0 + (c as u8 - b'0') as f32,
-            ',' | '.' => decimale = 0.1,
-            _ => return None,
-        }
-    }
-    Some(if unita.starts_with('k') { n * 1000.0 } else { n })
-}
-
-/// La strada: vicino alla svolta una freccia grande quanto la lente e quanto manca; lontano, le vie intorno.
-pub(crate) fn draw_strada<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, swept: f32, arrow: Option<f32>, timer: &str) {
-    let timer = timer.strip_prefix("TIMER ").unwrap_or(timer);
-    let board = board();
-    let mut parts = board.nav().split('\u{1f}');
-    let mut part = || parts.next().unwrap_or("");
-    let (distance, instruction, totals, _then, destination, turn) = (part(), part(), part(), part(), part(), part());
-    let vicino = arrow.is_some() || board.route().len() < 2 || metri(distance).is_none_or(|m| m <= VICINO_M);
-    let (numero, unita) = distance.trim().split_once([' ', '\u{a0}']).unwrap_or((distance, ""));
-    let arrivo = if turn == "arrive" && instruction.is_empty() { destination } else { instruction };
-    if vicino {
-        match arrow {
-            Some(deg) => draw_walking_arrow(painter, 88.0, 96.0, deg, 5.2),
-            None => draw_turn(painter, 88.0, 96.0, turn, swept, 5.2),
-        }
-        let largo = painter.draw_big(numero, 178.0, 128.0, 104.0, standby::cifre(), PIENA, 255, TextAlign::Left);
-        standby::riga(painter, unita, 190.0 + largo, 128.0, 34.0, 80.0, MEDIA, TextAlign::Left);
-        // Sotto la freccia: accanto ai metri non c'è posto, con le cifre larghe.
-        standby::riga(painter, timer, LEFT, BASSO, PICCOLA, 150.0, MEDIA, TextAlign::Left);
-        standby::testo(painter, arrivo, RectF::from_min_max(178.0, 148.0, RIGHT, 178.0), 27.0, 27.0, PIENA);
-        standby::riga(painter, totals, 178.0, BASSO, PICCOLA, RIGHT - 178.0, MEDIA, TextAlign::Left);
-    } else {
-        draw_mappa(painter, RectF::new(0.0, 0.0, 300.0, 220.0));
-        draw_turn(painter, 338.0, 42.0, turn, swept, 1.8);
-        let largo = painter.draw_big(numero, 318.0, 134.0, 54.0, standby::cifre(), PIENA, 255, TextAlign::Left);
-        standby::riga(painter, unita, 326.0 + largo, 134.0, 26.0, 70.0, MEDIA, TextAlign::Left);
-        standby::riga(painter, timer, RIGHT, 45.0, PICCOLA, 120.0, MEDIA, TextAlign::Right);
-        standby::riga(painter, arrivo, 318.0, 170.0, PICCOLA + 1.0, RIGHT - 318.0, PIENA, TextAlign::Left);
-        // Tutto non ci sta: si tiene la fine, che è quando si arriva.
-        let mut resto = totals;
-        while io_local_ui::grande::larga(resto, io_local_ui::grande::Cifre::Alte, PICCOLA - 2.0) > RIGHT - 318.0
-            && let Some((_, dopo)) = resto.split_once(" - ")
-        {
-            resto = dopo;
-        }
-        standby::riga(painter, resto, 318.0, BASSO, PICCOLA - 2.0, RIGHT - 318.0, MEDIA, TextAlign::Left);
-    }
-}
-
-/// Le vie intorno, con il davanti in alto e la strada da fare piena.
-fn draw_mappa<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, panel: RectF) {
-    let board = board();
-    let (cx, cy) = (panel.x + panel.w * 0.5, panel.y + panel.h * 0.74);
-    let pose = board.pose().unwrap_or(board::Pose { at: (128, 128), cos: 127, sin: 0 });
-    painter.with_clip(panel, |painter| {
-        let mut line = [(0.0f32, 0.0f32); board::MAX_ROUTE_POINTS];
-        let mut drawn = board.route().len();
-        for road in board.roads() {
-            let count = road.points.len();
-            let mut seen = false;
-            for (slot, point) in line.iter_mut().zip(road.points.iter()) {
-                *slot = on_lens(*point, pose, cx, cy);
-                seen |= panel.contains(slot.0, slot.1);
-            }
-            // A road with no point on the panel is nearly always off it; skipping those keeps the
-            // drawing list short.
-            if seen && count >= 2 && drawn + count <= MAP_POINT_BUDGET {
-                drawn += count;
-                let width = if road.kind == 0 { 4.0 } else if road.kind == 1 { 3.0 } else { 2.0 };
-                painter.stroke_polyline(&line[..count], width, false, luma::SUBTLE, 255);
-            }
-        }
-        let route = board.route();
-        for (slot, point) in line.iter_mut().zip(route.iter()) {
-            *slot = on_lens(*point, pose, cx, cy);
-        }
-        if route.len() >= 2 {
-            painter.stroke_polyline(&line[..route.len()], 7.0, false, PIENA, 255);
-        }
-        painter.fill_circle(cx, cy, 15.0, 0, 255);
-        painter.fill_poly(&[(cx, cy - 13.0), (cx - 9.0, cy + 9.0), (cx, cy + 4.0), (cx + 9.0, cy + 9.0)], PIENA, 255);
-    });
-}
-
-#[cfg(test)]
-mod prove {
-    use super::metri;
-
-    #[test]
-    fn i_metri_del_telefono_si_leggono() {
-        assert_eq!((metri("450 m"), metri("ora"), metri("2 km")), (Some(450.0), None, Some(2000.0)));
-        assert!((metri("1,2 km").unwrap() - 1200.0).abs() < 0.5);
     }
 }

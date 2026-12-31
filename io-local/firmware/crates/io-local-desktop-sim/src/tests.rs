@@ -1,36 +1,24 @@
 //! End-to-end io-local integration tests covering `IoLocalShell`, `IoLocalAppSet`,
-//! `DirtyTracker`, `SoftBackend`, live interactive HTTP simulator (`--serve`), animation
-//! progression filmstrips, universal zero-redraw convergence, unconditional `ShakeSleep`,
+//! `DirtyTracker`, `SoftBackend`, universal zero-redraw convergence, unconditional `ShakeSleep`,
 //! off-state Toast wake, bidirectional settings sync, and Quick Panel Crown + IMU anchoring.
 
-use std::path::PathBuf;
-
 use heapless::{String as HString, Vec as HVec};
-use io_local_app_music::compute_line_sweep_progress;
-use io_local_app_reader::ReaderMode;
 use io_local_app_sdk::AppId;
 use io_local_app_hub::MenuTarget;
 use io_local_app_settings::SettingRow;
 use io_local_protocol::AppPayload;
 use io_local_protocol::music::{MusicLyricLine, MusicMessage, MusicMeta};
-use io_local_protocol::nav::{
-    BuildingFootprint, Maneuver, NavDisplayMode, NavMessage, NavSummary, NavVectorFrame,
-    RoutePoint,
-};
 use io_local_protocol::notify::{NotificationToast, NotifyAppKind, NotifyMessage};
 use io_local_protocol::system::{
     ClockSync, HandoffCmd, PhoneState, SettingsSync, SystemMessage, WakeMode,
 };
 use io_local_shell::{
-    HardwareSetting, LONG_PRESS_MIN_SCREEN_SCALE, IoLocalShell, PowerState, QuickAction,
+    HardwareSetting, IoLocalShell, PowerState, QuickAction,
     ShellInput, ShellOutbound,
 };
 use io_local_ui::{RectF, RenderBackend, TextAlign, luma};
 
-use crate::{
-    CANVAS_H, CANVAS_W, FRAME_DT_S, IoLocalAppSet, SoftBackend, dump_all_scenes, render_mono,
-    warmup_frames,
-};
+use crate::{CANVAS_H, CANVAS_W, FRAME_DT_S, IoLocalAppSet, SoftBackend, render_mono, warmup_frames};
 
 fn hstr<const N: usize>(s: &str) -> HString<N> {
     let mut out = HString::new();
@@ -107,43 +95,6 @@ fn assert_converges_to_zero_redraw(
     }
 }
 
-fn sample_stationary_nav_packets(mode: NavDisplayMode) -> (NavSummary, NavVectorFrame) {
-    let summary = NavSummary {
-        maneuver: Maneuver::TurnRight,
-        dist_to_turn_m: 120,
-        remaining_m: 1_850,
-        remaining_min: 14,
-        near_junction: false,
-        mode,
-        road_name: hstr("复兴中路"),
-        eta_text: hstr("19:01 到达"),
-    };
-    let mut route = HVec::new();
-    let _ = route.push(RoutePoint { x_dm: 0, z_dm: 0 });
-    let _ = route.push(RoutePoint { x_dm: 0, z_dm: 220 });
-    let _ = route.push(RoutePoint { x_dm: 140, z_dm: 340 });
-
-    let mut buildings = HVec::new();
-    let _ = buildings.push(BuildingFootprint {
-        cx_dm: -140,
-        cz_dm: 180,
-        w_dm: 90,
-        d_dm: 110,
-        h_dm: 140,
-        yaw_cdeg: 0,
-    });
-
-    let frame = NavVectorFrame {
-        seq: 1,
-        heading_cdeg: 0,
-        speed_cms: 0, // Strictly stationary!
-        route,
-        buildings,
-        pois: HVec::new(),
-    };
-    (summary, frame)
-}
-
 fn sample_toast(id: u32, ttl_ms: u16) -> NotificationToast {
     NotificationToast {
         id,
@@ -203,13 +154,7 @@ fn wake_hub_crown_opens_all_three_apps() {
     assert_eq!(shell.active_app(), AppId::Hub);
     warmup_frames(&mut shell, &mut apps, &backend, 25, FRAME_DT_S);
 
-    // The app menu's row: 0=Dashboard, 1..=3 the dashboard's views, 4=Navigation, 5=Reader,
-    // 7=Settings. (It was a constellation round a clock: 1=Nav, 2=Dashboard, 3=Reader.)
-    let targets = [
-        (4i16, AppId::Nav),
-        (0i16, AppId::Dashboard),
-        (5i16, AppId::Reader),
-    ];
+    let targets = [(0i16, AppId::Reader), (1, AppId::Nav), (2, AppId::Dashboard), (8, AppId::Settings)];
 
     for (steps, expected_app) in targets {
         apps.hub.reset_focus();
@@ -383,72 +328,6 @@ fn soft_backend_radial_dim_edge_fade_and_text_sweep_primitives() {
     assert_eq!(backend.pixels()[70 * CANVAS_W + 120], 255);
 }
 
-#[test]
-fn all_fifteen_dumped_screens_and_filmstrips_are_valid_non_empty_pngs() {
-    let mut backend = SoftBackend::new();
-    let out_dir: PathBuf = std::env::temp_dir().join("rayneo_io_local_desktop_sim_test_frames");
-    let _ = std::fs::remove_dir_all(&out_dir);
-
-    let reports = dump_all_scenes(&mut backend, &out_dir, 1).expect("dump_all_scenes failed");
-    assert_eq!(reports.len(), 15, "expected 12 screens + 3 animation filmstrips");
-
-    for rep in &reports {
-        assert!(
-            rep.non_zero_pixels > 150,
-            "{} must produce visible green pixels (got {})",
-            rep.name,
-            rep.non_zero_pixels
-        );
-        assert!(
-            rep.max_luma >= 150,
-            "{} must have crisp luminous highlights (max_luma={})",
-            rep.name,
-            rep.max_luma
-        );
-        let bytes = std::fs::read(&rep.path).expect("PNG file must exist");
-        assert_eq!(
-            &bytes[..8],
-            &[137, 80, 78, 71, 13, 10, 26, 10],
-            "{} must start with valid PNG signature",
-            rep.name
-        );
-        let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-        let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-        assert_eq!((w, h), (rep.width, rep.height));
-    }
-
-    // Verify 12_nav_3d_stereo_lr.png exact binocular stereo dimensions & disparity
-    let stereo = &reports[11];
-    assert_eq!(stereo.name, "12_nav_3d_stereo_lr.png");
-    assert_eq!((stereo.width, stereo.height), (1080, 220));
-    let diff = stereo.stereo_diff_pixels.expect("stereo diff must be measured");
-    assert!(
-        diff > 1000,
-        "Left and Right eyes must exhibit true binocular stereo disparity (diff={diff})"
-    );
-
-    // Verify all 3 vertical 4-panel animation filmstrips (540×880)
-    let expected_filmstrips = [
-        "13_anim_glance_split.png",
-        "14_anim_music_sweep.png",
-        "15_anim_charge_ring.png",
-    ];
-    for (rep, expected_name) in reports[12..15].iter().zip(expected_filmstrips.iter()) {
-        assert_eq!(rep.name, *expected_name);
-        assert_eq!(
-            (rep.width, rep.height),
-            (540, 880),
-            "{expected_name} must be a 540x880 vertical 4-panel contact strip"
-        );
-        assert!(
-            rep.non_zero_pixels > 600,
-            "{expected_name} must render visible pixels across all 4 frames"
-        );
-    }
-
-    let _ = std::fs::remove_dir_all(&out_dir);
-}
-
 // ============================================================================
 // Exhaustive End-to-End Power & UX Regression Suite
 // ============================================================================
@@ -466,12 +345,12 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         assert!(shell.should_power_display());
     }
 
-    // 2. The app menu after steps of the crown (five of them: Navigation)
+    // 2. The app menu after steps of the crown (Navigation)
     {
         let (mut shell, mut apps) = make_clock_seeded_os();
         shell.wake_to_active(&mut apps);
         warmup_frames(&mut shell, &mut apps, &backend, 30, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
+        shell.handle_input(ShellInput::CrownRotate(1), &mut apps);
         assert_eq!(apps.hub.focused(), MenuTarget::App(AppId::Nav));
         assert_converges_to_zero_redraw("Hub focused", &mut shell, &mut apps, &backend, 120);
         assert!(shell.should_power_display());
@@ -551,126 +430,14 @@ fn universal_zero_redraw_convergence_across_all_eleven_static_screens() {
         assert_eq!(apps.music.position_ms(), 180_000);
     }
 
-    // 7. Stationary Nav 3D (speed_cms == 0 in live mode + immune to tiny IMU jitter)
-    {
+    // 7. Il navigatore e il teleprompter senza niente da mostrare
+    for comando in [HandoffCmd::StartNav, HandoffCmd::StartReader] {
         let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartNav), &mut apps);
-        let (summary, frame) = sample_stationary_nav_packets(NavDisplayMode::Immersive3D);
-        shell.on_app_payload(&AppPayload::Nav(NavMessage::Summary(summary)), &mut apps);
-        shell.on_app_payload(&AppPayload::Nav(NavMessage::VectorFrame(frame)), &mut apps);
-        assert_converges_to_zero_redraw(
-            "Stationary Nav 3D",
-            &mut shell,
-            &mut apps,
-            &backend,
-            120,
-        );
-
-        // Stationary MEMS yaw jitter below deadzone (±0.08 deg < 0.25 deg) must not wake GPU!
-        shell.handle_input(
-            ShellInput::ImuMotion {
-                yaw_deg: 0.0,
-                pitch_deg: 0.0,
-                roll_deg: 0.0,
-                yaw_rate_dps: 0.0,
-                pitch_rate_dps: 0.0,
-                dt_s: FRAME_DT_S,
-            },
-            &mut apps,
-        );
-        for i in 0..8 {
-            let jitter = if i % 2 == 0 { 0.08 } else { -0.08 };
-            shell.handle_input(
-                ShellInput::ImuMotion {
-                    yaw_deg: jitter,
-                    pitch_deg: 0.02,
-                    roll_deg: 0.0,
-                    yaw_rate_dps: 0.1,
-                    pitch_rate_dps: 0.0,
-                    dt_s: FRAME_DT_S,
-                },
-                &mut apps,
-            );
-            shell.tick(FRAME_DT_S, &mut apps);
-            assert!(
-                !shell.needs_render(&apps),
-                "Stationary Nav 3D woke GPU on sub-deadzone IMU yaw jitter ({jitter} deg)"
-            );
-        }
+        shell.on_system_message(SystemMessage::HandoffCmd(comando), &mut apps);
+        assert_converges_to_zero_redraw("fermo", &mut shell, &mut apps, &backend, 90);
     }
 
-    // 8. Stationary Nav Lite (NavDisplayMode::Lite + speed_cms == 0)
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartNav), &mut apps);
-        let (summary, frame) = sample_stationary_nav_packets(NavDisplayMode::Lite);
-        shell.on_app_payload(&AppPayload::Nav(NavMessage::Summary(summary)), &mut apps);
-        shell.on_app_payload(&AppPayload::Nav(NavMessage::VectorFrame(frame)), &mut apps);
-        assert_eq!(apps.nav.mode(), NavDisplayMode::Lite);
-        assert_converges_to_zero_redraw(
-            "Stationary Nav Lite",
-            &mut shell,
-            &mut apps,
-            &backend,
-            120,
-        );
-    }
-
-    // 9. Paused Reader (AutoRollSpeed toggled paused + PitchFollow inside deadzone)
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartReader), &mut apps);
-        assert_eq!(shell.active_app(), AppId::Reader);
-        // PitchFollow inside comfortable deadzone converges cleanly.
-        assert_converges_to_zero_redraw(
-            "Reader PitchFollow idle",
-            &mut shell,
-            &mut apps,
-            &backend,
-            90,
-        );
-
-        // Switch to AutoRollSpeed (`CrownShortPress`) and pause (`TempleTap`).
-        shell.handle_input(ShellInput::CrownShortPress, &mut apps);
-        assert_eq!(apps.reader.mode(), ReaderMode::AutoRollSpeed);
-        shell.handle_input(ShellInput::TempleTap, &mut apps);
-        assert!(apps.reader.is_paused());
-        assert_converges_to_zero_redraw(
-            "Paused Reader",
-            &mut shell,
-            &mut apps,
-            &backend,
-            300,
-        );
-    }
-
-    // 10. EOF Reader (AutoRollSpeed UNPAUSED clamped cleanly at bottom of passage!)
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartReader), &mut apps);
-        warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
-        // Switch to unpaused AutoRollSpeed and scroll straight to EOF via crown detents.
-        shell.handle_input(ShellInput::CrownShortPress, &mut apps);
-        assert_eq!(apps.reader.mode(), ReaderMode::AutoRollSpeed);
-        assert!(!apps.reader.is_paused());
-        shell.handle_input(ShellInput::CrownRotate(200), &mut apps);
-        assert_converges_to_zero_redraw(
-            "EOF Reader",
-            &mut shell,
-            &mut apps,
-            &backend,
-            320,
-        );
-        assert!(
-            (apps.reader.scroll_y() - apps.reader.max_scroll_y()).abs() < 0.25,
-            "EOF Reader must be clamped at max_scroll_y ({} vs {})",
-            apps.reader.scroll_y(),
-            apps.reader.max_scroll_y()
-        );
-        assert!(!apps.reader.is_paused());
-    }
-
-    // 11. Quick Panel idle (open, pointer settled)
+    // 8. Quick Panel idle (open, pointer settled)
     {
         let (mut shell, mut apps) = make_clock_seeded_os();
         shell.wake_to_active(&mut apps);
@@ -964,423 +731,9 @@ fn bidirectional_local_settings_sync_emits_without_echo_loop() {
     );
 }
 
-#[test]
-fn animation_filmstrip_trajectories_match_glance_music_and_charge_ring_physics() {
-    let mut backend = SoftBackend::new();
-
-    // 1. Glance split-slide nonlinear EaseOutExpo progression at t=0.05, 0.14, 0.26, 0.42s
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.handle_input(ShellInput::WakeGesture, &mut apps);
-        let mut prev_right = f32::INFINITY;
-        let mut prev_op = -1.0f32;
-        let mut elapsed = 0.0f32;
-        for &target in &[0.05f32, 0.14, 0.26, 0.42] {
-            let dt = target - elapsed;
-            shell.tick(dt, &mut apps);
-            elapsed = target;
-            let lx = shell.glance().left_offset_x();
-            let rx = shell.glance().right_offset_x();
-            let op = shell.glance().opacity();
-            assert!((lx + rx).abs() < 1e-4, "left/right split-slide must stay symmetric");
-            assert!(rx <= prev_right + 1e-4, "right slide offset must decrease monotonically");
-            assert!(op >= prev_op - 1e-4, "opacity must increase monotonically");
-            prev_right = rx;
-            prev_op = op;
-        }
-        assert!(shell.glance().right_offset_x().abs() < 1e-3);
-        assert!((shell.glance().opacity() - 1.0).abs() < 1e-3);
-    }
-
-    // 2. Music vertical spring glide + horizontal sweep progression across Line 3 -> Line 4
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.on_system_message(SystemMessage::HandoffCmd(HandoffCmd::StartMusic), &mut apps);
-        warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
-        apps.music.set_position_ms(41_500);
-        warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
-        assert_eq!(apps.music.active_line_index(), Some(3));
-
-        // Cross Line 4 start (42_100 ms) into mid-glide (42_220 ms)
-        warmup_frames(&mut shell, &mut apps, &backend, 19, FRAME_DT_S);
-        assert_eq!(apps.music.active_line_index(), Some(4));
-        assert!(
-            shell.anim_bank().has_active(),
-            "lyric column springs must be actively gliding right after line transition"
-        );
-        let sweep_early = compute_line_sweep_progress(
-            apps.music.active_line().unwrap(),
-            apps.music.position_ms(),
-        );
-
-        // Advance to mid-line sweep (~43_200 ms) and late-line sweep (~44_550 ms)
-        warmup_frames(&mut shell, &mut apps, &backend, 59, FRAME_DT_S);
-        let sweep_mid = compute_line_sweep_progress(
-            apps.music.active_line().unwrap(),
-            apps.music.position_ms(),
-        );
-        render_mono(&mut shell, &mut apps, &mut backend);
-        assert!(backend.non_zero_pixels() > 300);
-
-        warmup_frames(&mut shell, &mut apps, &backend, 81, FRAME_DT_S);
-        let sweep_late = compute_line_sweep_progress(
-            apps.music.active_line().unwrap(),
-            apps.music.position_ms(),
-        );
-        assert!(
-            sweep_early < 0.15 && (0.30..0.55).contains(&sweep_mid) && sweep_late > 0.75,
-            "expected smooth monotonic sweep across Line 4 (early={sweep_early}, mid={sweep_mid}, late={sweep_late})"
-        );
-    }
-
-    // 3. Charge Ring EaseOutCubic progression over Quick Panel at t=0.15, 0.40, 0.65, 0.84s
-    {
-        let (mut shell, mut apps) = make_clock_seeded_os();
-        shell.wake_to_active(&mut apps);
-        warmup_frames(&mut shell, &mut apps, &backend, 24, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownDoubleClick, &mut apps);
-        warmup_frames(&mut shell, &mut apps, &backend, 36, FRAME_DT_S);
-        shell.handle_input(ShellInput::CrownLongPressStart, &mut apps);
-
-        let mut prev_prog = 0.0f32;
-        let mut prev_scale = 1.0f32;
-        let mut elapsed = 0.0f32;
-        for &target in &[0.15f32, 0.40, 0.65, 0.84] {
-            let dt = target - elapsed;
-            shell.tick(dt, &mut apps);
-            elapsed = target;
-            let prog = shell.charge_ring().display_progress();
-            let scale = shell.charge_ring().screen_scale();
-            assert!(prog > prev_prog, "EaseOutCubic charge must grow strictly at t={target}");
-            assert!(scale < prev_scale, "viewport scale-down must shrink strictly at t={target}");
-            assert_eq!(
-                shell.power_state(),
-                PowerState::Active,
-                "must stay Active before 0.85 s completion (at t={target})"
-            );
-            prev_prog = prog;
-            prev_scale = scale;
-        }
-        assert!(prev_prog > 0.99);
-        assert!((prev_scale - LONG_PRESS_MIN_SCREEN_SCALE).abs() < 0.005);
-    }
-}
-
 // ============================================================================
 // Live Interactive 60 fps HTTP Simulator (`--serve`) Tests
 // ============================================================================
-
-#[test]
-fn live_server_serves_embedded_html_viewer_and_rejects_bad_routes() {
-    let mut sim = crate::LiveSimulator::new(SoftBackend::new());
-
-    let idx = sim.handle_http_request("GET", "/");
-    assert_eq!(idx.status_code, 200);
-    assert_eq!(idx.content_type, Some("text/html; charset=utf-8"));
-    let html = std::str::from_utf8(&idx.body).expect("index must be valid UTF-8");
-    assert!(html.contains("<canvas id=\"waveguide\""));
-    assert!(html.contains("/api/frame"));
-    assert!(html.contains("/api/input"));
-    assert!(html.contains("CLOCK-GATED / ZERO REDRAW"));
-    assert!(html.contains("3D 导航"));
-    assert!(html.contains("QQ 音乐"));
-
-    let not_found = sim.handle_http_request("GET", "/does-not-exist");
-    assert_eq!(not_found.status_code, 404);
-
-    let wrong_method = sim.handle_http_request("POST", "/api/frame");
-    assert_eq!(wrong_method.status_code, 405);
-
-    let bad_input = sim.handle_http_request("POST", "/api/input?kind=invalid_xyz");
-    assert_eq!(bad_input.status_code, 400);
-}
-
-#[test]
-fn live_server_clock_gating_converges_to_zero_redraw_and_wakes_on_crown_rotate() {
-    let mut sim = crate::LiveSimulator::new(SoftBackend::new());
-
-    // Initial wake-to-active transition renders crisp non-empty 540×220 L8 bytes.
-    let first = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-    assert_eq!(first.status_code, 200);
-    assert_eq!(first.content_type, Some("application/octet-stream"));
-    assert_eq!(first.body.len(), CANVAS_W * CANVAS_H);
-    assert_eq!(first.header("X-Rendered"), Some("1"));
-    assert_eq!(first.header("X-Power"), Some("Active"));
-    assert_eq!(first.header("X-App"), Some("Hub"));
-    assert_eq!(first.header("X-Display-On"), Some("1"));
-    assert!(
-        first.body.iter().any(|&v| v > 0),
-        "first live Hub frame must contain visible waveguide pixels"
-    );
-
-    // Step 60 Hz frames until DirtyTracker settles and triggers real clock-gating (X-Rendered: 0).
-    let mut saw_clock_gated = false;
-    for _ in 0..90 {
-        let resp = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-        if resp.header("X-Rendered") == Some("0") {
-            assert_eq!(resp.status_code, 204);
-            assert!(resp.body.is_empty());
-            assert_eq!(resp.header("X-Display-On"), Some("1"));
-            assert_eq!(resp.header("X-Power"), Some("Active"));
-            assert_eq!(resp.header("X-App"), Some("Hub"));
-            saw_clock_gated = true;
-            break;
-        }
-    }
-    assert!(
-        saw_clock_gated,
-        "LiveSimulator must converge to X-Rendered: 0 clock-gating on static Hub"
-    );
-
-    // 10 more idle ticks must all stay strictly zero-redraw and raise X-Skipped-Pct.
-    let mut last_skip_pct = 0.0f64;
-    for _ in 0..10 {
-        let resp = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-        assert_eq!(resp.status_code, 204);
-        assert_eq!(resp.header("X-Rendered"), Some("0"));
-        last_skip_pct = resp
-            .header("X-Skipped-Pct")
-            .unwrap()
-            .parse::<f64>()
-            .unwrap();
-    }
-    assert!(last_skip_pct > 5.0);
-
-    // Inject crown_rotate(+4): immediately wakes rendering (X-Rendered: 1) and chooses
-    // Navigation, the fifth item of the menu.
-    let inp = sim.handle_http_request("POST", "/api/input?kind=crown_rotate&v1=4");
-    assert_eq!(inp.status_code, 200);
-    assert_eq!(sim.apps().hub.focused(), MenuTarget::App(AppId::Nav));
-
-    let wake_frame = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-    assert_eq!(wake_frame.status_code, 200);
-    assert_eq!(wake_frame.header("X-Rendered"), Some("1"));
-    assert_eq!(wake_frame.body.len(), CANVAS_W * CANVAS_H);
-
-    // Must reconverge cleanly back to zero-redraw once focus spring settles.
-    let mut reconverged = false;
-    for _ in 0..120 {
-        let resp = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-        if resp.header("X-Rendered") == Some("0") {
-            reconverged = true;
-            break;
-        }
-    }
-    assert!(reconverged, "Hub must reconverge to X-Rendered: 0 after crown rotate settles");
-}
-
-#[test]
-fn live_server_shake_sleep_wake_toast_handoff_music_nav_stereo_reader_settings() {
-    let mut sim = crate::LiveSimulator::new(SoftBackend::new());
-
-    // 1. ShakeSleep -> Off -> exit settles -> Display-On: 0 & zero-redraw.
-    let r = sim.handle_http_request("POST", "/api/input?kind=shake_sleep");
-    assert_eq!(r.status_code, 200);
-    assert_eq!(r.header("X-Power"), Some("Off"));
-
-    let mut powered_off = false;
-    for _ in 0..45 {
-        let f = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-        if f.header("X-Display-On") == Some("0") {
-            assert_eq!(f.header("X-Rendered"), Some("0"));
-            assert_eq!(f.header("X-Power"), Some("Off"));
-            // Blanking transition frame sends zeroed buffer so browser clears immediately.
-            assert_eq!(f.status_code, 200);
-            assert!(f.body.iter().all(|&v| v == 0));
-            powered_off = true;
-            break;
-        }
-    }
-    assert!(powered_off, "ShakeSleep must power display off after brisk collapse");
-
-    // Subsequent Off frame returns 204 No Content with zero redraw.
-    let off_idle = sim.handle_http_request("GET", "/api/frame?dt_ms=999&stereo=0");
-    assert_eq!(off_idle.status_code, 204);
-    assert_eq!(off_idle.header("X-Display-On"), Some("0"));
-    assert_eq!(off_idle.header("X-Rendered"), Some("0"));
-
-    // 2. WakeGesture -> Glance -> visible pixels.
-    let wake = sim.handle_http_request("POST", "/api/input?kind=wake_gesture");
-    assert_eq!(wake.status_code, 200);
-    assert_eq!(wake.header("X-Power"), Some("Glance"));
-    let gf = sim.handle_http_request("GET", "/api/frame?dt_ms=25&stereo=0");
-    assert_eq!(gf.status_code, 200);
-    assert_eq!(gf.header("X-Rendered"), Some("1"));
-    assert_eq!(gf.header("X-Power"), Some("Glance"));
-    assert!(gf.body.iter().filter(|&&v| v > 0).count() > 80);
-
-    // 3. Push mock WeChat Toast overlay.
-    let toast = sim.handle_http_request("POST", "/api/input?kind=toast");
-    assert_eq!(toast.status_code, 200);
-    assert_eq!(toast.header("X-Toast-Visible"), Some("1"));
-    let tf = sim.handle_http_request("GET", "/api/frame?dt_ms=20&stereo=0");
-    assert_eq!(tf.status_code, 200);
-    assert_eq!(tf.header("X-Rendered"), Some("1"));
-
-    // 4. Handoff QQ Music -> Active + Music + Handoff=1 + continuous sweep rendering.
-    let hm = sim.handle_http_request("POST", "/api/input?kind=handoff_music");
-    assert_eq!(hm.status_code, 200);
-    assert_eq!(hm.header("X-Power"), Some("Active"));
-    assert_eq!(hm.header("X-App"), Some("Music"));
-    assert_eq!(hm.header("X-Handoff"), Some("1"));
-    let mf = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-    assert_eq!(mf.status_code, 200);
-    assert_eq!(mf.header("X-App"), Some("Music"));
-    assert_eq!(mf.body.len(), CANVAS_W * CANVAS_H);
-    assert!(mf.body.iter().filter(|&&v| v > 0).count() > 250);
-
-    // 5. Handoff 3D Nav + Stereo L/R (1080×220) -> real binocular disparity between L and R halves!
-    let hn = sim.handle_http_request("POST", "/api/input?kind=handoff_nav");
-    assert_eq!(hn.status_code, 200);
-    assert_eq!(hn.header("X-App"), Some("Nav"));
-    for _ in 0..25 {
-        let _ = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=1");
-    }
-    let sf = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=1");
-    assert_eq!(sf.status_code, 200);
-    assert_eq!(sf.header("X-Stereo"), Some("1"));
-    assert_eq!(sf.header("X-Width"), Some("1080"));
-    assert_eq!(sf.body.len(), CANVAS_W * 2 * CANVAS_H);
-
-    let mut stereo_diff = 0usize;
-    for y in 0..CANVAS_H {
-        let row = &sf.body[y * CANVAS_W * 2..(y + 1) * CANVAS_W * 2];
-        for x in 0..CANVAS_W {
-            if row[x] != row[CANVAS_W + x] {
-                stereo_diff += 1;
-            }
-        }
-    }
-    assert!(
-        stereo_diff > 500,
-        "Stereo L/R frame must show true binocular disparity (diff={stereo_diff})"
-    );
-
-    // 6. Handoff Reader + IMU downward pitch scrolls text smoothly!
-    let hr = sim.handle_http_request("POST", "/api/input?kind=handoff_reader");
-    assert_eq!(hr.status_code, 200);
-    assert_eq!(hr.header("X-App"), Some("Reader"));
-    let _ = sim.handle_http_request("POST", "/api/input?kind=imu&v1=0&v2=0&v3=0");
-    let _ = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-    let _ = sim.handle_http_request("POST", "/api/input?kind=imu&v1=0&v2=-14&v3=0");
-    for _ in 0..25 {
-        let _ = sim.handle_http_request("GET", "/api/frame?dt_ms=16.67&stereo=0");
-    }
-    assert!(
-        sim.apps().reader.scroll_y() > 5.0,
-        "Reader PitchFollow must scroll downward when pitched to -14 deg (scroll_y={})",
-        sim.apps().reader.scroll_y()
-    );
-
-    // 7. Open Settings + Double-click Quick Panel + Hold 0.85s exit + Reset.
-    let hs = sim.handle_http_request("POST", "/api/input?kind=handoff_settings");
-    assert_eq!(hs.status_code, 200);
-    assert_eq!(hs.header("X-App"), Some("Settings"));
-
-    let qp = sim.handle_http_request("POST", "/api/input?kind=crown_double_click");
-    assert_eq!(qp.header("X-Quick-Panel"), Some("1"));
-
-    let hold_on = sim.handle_http_request("POST", "/api/input?kind=crown_hold&v1=1");
-    assert_eq!(hold_on.status_code, 200);
-    for _ in 0..25 {
-        let _ = sim.handle_http_request("GET", "/api/frame?dt_ms=40&stereo=0");
-    }
-    let _ = sim.handle_http_request("POST", "/api/input?kind=crown_hold&v1=0");
-    assert_eq!(sim.shell().active_app(), AppId::Hub);
-
-    let tog = sim.handle_http_request("POST", "/api/input?kind=toggle_stereo");
-    assert_eq!(tog.header("X-Stereo"), Some("1"));
-
-    let rst = sim.handle_http_request("POST", "/api/input?kind=reset");
-    assert_eq!(rst.status_code, 200);
-    assert_eq!(sim.total_frames(), 0);
-    assert_eq!(sim.shell().active_app(), AppId::Hub);
-}
-
-#[test]
-fn live_server_tcp_keepalive_wire_roundtrip() {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::{TcpListener, TcpStream};
-    use std::sync::{Arc, Mutex};
-    use std::thread;
-
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral loopback port");
-    let addr = listener.local_addr().unwrap();
-    let sim = Arc::new(Mutex::new(crate::LiveSimulator::new(SoftBackend::new())));
-    let sim_srv = Arc::clone(&sim);
-
-    let srv = thread::spawn(move || {
-        let (stream, _) = listener.accept().expect("accept client");
-        crate::live_server::handle_client_stream(stream, sim_srv);
-    });
-
-    let mut client = TcpStream::connect(addr).expect("connect to live server");
-    let mut reader = BufReader::new(client.try_clone().unwrap());
-
-    // Helper reading one HTTP/1.1 response (status line, headers, body).
-    let mut read_resp = |req: &str| -> (u16, Vec<(String, String)>, Vec<u8>) {
-        client.write_all(req.as_bytes()).unwrap();
-        client.flush().unwrap();
-
-        let mut status_line = String::new();
-        reader.read_line(&mut status_line).unwrap();
-        let code: u16 = status_line
-            .split_whitespace()
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap();
-
-        let mut headers = Vec::new();
-        let mut content_len = 0usize;
-        loop {
-            let mut h = String::new();
-            reader.read_line(&mut h).unwrap();
-            let trimmed = h.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some((k, v)) = trimmed.split_once(':') {
-                let k = k.trim().to_string();
-                let v = v.trim().to_string();
-                if k.eq_ignore_ascii_case("Content-Length") {
-                    content_len = v.parse().unwrap_or(0);
-                }
-                headers.push((k, v));
-            }
-        }
-
-        let mut body = vec![0u8; content_len];
-        if content_len > 0 {
-            reader.read_exact(&mut body).unwrap();
-        }
-        (code, headers, body)
-    };
-
-    // 1. GET / over keep-alive
-    let (code1, _, body1) = read_resp("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-    assert_eq!(code1, 200);
-    assert!(std::str::from_utf8(&body1).unwrap().contains("io-local"));
-
-    // 2. POST /api/input?kind=handoff_music over the SAME TCP connection
-    let (code2, h2, _) =
-        read_resp("POST /api/input?kind=handoff_music HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n");
-    assert_eq!(code2, 200);
-    assert!(h2.iter().any(|(k, v)| k == "X-App" && v == "Music"));
-
-    // 3. GET /api/frame over the SAME TCP connection (then close)
-    let (code3, h3, body3) = read_resp(
-        "GET /api/frame?dt_ms=16.67&stereo=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-    );
-    assert_eq!(code3, 200);
-    assert_eq!(body3.len(), CANVAS_W * CANVAS_H);
-    assert!(h3.iter().any(|(k, v)| k == "X-Rendered" && v == "1"));
-    assert!(h3.iter().any(|(k, v)| k == "X-App" && v == "Music"));
-
-    drop(reader);
-    drop(client);
-    srv.join().expect("server thread exited cleanly");
-}
 
 #[test]
 fn the_glasses_start_and_wake_on_the_resting_dashboard_whatever_was_open() {
@@ -1391,7 +744,7 @@ fn the_glasses_start_and_wake_on_the_resting_dashboard_whatever_was_open() {
     shell.set_home(AppId::Dashboard, &mut apps);
     assert_eq!((shell.active_app(), apps.dashboard().view()), (AppId::Dashboard, View::Glance));
 
-    // One press is the app menu; its second item is the to-dos.
+    // One press is the app menu; its fifth item is the to-dos.
     let settle = |shell: &mut IoLocalShell, apps: &mut IoLocalAppSet| {
         for _ in 0..30 {
             shell.tick(1.0 / 60.0, apps);
@@ -1400,7 +753,7 @@ fn the_glasses_start_and_wake_on_the_resting_dashboard_whatever_was_open() {
     shell.handle_input(ShellInput::CrownShortPress, &mut apps);
     settle(&mut shell, &mut apps);
     assert_eq!(shell.active_app(), AppId::Hub);
-    shell.handle_input(ShellInput::CrownRotate(1), &mut apps);
+    shell.handle_input(ShellInput::CrownRotate(4), &mut apps);
     shell.handle_input(ShellInput::CrownShortPress, &mut apps);
     settle(&mut shell, &mut apps);
     assert_eq!((shell.active_app(), apps.dashboard().view()), (AppId::Dashboard, View::Todos));

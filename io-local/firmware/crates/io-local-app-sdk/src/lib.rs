@@ -192,12 +192,10 @@ pub struct SystemSnapshot {
     pub translation_enabled: bool,
     /// Top panel row of the picture, `0..=60`.
     pub picture_row: u8,
-    /// "Look around": turning the head on the resting dashboard brings what is beside it into
-    /// view. On as it comes; the wearer can switch it off, and that is remembered.
-    pub look_around: bool,
-    /// "Hold to open": in the app menu, resting the head on an item opens it with nothing
-    /// pressed. Off unless the wearer switches it on.
-    pub dwell_open: bool,
+    /// La luce segue da sola quella che c'è intorno, attorno al livello scelto. Di serie sì.
+    pub luce_auto: bool,
+    /// Cosa c'è a destra dell'ora sulla Home: `0` il mese (di serie), `1` gli impegni, `2` niente, e l'ora è più grande.
+    pub accanto: u8,
     /// "Motion": true (as it comes) is Full, false is Reduced: things change at once.
     pub motion_full: bool,
     /// "Factory depth": the two eyes' pictures are set as the factory measured this pair. Off
@@ -314,8 +312,8 @@ impl Default for SystemSnapshot {
             captions_enabled: true,
             translation_enabled: true,
             picture_row: 60,
-            look_around: true,
-            dwell_open: false,
+            luce_auto: true,
+            accanto: 0,
             motion_full: true,
             factory_depth: false,
             crown_level: 1,
@@ -470,8 +468,8 @@ pub enum SettingDelta {
     CycleDistancePreset,
     SetDistancePreset(u8),
     SetBrightness(u8),
-    ToggleLookAround,
-    ToggleDwellOpen,
+    ToggleLuceAuto,
+    SetAccanto(u8),
     ToggleMotion,
     ToggleExtraMemory,
     SetCrownLevel(u8),
@@ -486,14 +484,12 @@ pub enum SettingDelta {
 pub enum DashboardView {
     Todos,
     Live,
-    /// Today: the agenda and the meetings written up.
+    /// Il calendario: gli impegni di oggi, e il mese.
     Day,
-    /// Claude, listening as soon as it opens: what a double press of the crown means.
-    Claude,
-    /// La traduzione, da far partire con un clic.
+    /// Le notifiche del telefono arrivate da poco.
+    Notifiche,
+    /// La traduzione, che comincia aprendola.
     Traduci,
-    /// La strada con la mappa. Se non si va da nessuna parte ascolta Claude, per dirgli dove.
-    Strada,
 }
 
 /// Commands an [`IoLocalApp`] emits back to `io-local-shell`.
@@ -555,6 +551,11 @@ pub enum DashboardActionKind {
     Translate,
     /// Keep and send nothing that is heard for `arg` minutes; `arg` 0 ends that now.
     Pause,
+    /// Il teleprompter: `arg` 0 vuole l'elenco dei testi, 1 apre il testo `index` dell'elenco `rev`, 2 segue la voce o smette
+    /// (`index` 1 o 0).
+    Testo,
+    /// Il navigatore: `arg` 0 la pagina è chiusa, 1 è aperta, 2 cambia mezzo, 3 va al posto `index` dell'elenco `rev`, 4 fine del viaggio, 5 ascolta dove andare.
+    Mappa,
 }
 
 impl DashboardActionKind {
@@ -569,6 +570,8 @@ impl DashboardActionKind {
             Self::DiscardDraft => "discardDraft",
             Self::Translate => "translate",
             Self::Pause => "pause",
+            Self::Testo => "testo",
+            Self::Mappa => "mappa",
         }
     }
 }
@@ -707,8 +710,8 @@ pub trait AppRegistry {
     /// See [`IoLocalApp::undo_press`].
     fn undo_press(&mut self, _id: AppId) {}
 
-    /// Chiama l'assistente sopra quello che c'è, qualunque app sia; `strada` per chiedergli dove andare. Falso se qui non ce n'è uno.
-    fn assistente_chiama(&mut self, _strada: bool, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> bool {
+    /// Chiama l'assistente sopra quello che c'è, qualunque app sia. Falso se qui non ce n'è uno.
+    fn assistente_chiama(&mut self, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> bool {
         false
     }
     /// Quello che dice quando lo si è chiamato a voce. Falso se qui non ce n'è uno.
@@ -721,10 +724,6 @@ pub trait AppRegistry {
     /// Dà com'è messo dopo: vedi [`Sopra`].
     fn assistente_tick(&mut self, _dt_s: f32, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> Sopra {
         Sopra::default()
-    }
-    /// Non c'è nessuna strada da seguire: chi la apre deve prima dire dove va.
-    fn senza_strada(&self) -> bool {
-        false
     }
     fn assistente_hash(&self, _hasher: &mut StateHasher) {}
     fn assistente_render<B: RenderBackend>(&self, _painter: &mut StereoPainter<'_, B>) {}
@@ -776,10 +775,10 @@ mod tests {
     fn the_switches_come_as_the_wearer_uses_them() {
         let sys = SystemSnapshot::default();
         // Look around on and motion full: what the glasses are worn with every day.
-        assert!(sys.look_around && sys.motion_full);
+        assert!(sys.luce_auto && sys.motion_full && sys.accanto == 0);
         assert_eq!(sys.motion, io_local_ui::motion::MotionPolicy::Full);
         // Opening by resting the head, the quiet home and the read-out in the corner: off.
-        assert!(!sys.dwell_open && !sys.light_home && !sys.debug_hud);
+        assert!(!sys.light_home && !sys.debug_hud);
     }
 
     #[test]

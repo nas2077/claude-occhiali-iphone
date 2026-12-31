@@ -1,9 +1,6 @@
 #![cfg_attr(not(test), no_std)]
-//! Il menu (`AppId::Hub`): un rullo di voci, scelte con la corona o alzando e abbassando la testa, aperte con un clic.
-//!
-//! La voce scelta sta al centro ed è grande quanto la lente; quella prima e quella dopo si intravedono sopra e sotto.
-//! [`menu`] contiene tutte le decisioni (sette gradi a voce, la tolleranza, la pausa mentre si cammina, l'anello di
-//! «Apri quando mi fermo», il ritorno a casa dopo otto secondi); qui si disegna e si passano i comandi.
+//! Il menu (`AppId::Hub`): un rullo di app, scelte con la rotella e aperte con un clic. Nient'altro: la testa non muove niente, e
+//! alla Home si torna tenendo premuto, come da ogni pagina.
 
 use io_local_anim::DefaultAnimBank;
 use io_local_app_sdk::{
@@ -13,11 +10,7 @@ use io_local_app_sdk::{
 use io_local_protocol::system::{OrdineMenu, VOCI_MENU};
 use io_local_ui::rullo::{Rullo, in_tondo};
 use io_local_ui::standby::{self, Segno};
-use io_local_ui::{HitTable, MenuIcon, RenderBackend, StateHasher, StereoPainter, luma};
-
-pub mod menu;
-
-pub use menu::{Menu, MenuEvent};
+use io_local_ui::{HitTable, MenuIcon, RenderBackend, StateHasher, StereoPainter};
 
 /// What an entry of the menu opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,61 +37,55 @@ const fn view(view: DashboardView, icon: MenuIcon, label: &'static str) -> MenuI
     MenuItem { target: MenuTarget::View(view), icon, label }
 }
 
-/// The one menu. The dashboard first, as the way home; then its three views, the two apps,
-/// the apps that run on the phone, and Settings last, where one step back from the first item finds it. No Music: the glasses
-/// have no speaker, and the launcher this replaces had no tile for it either.
-pub const MENU_ITEMS: [MenuItem; 8] = [
-    app(AppId::Dashboard, MenuIcon::Dashboard, "Home"),
+/// Le app, nell'ordine di serie. Niente Home (ci si torna tenendo premuto) e niente musica: gli occhiali non hanno altoparlanti.
+pub const MENU_ITEMS: [MenuItem; 9] = [
+    app(AppId::Reader, MenuIcon::Reader, "Teleprompter"),
+    app(AppId::Nav, MenuIcon::Navigation, "Navigatore"),
+    view(DashboardView::Live, MenuIcon::Live, "Life Log"),
+    view(DashboardView::Day, MenuIcon::Day, "Calendario"),
     view(DashboardView::Todos, MenuIcon::Todos, "Da fare"),
-    view(DashboardView::Live, MenuIcon::Live, "Dal vivo"),
-    view(DashboardView::Day, MenuIcon::Day, "Giornata"),
-    app(AppId::Nav, MenuIcon::Navigation, "Strada"),
-    app(AppId::Reader, MenuIcon::Reader, "Testi"),
+    view(DashboardView::Notifiche, MenuIcon::Notifiche, "Notifiche"),
+    view(DashboardView::Traduci, MenuIcon::Traduci, "Traduci"),
     app(AppId::Hosted, MenuIcon::Apps, "Le mie app"),
     app(AppId::Settings, MenuIcon::Settings, "Impostazioni"),
 ];
 
-/// Le voci che non ci sono di serie: si aggiungono dal telefono.
-const ALTRE: [MenuItem; 1] = [view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
-
-/// La voce che ha quel numero in `OrdineMenu`. Il 3 erano gli Agenti, che sulla lente non ci sono più: una fila salvata o
-/// mandata che lo contiene vale lo stesso, e quella voce si salta.
+/// La voce che ha quel numero in `OrdineMenu`.
 fn voce(numero: u8) -> Option<MenuItem> {
     let posto = match numero {
-        0..=2 => numero,
-        4..=8 => numero - 1,
-        // Il 9 era l'IA: risponde sopra a tutto con due clic, non è un posto dove andare.
-        10 => 8,
+        6 => 0,
+        5 => 1,
+        2 => 2,
+        4 => 3,
+        1 => 4,
+        11 => 5,
+        10 => 6,
+        7 => 7,
+        8 => 8,
         _ => return None,
     };
-    MENU_ITEMS.iter().chain(&ALTRE).nth(posto as usize).copied()
+    MENU_ITEMS.get(posto).copied()
 }
 
 /// La fila scelta sul telefono, o quella di serie.
 fn fila(scelta: &OrdineMenu) -> heapless::Vec<MenuItem, VOCI_MENU> {
     match scelta.voci() {
         [] => MENU_ITEMS.into_iter().collect(),
-        voci => voci.iter().filter_map(|&n| voce(n)).collect(),
+        voci => {
+            let scelte: heapless::Vec<MenuItem, VOCI_MENU> = voci.iter().filter_map(|&n| voce(n)).collect();
+            if scelte.is_empty() { MENU_ITEMS.into_iter().collect() } else { scelte }
+        }
     }
 }
-
-/// The item the menu opens on, always: so everything else is in a known place from it, and a
-/// press too many goes home, not somewhere new.
-pub const MENU_START: u8 = 0;
-
-/// Dove sta il segno della voce scelta: da lì nasce l'app che si apre.
-const ICON_X: f32 = 66.0;
 
 /// See the crate.
 #[derive(Debug, Clone)]
 pub struct HubApp {
-    menu: Menu,
+    scelta: u8,
     items: heapless::Vec<MenuItem, VOCI_MENU>,
-    /// Dove sta il rullo: segue la testa e gli scatti con una molla sola, che toglie anche i gradini del sensore.
     rullo: Rullo,
     /// Le voci stanno in tondo: girando oltre la fine il rullo va avanti nello stesso verso, e qui c'è di quante voci.
     giro: f32,
-    dwell: bool,
 }
 
 impl Default for HubApp {
@@ -109,23 +96,16 @@ impl Default for HubApp {
 
 impl HubApp {
     pub fn new() -> Self {
-        let mut menu = Menu::new();
-        menu.open(MENU_ITEMS.len() as u8, MENU_START);
-        Self { menu, items: fila(&OrdineMenu::default()), rullo: Rullo::at(MENU_START as f32), giro: 0.0, dwell: false }
-    }
-
-    /// The model behind the picture.
-    pub const fn menu(&self) -> &Menu {
-        &self.menu
+        Self { scelta: 0, items: fila(&OrdineMenu::default()), rullo: Rullo::at(0.0), giro: 0.0 }
     }
 
     pub const fn selected_index(&self) -> usize {
-        self.menu.selected() as usize
+        self.scelta as usize
     }
 
     /// What a press would open now.
     pub fn focused(&self) -> MenuTarget {
-        self.items[self.menu.selected() as usize].target
+        self.items[self.selected_index()].target
     }
 
     /// Choose the item that opens `target`, as steps of the crown would. `false` if the menu
@@ -133,7 +113,7 @@ impl HubApp {
     pub fn focus(&mut self, target: MenuTarget) -> bool {
         match self.items.iter().position(|item| item.target == target) {
             Some(index) => {
-                self.gira(index as i32 - self.menu.selected() as i32);
+                self.gira(index as i32 - self.scelta as i32);
                 true
             }
             None => false,
@@ -142,25 +122,29 @@ impl HubApp {
 
     /// Back to the item the menu opens on.
     pub fn reset_focus(&mut self) {
-        self.menu.open(self.items.len() as u8, MENU_START);
-        self.giro = 0.0;
-        self.rullo.metti(MENU_START as f32);
+        (self.scelta, self.giro) = (0, 0.0);
+        self.rullo.metti(0.0);
     }
 
     /// Scatti della rotella. Oltre un'estremità si ricomincia dall'altra, e il rullo non torna indietro per tutta la fila.
-    fn gira(&mut self, scatti: i32) -> MenuEvent {
-        let prima = self.menu.selected() as i32;
-        let evento = self.menu.step(scatti);
+    fn gira(&mut self, scatti: i32) {
+        let quante = self.items.len() as i32;
+        let voluta = self.scelta as i32 + scatti;
         if self.in_tondo() {
-            self.giro += (prima + scatti - self.menu.selected() as i32) as f32;
+            self.scelta = voluta.rem_euclid(quante) as u8;
+            self.giro += (voluta - self.scelta as i32) as f32;
+        } else {
+            self.scelta = voluta.clamp(0, quante - 1) as u8;
+            if voluta != self.scelta as i32 {
+                self.rullo.tira(scatti > 0, 0.12);
+            }
         }
-        self.rullo.vai(self.menu.position() + self.giro);
-        evento
+        self.rullo.vai(self.scelta as f32 + self.giro);
     }
 
-    /// Con meno di quattro voci la fila non fa il tondo: la stessa si vedrebbe sopra e sotto.
+    /// Le righe sulla lente sono cinque: con meno di sei voci la fila non fa il tondo, la stessa si vedrebbe due volte.
     fn in_tondo(&self) -> bool {
-        self.items.len() >= 4
+        self.items.len() >= 6
     }
 
     /// Quanto la voce `index` è sotto il centro, in voci.
@@ -173,29 +157,6 @@ impl HubApp {
     pub fn item_y(&self, index: usize) -> f32 {
         standby::MID_Y + self.lontana(index) * standby::PASSO
     }
-
-    fn easing(&self) -> bool {
-        self.rullo.muove() || self.menu.position() + self.giro != self.rullo.verso()
-    }
-
-    fn act(&mut self, event: MenuEvent, cmds: &mut ShellCmdQueue) {
-        match event {
-            MenuEvent::Open(index) => {
-                let index = (index as usize).min(self.items.len() - 1);
-                let anchor = (ICON_X, self.item_y(index));
-                let _ = cmds.push(match self.items[index].target {
-                    MenuTarget::App(app) => ShellCmd::OpenApp { app, anchor },
-                    MenuTarget::View(view) => ShellCmd::OpenDashboard(view),
-                });
-            }
-            // Closing leads to the home app; where the menu is itself the bottom of
-            // everything (no home app set) there is nowhere to go and it stays.
-            MenuEvent::Home => {
-                let _ = cmds.push(ShellCmd::CloseApp);
-            }
-            MenuEvent::Moved | MenuEvent::None => {}
-        }
-    }
 }
 
 impl IoLocalApp for HubApp {
@@ -204,24 +165,10 @@ impl IoLocalApp for HubApp {
     }
 
     fn capabilities(&self) -> AppCapabilities {
-        AppCapabilities {
-            imu_pointer: false,
-            uses_imu_spatial: true,
-            // Frames one after another only while the row is easing or the ring is on its way.
-            continuous_render: self.easing() || self.menu.dwelling(self.dwell),
-            // A nod never opens anything here: looking down at a step would.
-            allow_nod_confirm: false,
-        }
-    }
-
-    /// Opening an app or a view can be taken back by the shell, which knows where from. Non la strada, che
-    /// senza una meta è lui: quando si aprono comincia ad ascoltare.
-    fn press_waits(&self, _sys: &SystemSnapshot) -> bool {
-        self.focused() == MenuTarget::App(AppId::Nav)
+        AppCapabilities { continuous_render: self.rullo.muove(), ..AppCapabilities::default() }
     }
 
     fn on_enter(&mut self, sys: &SystemSnapshot) {
-        self.dwell = sys.dwell_open;
         self.items = fila(&sys.menu);
         self.reset_focus();
     }
@@ -229,50 +176,32 @@ impl IoLocalApp for HubApp {
     fn on_input(
         &mut self,
         input: AppInput,
-        sys: &SystemSnapshot,
+        _sys: &SystemSnapshot,
         _anim: &mut DefaultAnimBank,
         cmds: &mut ShellCmdQueue,
     ) {
-        self.dwell = sys.dwell_open;
-        let event = match input {
+        match input {
             AppInput::CrownRotate(steps) if steps != 0 => self.gira(i32::from(steps)),
-            AppInput::CrownPress | AppInput::TempleTap => self.menu.press(),
-            AppInput::ImuMotion { pitch_deg, pitch_rate_dps, .. } => {
-                // Il rullo sale e scende, quindi lo muove la testa che si alza e si abbassa. Per il sensore il su è
-                // positivo, le voci invece scendono. Si muove in `tick`, addolcito: i gradini del sensore non si vedono.
-                self.menu.motion(-pitch_deg, -pitch_rate_dps, pitch_rate_dps, sys.hold_still)
+            AppInput::CrownPress | AppInput::TempleTap => {
+                let _ = cmds.push(match self.focused() {
+                    MenuTarget::App(app) => ShellCmd::OpenApp { app, anchor: (standby::SEGNO_X, self.item_y(self.selected_index())) },
+                    MenuTarget::View(view) => ShellCmd::OpenDashboard(view),
+                });
             }
-            _ => MenuEvent::None,
-        };
-        self.act(event, cmds);
+            _ => {}
+        }
     }
 
-    fn tick(
-        &mut self,
-        dt_s: f32,
-        sys: &SystemSnapshot,
-        _anim: &mut DefaultAnimBank,
-        cmds: &mut ShellCmdQueue,
-    ) {
-        if !dt_s.is_finite() || dt_s <= 0.0 {
-            return;
+    fn tick(&mut self, dt_s: f32, sys: &SystemSnapshot, _anim: &mut DefaultAnimBank, _cmds: &mut ShellCmdQueue) {
+        if dt_s.is_finite() && dt_s > 0.0 {
+            self.rullo.passa(dt_s, sys.motion_mano());
         }
-        self.dwell = sys.dwell_open;
-        if sys.sopra {
-            self.menu.resta();
-        }
-        let event = self.menu.tick(dt_s, self.dwell && !sys.hold_still && !sys.sopra);
-        self.act(event, cmds);
-        self.rullo.vai(self.menu.position() + self.giro);
-        self.rullo.passa(dt_s, sys.motion_mano());
     }
 
     fn state_hash(&self, hasher: &mut StateHasher) {
         hasher.write_u8(AppId::Hub.as_u8());
-        hasher.write_u8(self.menu.selected());
+        hasher.write_u8(self.scelta);
         hasher.write_f32_quantized(self.lontana(0), 0.004);
-        hasher.write_f32_quantized(self.menu.ring().unwrap_or(-1.0), 0.008);
-        hasher.write_bool(self.menu.walking());
     }
 
     fn render<B: RenderBackend>(
@@ -282,15 +211,8 @@ impl IoLocalApp for HubApp {
         _anim: &mut DefaultAnimBank,
         _hits: &mut HitTable<32>,
     ) {
-        let sel = self.selected_index();
         for (index, item) in self.items.iter().enumerate() {
             standby::voce(painter, self.lontana(index), Segno::Menu(item.icon), item.label, "");
-        }
-        // «Apri quando mi fermo»: l'anello si chiude attorno al segno, e quando è chiuso si apre.
-        if let Some(full) = self.menu.ring() {
-            let y = self.item_y(sel);
-            painter.stroke_circle(ICON_X, y, 54.0, 3.0, luma::SUBTLE, 255);
-            painter.stroke_arc(ICON_X, y, 54.0, -core::f32::consts::FRAC_PI_2, core::f32::consts::TAU * full, 5.0, luma::BRIGHT, 255);
         }
     }
 }

@@ -387,7 +387,7 @@ impl<'a> Facts<'a> {
             }
             for (at, todo) in self.board.todos().iter().enumerate().filter(|(_, todo)| todos && late(todo) == first) {
                 add(&|| {
-                    let row = focus::todo_row(todo, at);
+                    let row = focus::todo_row(todo);
                     let mut title = String::new();
                     fold(&todo.title, &mut title);
                     let done = self.struck == Some(todo.title.as_str());

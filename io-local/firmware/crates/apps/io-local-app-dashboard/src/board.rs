@@ -263,6 +263,9 @@ pub struct Board {
     meetings: [MeetingNote; MAX_MEETINGS],
     meeting_list: ListState,
     nav: String<240>,
+    posti: String<240>,
+    mezzo: String<8>,
+    testi: String<240>,
     pose: Option<Pose>,
     route: Points<MapPoint, MAX_ROUTE_POINTS>,
     roads: [Road; MAX_ROADS],
@@ -337,6 +340,9 @@ impl Board {
             }; MAX_MEETINGS],
             meeting_list: ListState::new(),
             nav: String::new(),
+            posti: String::new(),
+            mezzo: String::new(),
+            testi: String::new(),
             pose: None,
             route: Points::new(),
             roads: [const {
@@ -421,6 +427,9 @@ impl Board {
                 set(&mut self.meetings[at].actions, text);
             }
             FIELD_NAV => set_parts(&mut self.nav, text),
+            FIELD_NAV_PLACES => set_parts(&mut self.posti, text),
+            FIELD_NAV_MEZZO => set(&mut self.mezzo, text),
+            FIELD_TESTI => set_parts(&mut self.testi, text),
             FIELD_NAV_POSE => {
                 let bytes = text.as_bytes();
                 self.pose = match (hex(bytes), hex(bytes.get(2..).unwrap_or(&[])), hex(bytes.get(4..).unwrap_or(&[])), hex(bytes.get(6..).unwrap_or(&[]))) {
@@ -500,6 +509,9 @@ impl Board {
             FIELD_RAIN => &self.rain,
             FIELD_SUN => &self.sun,
             FIELD_PLACE => &self.place,
+            FIELD_NAV_PLACES => &self.posti,
+            FIELD_NAV_MEZZO => &self.mezzo,
+            FIELD_TESTI => &self.testi,
             _ => return None,
         })
     }

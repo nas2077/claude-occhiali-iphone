@@ -333,9 +333,7 @@ wearer picks (`ios/Lens/Link/`) against the firmware's link code, shell and apps
 sample hosted apps. It uses a scratch relay and a made-up microphone. It does not cover Bluetooth or
 the real microphone.
 
-`cargo run --target x86_64-unknown-linux-gnu -p io-local-desktop-sim --bin dashboard_png -- <dir>`
-draws the views of the dashboard to PNG files with the simulator's renderer. `--bin menu_png --
-<dir>` draws the menu and the settings. `--bin made_png -- <dir> creator/test/golden.json --font
+`cargo run --target x86_64-unknown-linux-gnu -p io-local-desktop-sim --bin made_png -- <dir> creator/test/golden.json --font
 <file.ttf>` draws the nine templates of the dashboard creator.
 
 `test_mux_10822.py` checks every boot decision (pending install, confirmed install, spent latch,

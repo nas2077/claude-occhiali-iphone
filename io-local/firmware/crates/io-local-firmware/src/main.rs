@@ -14,7 +14,6 @@ mod extra_memory;
 mod font_loader;
 mod heard;
 mod held;
-mod kept;
 mod mic_capture;
 mod mic_clip;
 mod mic_live;
@@ -1564,7 +1563,8 @@ async fn imu_task() {
         let screen_active = SCREEN_ACTIVE_ATOMIC.load(Ordering::Relaxed);
         let wake_enabled = synced_wake != 0;
         let poll_ms = if temple_open && screen_active {
-            5
+            // Il tocco lo sente il sensore da solo: a chi legge basta la metà delle volte, e il processore resta per il disegno.
+            if imu.hw_tap_enabled() { 10 } else { 5 }
         } else if temple_open && wake_enabled && gyro_on {
             25
         } else {
@@ -3148,9 +3148,6 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
     dash::start();
 
     shell.system_mut().font_ready = font_ready;
-    // "Look around" comes back as the wearer left it.
-    let saved_look_around = shell.system().look_around;
-    shell.system_mut().look_around = kept::look_around(saved_look_around);
     update_diag(|s| s.font_ready = font_ready);
 
     // Sync initial hardware display & IMU atomics from Shell defaults.
@@ -3303,7 +3300,6 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         // 3. Dispatch outbound hardware settings, BLE pushes, and stock rollback requests.
         ui_at(punto::USCITE);
         dispatch_shell_outbound(shell, &mut display, &mut manual_brightness_override).await;
-        kept::keep(shell.system().look_around);
         // The panels' own heat, looked at between frames once a minute while they are on.
         let heat_now_ms = io_local_hal::time::now_ms();
         panel_heat.step(&mut display, heat_now_ms);
@@ -3362,10 +3358,7 @@ async fn display_ui_task(nor_jedec_id: [u8; 3], nand_ok: bool) {
         let pwr_state = shell.power_state();
         let need_motion = should_power
             && pwr_state == PowerState::Active
-            && (shell.quick_panel().is_open() || {
-                let caps = apps.capabilities(active_app);
-                caps.imu_pointer || caps.uses_imu_spatial
-            });
+            && apps.capabilities(active_app).uses_imu_spatial;
 
         PICTURE_ABLE.store(panels.up() && gpu_works, Ordering::Relaxed);
         SCREEN_ACTIVE_ATOMIC.store(should_power, Ordering::Relaxed);

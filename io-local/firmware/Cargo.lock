@@ -367,6 +367,7 @@ dependencies = [
  "io-local-gpu",
  "io-local-gpu-backend",
  "io-local-layout",
+ "io-local-prove",
  "io-local-ui",
  "libm",
 ]
@@ -415,11 +416,10 @@ version = "0.1.0"
 dependencies = [
  "heapless",
  "io-local-anim",
+ "io-local-app-dashboard",
  "io-local-app-sdk",
- "io-local-icons",
- "io-local-protocol",
+ "io-local-prove",
  "io-local-ui",
- "libm",
 ]
 
 [[package]]
@@ -428,9 +428,10 @@ version = "0.1.0"
 dependencies = [
  "heapless",
  "io-local-anim",
+ "io-local-app-dashboard",
  "io-local-app-sdk",
- "io-local-icons",
  "io-local-protocol",
+ "io-local-prove",
  "io-local-ui",
  "libm",
 ]
@@ -512,6 +513,7 @@ dependencies = [
  "io-local-imu",
  "io-local-layout",
  "io-local-protocol",
+ "io-local-prove",
  "io-local-sensors",
  "io-local-shell",
  "io-local-storage",
@@ -658,6 +660,14 @@ name = "io-local-protocol"
 version = "0.1.0"
 dependencies = [
  "heapless",
+]
+
+[[package]]
+name = "io-local-prove"
+version = "0.1.0"
+dependencies = [
+ "io-local-icons",
+ "io-local-ui",
 ]
 
 [[package]]

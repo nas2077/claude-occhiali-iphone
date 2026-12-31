@@ -8,7 +8,7 @@ use std::sync::Arc;
 use io_local_app_dashboard as cruscotto;
 use io_local_app_sdk::{AppId, DashboardActionKind};
 use io_local_font::TtfFont;
-use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, ReaderMessage};
+use io_local_protocol::reader::{BookMeta, BookTextChunk, Lettura, Modo, ReaderMessage};
 use io_local_protocol::{AppPayload, ClockSync, NotificationToast, NotifyAppKind, NotifyMessage, SystemMessage};
 use io_local_shell::{IoLocalShell, ShellInput, ShellOutbound};
 use io_local_ui::StereoPainter;
@@ -119,9 +119,10 @@ pub extern "C" fn notifica(app: usize, chi: usize, testo: usize) {
     o.shell.on_notify_message(NotifyMessage::Toast(toast));
 }
 
-/// Un testo da leggere a `passo` parole al minuto, grande `carattere`: titolo e testo, uno dopo l'altro in `parole`.
+/// Un testo da leggere a `passo` parole al minuto, grande `carattere`, che va avanti da solo (0), a mano (1) o con la voce (2):
+/// titolo e testo, uno dopo l'altro in `parole`.
 #[unsafe(no_mangle)]
-pub extern "C" fn leggio(titolo: usize, testo: usize, passo: u32, carattere: u32) {
+pub extern "C" fn leggio(titolo: usize, testo: usize, passo: u32, carattere: u32, modo: u32) {
     let o = occhiali();
     o.avvisi += 1;
     o.libro = o.testo(titolo, titolo + testo).to_owned();
@@ -131,9 +132,22 @@ pub extern "C" fn leggio(titolo: usize, testo: usize, passo: u32, carattere: u32
         cur_offset: 0,
         title: corto(o.testo(0, titolo)),
         chapter: Default::default(),
-        lettura: Some(Lettura { parole_min: passo as u16, carattere: carattere as u8 }),
+        lettura: Some(Lettura { parole_min: passo as u16, carattere: carattere as u8, modo: Modo::da(modo as u8) }),
     };
     o.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Meta(meta)), &mut o.apps);
+}
+
+/// La voce di chi legge è arrivata al byte `offset`.
+#[unsafe(no_mangle)]
+pub extern "C" fn voce(offset: u32) {
+    let o = occhiali();
+    o.shell.on_app_payload(&AppPayload::Reader(ReaderMessage::Segui { book_id: o.avvisi, offset }), &mut o.apps);
+}
+
+/// Il telefono è vicino o no.
+#[unsafe(no_mangle)]
+pub extern "C" fn collegato(si: u32) {
+    occhiali().shell.system_mut().ble_connected = si != 0;
 }
 
 /// 0 gira di `quanto`, 1 clic, 2 doppio clic, 3 pressione lunga giù, 4 su, 5 sveglia.
@@ -184,6 +198,8 @@ pub extern "C" fn passo(dt: f32) -> u32 {
                 DashboardActionKind::DiscardDraft => 6,
                 DashboardActionKind::Translate => 7,
                 DashboardActionKind::Pause => 8,
+                DashboardActionKind::Testo => 9,
+                DashboardActionKind::Mappa => 10,
             };
             o.azioni.push(quale | u32::from(a.index) << 8 | u32::from(a.arg) << 16);
         }

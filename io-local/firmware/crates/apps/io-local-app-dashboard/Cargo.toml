@@ -18,3 +18,4 @@ io-local-font.workspace = true
 io-local-gpu.workspace = true
 io-local-gpu-backend.workspace = true
 io-local-ui.workspace = true
+io-local-prove = { workspace = true }

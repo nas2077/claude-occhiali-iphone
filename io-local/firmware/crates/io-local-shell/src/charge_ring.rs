@@ -236,9 +236,9 @@ impl LongPressCharge {
         let layer = VisualProps::IDENTITY.with_depth(depth::HOVER).with_opacity(clamp01(p * 2.0));
         painter.with_layer(layer, |pr| {
             pr.fill_rect(RectF::from_min_max(-40.0, -40.0, VIEWPORT_W + 40.0, VIEWPORT_H + 40.0), 0.0, luma::BG, 255);
-            draw_ring_gauge(pr, 66.0, standby::MID_Y, 44.0, 6.0, p, luma::SUBTLE, luma::BRIGHT, 255);
-            pr.draw_icon(target.icon(), 66.0, standby::MID_Y, 40.0, 0.0, luma::BRIGHT, 255);
-            standby::riga(pr, target.label(), 134.0, standby::MID_Y + 42.0, 84.0, standby::RIGHT - 134.0, luma::BRIGHT, TextAlign::Left);
+            draw_ring_gauge(pr, 48.0, standby::MID_Y, 27.0, 4.0, p, luma::SUBTLE, luma::BRIGHT, 255);
+            pr.draw_icon(target.icon(), 48.0, standby::MID_Y, 25.0, 0.0, luma::BRIGHT, 255);
+            standby::riga(pr, target.label(), 92.0, standby::MID_Y + standby::NORMALE * 0.5, standby::NORMALE, standby::RIGHT - 92.0, luma::BRIGHT, TextAlign::Left);
         });
     }
 }

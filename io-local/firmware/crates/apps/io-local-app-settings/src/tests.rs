@@ -1,11 +1,11 @@
 //! The settings list: that every tile of the grid it replaces has a row that still does what
-//! the tile did, how the head and the crown move through it, and what is drawn.
+//! the tile did, how the crown moves through it, and what is drawn.
 
 use super::*;
 use io_local_icons::Icon;
 use io_local_ui::Tilt25D;
 use io_local_ui::grande::{self, Cifre};
-use io_local_ui::standby::{LEFT, LIEVE, MEDIA, MID_Y, PASSO, PIENA};
+use io_local_ui::standby::{LEFT, LIEVE, MEDIA, MID_Y, NORMALE, PASSO, PIENA};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -166,8 +166,6 @@ struct Rig {
     sys: SystemSnapshot,
     anim: DefaultAnimBank,
     cmds: ShellCmdQueue,
-    /// The head's pitch as the sensor gives it: growing UPWARD.
-    pitch: f32,
 }
 
 impl Rig {
@@ -177,17 +175,15 @@ impl Rig {
             sys: SystemSnapshot::default(),
             anim: DefaultAnimBank::new(),
             cmds: ShellCmdQueue::new(),
-            pitch: -5.0,
         };
         rig.app.on_enter(&rig.sys);
-        rig.read(0.0);
         rig
     }
 
     fn on(row: SettingRow) -> Self {
         let mut rig = Self::new();
         rig.app.select_row(row);
-        rig.rest(0.5);
+        rig.rest(1.2);
         rig
     }
 
@@ -195,52 +191,13 @@ impl Rig {
         self.app.on_input(input, &self.sys, &mut self.anim, &mut self.cmds);
     }
 
-    fn read(&mut self, down_dps: f32) {
-        self.input(AppInput::ImuMotion {
-            yaw_deg: 0.0,
-            pitch_deg: self.pitch,
-            roll_deg: 0.0,
-            yaw_rate_dps: 0.0,
-            pitch_rate_dps: -down_dps,
-            dt_s: DT,
-        });
-    }
-
     fn tick(&mut self) {
         self.app.tick(DT, &self.sys, &mut self.anim, &mut self.cmds);
-    }
-
-    /// Pitch the head `deg` DOWN (up if negative) at `dps`.
-    fn nod(&mut self, deg: f32, dps: f32) {
-        let frames = (deg.abs() / dps / DT).ceil().max(1.0) as usize;
-        for _ in 0..frames {
-            self.pitch -= deg / frames as f32;
-            self.read(dps * deg.signum());
-            self.tick();
-        }
     }
 
     fn rest(&mut self, s: f32) {
         for _ in 0..(s / DT).round() as usize {
             self.tick();
-        }
-    }
-
-    /// Two steps a second: three degrees up and down.
-    fn walk(&mut self, frames: core::ops::Range<usize>, mut each: impl FnMut(&Self)) {
-        for i in frames {
-            let w = core::f32::consts::TAU * 2.0;
-            let t = i as f32 * DT;
-            self.input(AppInput::ImuMotion {
-                yaw_deg: 0.0,
-                pitch_deg: -5.0 + 3.0 * libm::sinf(w * t),
-                roll_deg: 0.0,
-                yaw_rate_dps: 0.0,
-                pitch_rate_dps: 3.0 * w * libm::cosf(w * t),
-                dt_s: DT,
-            });
-            self.tick();
-            each(self);
         }
     }
 
@@ -281,15 +238,15 @@ fn le_righe_sono_poche_e_scritte_tutte_nello_stesso_modo() {
     assert_eq!(
         nomi,
         [
-            "Luce", "Distanza", "Accensione", "Numeri", "Movimento", "Verso", "Scatto", "Tocco", "Guardati intorno",
-            "Apri quando mi fermo", "Memoria extra", "Informazioni", "Torna a RayNeo",
+            "Luce", "Luce automatica", "Orologio", "Accanto all’ora", "Distanza", "Accensione", "Movimento", "Verso", "Scatto",
+            "Tocco", "Memoria extra", "Informazioni", "Torna a RayNeo",
         ]
     );
     let app = SettingsApp::new();
     let mut sys = SystemSnapshot::default();
     for n in 0..3u8 {
         (sys.distance_preset, sys.cifre, sys.crown_level, sys.tap_sensitivity, sys.verso) = (n, n, n, n, n % 2);
-        (sys.motion_full, sys.look_around, sys.dwell_open, sys.extra_memory) = (n == 0, n == 0, n == 0, n == 0);
+        (sys.motion_full, sys.luce_auto, sys.extra_memory, sys.accanto) = (n == 0, n == 0, n == 0, n);
         sys.wake_mode = [WakeMode::Off, WakeMode::HeadUp, WakeMode::HeadDown][n as usize];
         for row in SettingRow::ALL {
             let mut valore = String::<24>::new();
@@ -317,8 +274,7 @@ fn rows_and_their_indices_agree() {
 #[test]
 fn a_press_flips_each_switch() {
     for (row, delta) in [
-        (SettingRow::LookAround, SettingDelta::ToggleLookAround),
-        (SettingRow::HoldToOpen, SettingDelta::ToggleDwellOpen),
+        (SettingRow::LuceAuto, SettingDelta::ToggleLuceAuto),
         (SettingRow::Verso, SettingDelta::ToggleVerso),
         (SettingRow::Motion, SettingDelta::ToggleMotion),
         (SettingRow::ExtraMemory, SettingDelta::ToggleExtraMemory),
@@ -344,13 +300,22 @@ fn il_verso_e_i_numeri_si_vedono_e_si_cambiano() {
     assert_ne!(rig.hash(), prima, "si ridisegna");
 
     let mut rig = Rig::on(SettingRow::Cifre);
-    assert!(rig.draw().text("Alti").is_some());
+    assert!(rig.draw().text("Sottile").is_some());
     rig.input(AppInput::CrownPress);
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), Some(SettingDelta::SetCifre(1)));
     rig.sys.cifre = 2;
     rig.tick();
-    assert!(rig.draw().text("Tondi").is_some());
+    assert!(rig.draw().text("Tondo").is_some());
+    rig.input(AppInput::CrownRotate(1));
+    assert_eq!(rig.asked(), None, "già in fondo");
+
+    let mut rig = Rig::on(SettingRow::Accanto);
+    assert!(rig.draw().text("Il mese").is_some());
+    rig.input(AppInput::CrownPress);
+    rig.input(AppInput::CrownRotate(1));
+    assert_eq!(rig.asked(), Some(SettingDelta::SetAccanto(1)));
+    rig.sys.accanto = 2;
     rig.input(AppInput::CrownRotate(1));
     assert_eq!(rig.asked(), None, "già in fondo");
 }
@@ -406,9 +371,8 @@ fn an_open_value_is_changed_by_the_crown_brightness() {
     rig.input(AppInput::CrownPress);
     assert!(!rig.app.is_editing());
     rig.input(AppInput::CrownRotate(1));
-    assert_eq!(rig.app.selected_row(), SettingRow::DistancePreset);
+    assert_eq!(rig.app.selected_row(), SettingRow::LuceAuto);
     assert_eq!(rig.asked(), None);
-
 }
 
 /// Was `crown_rotate_adjusts_discrete_and_toggle_settings`. The switches it turned with the
@@ -507,7 +471,6 @@ fn roll_back_chosen_and_left_alone_or_left_behind_is_cancelled() {
     assert!(rig.app.is_rollback_chosen());
 
     // The head does not move the rows while they are open, and so cannot be what chooses.
-    rig.nod(-12.0, 10.0);
     assert_eq!(rig.app.selected_row(), SettingRow::StockRollback);
     assert_eq!(rig.asked(), None);
 
@@ -569,162 +532,58 @@ fn about_says_how_the_compass_stands_and_follows_the_heading_only_while_it_is_ch
 // The head and the crown
 // ---------------------------------------------------------------------------------------
 
-/// Was `capabilities_enable_imu_pointer_matching_quick_panel`: the pointer is gone, the head's
-/// pitch is followed in its place, and a nod confirms nothing.
 #[test]
-fn the_list_follows_the_head_without_a_pointer_or_a_nod() {
-    let mut rig = Rig::new();
+fn la_testa_e_il_tempo_non_muovono_e_non_cambiano_niente() {
+    let mut rig = Rig::on(SettingRow::DistancePreset);
     let caps = rig.app.capabilities();
-    assert!(!caps.imu_pointer);
-    assert!(caps.uses_imu_spatial);
-    assert!(!caps.continuous_render);
-    assert!(!caps.allow_nod_confirm);
-    rig.input(AppInput::NodConfirm);
-    assert_eq!(rig.asked(), None);
-    assert!(!rig.app.is_editing());
+    assert!(!caps.imu_pointer && !caps.uses_imu_spatial && !caps.continuous_render && !caps.allow_nod_confirm);
+    for aperto in [false, true] {
+        if aperto {
+            rig.input(AppInput::CrownPress);
+            rig.rest(1.0);
+        }
+        let prima = rig.hash();
+        for n in 0..900 {
+            let g = libm::sinf(n as f32 * 0.17) * 35.0;
+            rig.input(AppInput::ImuMotion { yaw_deg: g, pitch_deg: g, roll_deg: 0.0, yaw_rate_dps: g * 3.0, pitch_rate_dps: g * 3.0, dt_s: DT });
+            rig.input(AppInput::NodConfirm);
+            rig.tick();
+            assert_eq!(rig.hash(), prima);
+        }
+        assert_eq!((rig.asked(), rig.app.is_editing()), (None, aperto));
+    }
 }
 
 #[test]
-fn pitching_down_moves_down_the_rows_four_degrees_a_row_with_hysteresis() {
+fn l_elenco_ha_una_cima_e_un_fondo() {
     let mut rig = Rig::new();
-    assert_eq!(rig.app.selected_row(), SettingRow::Brightness);
-    rig.nod(0.9, 5.0);
-    assert_eq!(rig.app.tilt().position(), 0.0, "inside the dead zone");
-    rig.nod(1.4, 5.0); // 2.3 degrees: 57 %
-    assert_eq!(rig.app.selected_index(), 0);
-    rig.nod(0.2, 5.0); // 2.5 degrees: 62 %
-    assert_eq!(rig.app.selected_index(), 1);
-    rig.nod(-0.8, 5.0); // back to 1.7: 42 %, still the second row
-    assert_eq!(rig.app.selected_index(), 1);
-    rig.nod(-0.2, 5.0); // 1.5: 37 %
-    assert_eq!(rig.app.selected_index(), 0);
-    // Two rows down is eight degrees.
-    rig.nod(6.5, 15.0);
-    assert_eq!(rig.app.selected_index(), 2);
-    assert_eq!(rig.asked(), None, "the head changes no setting");
-}
-
-/// Eleven rows are forty degrees: the head reaches two rows from where it last rested.
-#[test]
-fn the_head_reaches_two_rows_from_where_it_rested() {
-    let mut rig = Rig::new();
-    rig.nod(25.0, 30.0);
-    assert_eq!(rig.app.selected_index(), 2);
-    rig.rest(0.8);
-    rig.nod(25.0, 30.0);
-    assert_eq!(rig.app.selected_index(), 4);
-    rig.nod(-2.5, 10.0); // turning back answers at once
-    assert_eq!(rig.app.selected_index(), 3);
-}
-
-#[test]
-fn crown_steps_move_the_rows_and_make_the_head_the_middle_of_the_new_one() {
-    let mut rig = Rig::new();
-    rig.nod(2.0, 5.0); // half way to the second row
     rig.input(AppInput::CrownRotate(2));
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
-    assert_eq!(rig.app.tilt().position(), 2.0);
-    rig.nod(2.0, 5.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode, "a whole 60 % again from here");
+    assert_eq!(rig.app.selected_row(), SettingRow::Cifre);
     rig.input(AppInput::CrownRotate(-9));
-    assert_eq!(rig.app.selected_index(), 0, "the list has ends");
+    assert_eq!(rig.app.selected_index(), 0);
     rig.input(AppInput::CrownRotate(40));
     assert_eq!(rig.app.selected_index(), SETTINGS_COUNT - 1);
-}
-
-#[test]
-fn nothing_changes_or_opens_by_resting_on_a_row() {
-    let mut rig = Rig::new();
-    rig.sys.dwell_open = true; // "Apri quando mi fermo" is for the app menu only
-    rig.nod(8.0, 10.0);
-    rig.rest(10.0);
     assert_eq!(rig.asked(), None);
-    assert!(!rig.app.is_editing());
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
-}
-
-#[test]
-fn while_a_value_is_open_the_head_moves_nothing_and_starts_afresh_after() {
-    let mut rig = Rig::on(SettingRow::DistancePreset);
-    rig.input(AppInput::CrownPress);
-    rig.nod(12.0, 15.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::DistancePreset);
-    assert!(rig.app.is_editing());
-    rig.input(AppInput::CrownPress);
-    rig.read(0.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::DistancePreset, "no jump for the head having moved");
-    rig.nod(2.6, 5.0);
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
-}
-
-/// Looking up to wake the display and the nod that confirms a banner are both pitch. Neither
-/// runs through the list: a look up from the top row leaves it on the top row and takes the
-/// list with it, and a quick nod (over 60 degrees a second) is not followed.
-#[test]
-fn a_look_up_or_a_quick_nod_does_not_run_through_the_list() {
-    let mut rig = Rig::new();
-    rig.nod(-19.0, 30.0); // the wake gesture's angle, upward
-    assert_eq!(rig.app.selected_index(), 0);
-    rig.nod(2.6, 5.0); // and from up there the list answers at once
-    assert_eq!(rig.app.selected_index(), 1);
-
-    let mut rig = Rig::on(SettingRow::WakeMode);
-    rig.nod(9.0, 90.0); // down ...
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
-    rig.nod(-9.0, 90.0); // ... and straight back up
-    rig.rest(0.3);
-    assert_eq!(rig.app.selected_row(), SettingRow::WakeMode);
-}
-
-#[test]
-fn under_a_banner_the_head_moves_nothing() {
-    let mut rig = Rig::new();
-    rig.sys.hold_still = true;
-    rig.nod(10.0, 10.0);
-    assert_eq!(rig.app.selected_index(), 0);
-    rig.sys.hold_still = false;
-    rig.read(0.0);
-    rig.nod(2.6, 5.0);
-    assert_eq!(rig.app.selected_index(), 1);
-}
-
-#[test]
-fn walking_holds_the_rows_but_the_crown_still_steps() {
-    let mut rig = Rig::new();
-    rig.walk(0..240, |_| {});
-    assert!(rig.app.tilt().walking());
-    let held = rig.app.selected_index();
-    rig.walk(240..360, |rig| assert_eq!(rig.app.selected_index(), held));
-    assert!(rig.draw().texts().iter().any(|text| text.starts_with("Cammini")));
-    rig.input(AppInput::CrownRotate(1));
-    assert_eq!(rig.app.selected_index(), held + 1);
 }
 
 // ---------------------------------------------------------------------------------------
 // The picture
 // ---------------------------------------------------------------------------------------
 
-/// Was `render_populates_all_10_hit_targets_and_hover_halo`.
 #[test]
-fn the_chosen_row_is_big_in_the_middle_with_its_value_under_it() {
+fn la_riga_scelta_e_accesa_in_mezzo_e_ogni_riga_dice_il_suo_valore() {
     let mut rig = Rig::on(SettingRow::DistancePreset);
     let frame = rig.draw();
-
     let (x, base, h, luma) = frame.text("Distanza").unwrap();
     let (vx, vbase, vh, vluma) = frame.text("2,5 m").unwrap();
-    assert_eq!((luma, vluma), (PIENA, MEDIA));
-    // Name and value together are centred, one under the other in one column.
-    assert!(vbase - vh > base && (x - vx).abs() < 4.0, "{base} {vbase} {vh}");
-    assert!(((base - h + vbase) * 0.5 - MID_Y).abs() < 6.0, "{base} {h} {vbase}");
-
-    // The rows before and after wait above and below, small, dimmer, with no value.
-    for (name, side) in [("Luce", -1.0), ("Accensione", 1.0)] {
+    assert!(luma == PIENA && h == NORMALE && (base - h * 0.5 - MID_Y).abs() < 0.5);
+    assert!(vx > x + 200.0 && (vbase - vh * 0.5 - MID_Y).abs() < 0.5 && vluma < luma, "a destra, sulla stessa riga: {vx} {vbase} {vluma}");
+    for (name, valore, side) in [("Accanto all’ora", "Il mese", -1.0), ("Accensione", "Testa su", 1.0)] {
         let (_, nbase, nh, nluma) = frame.text(name).unwrap();
-        assert!((nbase - nh * 0.5 - (MID_Y + side * PASSO)).abs() < 0.5, "{name}: {nbase} {nh}");
-        assert!(nh * 1.5 < h && nluma < MEDIA, "{name}: {nh} {nluma}");
+        assert!((nbase - nh * 0.5 - (MID_Y + side * PASSO)).abs() < 0.5 && nh == h && nluma < MEDIA, "{name}: {nbase} {nh} {nluma}");
+        assert!(frame.text(valore).is_some(), "{valore}: {:?}", frame.texts());
     }
-    // Nothing else: no further rows, hints, rail or count.
-    assert_eq!(frame.texts().len(), 4, "{:?}", frame.texts());
+    assert_eq!(frame.texts().len(), 10, "cinque righe, cinque valori: {:?}", frame.texts());
 }
 
 #[test]
@@ -737,11 +596,11 @@ fn an_open_value_takes_the_lens_under_the_name_of_its_row() {
     rig.rest(0.8);
     assert!(!rig.app.capabilities().continuous_render);
     let frame = rig.draw();
-    // The row's name steps up and back; the value is the big thing. The other rows are gone.
+    // Il nome sale e si fa più tenue; il valore sta sotto, un po' più grande. Le altre righe non ci sono più.
     let name = frame.text("Distanza").unwrap();
     let value = frame.text("2,5 m").unwrap();
-    assert!(name.1 < shut.1 && name.2 < shut.2 && name.3 == MEDIA, "{name:?}");
-    assert!(value.3 == PIENA && value.2 > name.2 * 2.0 && value.1 - value.2 > name.1, "{value:?}");
+    assert!(name.1 < shut.1 && name.2 == shut.2 && name.3 == MEDIA, "{name:?}");
+    assert!(value.3 == PIENA && value.2 > name.2 && value.1 - value.2 > name.1, "{value:?}");
     assert_eq!(frame.texts().len(), 2, "{:?}", frame.texts());
 
     // What is measured has a bar under it, filled as far as it goes.
@@ -772,7 +631,7 @@ fn every_row_can_be_reached_and_comes_to_the_middle() {
         let frame = rig.draw();
         let row = SettingRow::ALL[index];
         // A long name is on two lines: together they are the whole of it.
-        let lines: Vec<_> = frame.middle().into_iter().filter(|line| line.3 == PIENA).collect();
+        let lines: Vec<_> = frame.middle().into_iter().filter(|line| line.3 == PIENA && (line.1 - line.2 * 0.5 - MID_Y).abs() < 20.0).collect();
         let said: Vec<&str> = lines.iter().map(|line| line.0.as_str()).collect();
         assert_eq!(said.join(" "), row.label());
         seen.push(row.label());
@@ -790,13 +649,11 @@ fn the_state_hash_follows_what_is_seen() {
     let at_rest = rig.hash();
     rig.rest(1.0);
     assert_eq!(rig.hash(), at_rest);
-    rig.nod(0.8, 5.0);
-    assert_eq!(rig.hash(), at_rest, "inside the dead zone");
     rig.sys.brightness = 100;
     rig.tick();
     let dimmer = rig.hash();
     assert_ne!(dimmer, at_rest);
-    rig.sys.dwell_open = true;
+    rig.sys.accanto = 1;
     rig.tick();
     assert_ne!(rig.hash(), dimmer);
     let before = rig.hash();
@@ -828,7 +685,7 @@ fn the_picture_keeps_to_the_panels_rules() {
                 Cmd::Text { .. } => panic!("{row:?}: {cmd:?}"),
                 Cmd::Stroke { w } => assert!(*w >= 2.0, "{cmd:?}"),
                 Cmd::Box { r, .. } => assert!(r.h <= 5.0, "{cmd:?}"),
-                Cmd::Big { h, .. } => assert!(*h >= 19.0, "{cmd:?}"),
+                Cmd::Big { h, .. } => assert!(*h >= 16.0 && h.fract() == 0.0 && *h <= 42.0, "{cmd:?}"),
                 _ => {}
             }
         }

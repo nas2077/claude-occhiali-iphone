@@ -6,7 +6,7 @@ use core::fmt::Write;
 
 use heapless::String;
 use io_local_anim::{Spring1D, SpringPreset};
-use io_local_app_sdk::{AppInput, DashboardView, DashboardAction, DashboardActionKind, ShellCmd, ShellCmdQueue, SystemSnapshot};
+use io_local_app_sdk::{AppId, AppInput, DashboardAction, DashboardActionKind, ShellCmd, ShellCmdQueue, SystemSnapshot};
 use io_local_bt::dashboard_wire::{FIELD_DRAFT, FIELD_LAST_ANSWER, FIELD_STATUS};
 use io_local_ui::grande::{self, Cifre};
 use io_local_ui::motion::{ListeningMark, MotionPolicy};
@@ -38,6 +38,8 @@ const RIGHE_STRADA: usize = 2;
 /// Le lettere di una risposta che compaiono in un secondo.
 const SCRIVE: f32 = 80.0;
 const ATTESA_S: f32 = 4.0;
+/// Il telefono manda la domanda da solo appena uno smette di parlare. Se dopo tanto è ancora lì, la si manda da qui.
+const PARTE_S: f32 = 0.7;
 const PENSA_S: f32 = 60.0;
 const COMPARE_S: f32 = 0.2;
 /// Quello che scrive il telefono mentre l'IA pensa.
@@ -52,7 +54,7 @@ enum Fase {
     Ascolto,
     /// Ha smesso di ascoltare e cerca le parole.
     Capisco,
-    /// Le parole capite, un momento prima che partano.
+    /// Le parole capite tutte: partono da sole.
     Detto,
     Penso,
     Risposta,
@@ -97,8 +99,10 @@ pub struct Assistente {
     barre: [u8; 3],
     /// Si sente parlare adesso: le barre si muovono.
     parla: bool,
-    /// Chiede dove andare.
-    strada: bool,
+    /// La domanda è già stata mandata da qui.
+    partita: bool,
+    /// Quante righe ci sono in tutto, comparse o no.
+    tutte: u8,
     /// Quando è stato chiamato non c'era una strada: se parte adesso, è la risposta.
     senza_strada: bool,
 }
@@ -134,7 +138,8 @@ impl Assistente {
             voce: ListeningMark::new(),
             barre: [ListeningMark::REST; 3],
             parla: false,
-            strada: false,
+            partita: false,
+            tutte: 0,
             senza_strada: false,
         }
     }
@@ -200,7 +205,7 @@ impl Assistente {
         if self.vista != Fase::Avviso && !self.saluto.is_empty() {
             n += grande::a_capo(&self.saluto, H, max, |i, parole| a(i, parole, Riga::Saluto));
         }
-        if matches!(self.vista, Fase::Detto | Fase::Penso | Fase::Risposta) {
+        if matches!(self.vista, Fase::Ascolto | Fase::Capisco | Fase::Detto | Fase::Penso | Fase::Risposta) {
             let da = n;
             n += grande::a_capo(&self.domanda, H, max, |i, parole| a(da + i, parole, Riga::Domanda));
         }
@@ -258,19 +263,20 @@ impl Assistente {
     }
 
     /// Due clic: ascolta. Già aperta, comincia una domanda nuova.
-    /// `strada`: dalla voce Strada senza una meta, che è lui a chiedere.
-    pub fn chiama(&mut self, strada: bool, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) {
-        self.strada = strada;
+    pub fn chiama(&mut self, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) {
         self.senza_strada = board().nav().is_empty();
         self.risposte = board().risposte();
         self.pensava = false;
         self.a_voce = false;
+        self.partita = false;
+        // Le parole di una domanda di prima non sono l'inizio di questa.
+        crate::update_feed(FIELD_DRAFT, b"");
         self.vecchio.clear();
         let _ = self.vecchio.push_str(board().text(FIELD_STATUS).unwrap_or(""));
         self.voce = ListeningMark::new();
         let mut saluto = String::<64>::new();
         let nome = board().nome();
-        let _ = if strada { write!(saluto, "Dove andiamo?") } else if nome.is_empty() { write!(saluto, "Ciao, parla pure") } else { write!(saluto, "Ciao {nome}, parla pure") };
+        let _ = if nome.is_empty() { write!(saluto, "Ciao, parla pure") } else { write!(saluto, "Ciao {nome}, parla pure") };
         self.da_capo(&saluto);
         if !sys.ble_connected {
             return self.avvisa("Telefono non collegato.");
@@ -329,13 +335,10 @@ impl Assistente {
             (AppInput::CrownPress, Fase::Ascolto) => {
                 self.di(DashboardActionKind::StopListening, cmds);
             }
-            (AppInput::CrownPress, Fase::Detto) => {
-                self.di(DashboardActionKind::SendDraft, cmds);
-            }
             (AppInput::CrownPress, _) => self.chiudi(cmds),
             (AppInput::CrownRotate(passi), Fase::Risposta) => {
                 self.a_mano = true;
-                let ultima = self.misura().1.saturating_sub(self.posto()) as i16;
+                let ultima = (self.tutte as usize).saturating_sub(self.posto()) as i16;
                 self.riga = (self.riga as i16 + passi).clamp(0, ultima) as u8;
                 self.scorre.set_target(self.riga as f32);
                 self.resta_s = self.da_leggere();
@@ -356,21 +359,31 @@ impl Assistente {
             crate::board_mut().stato_letto = true;
             if self.senza_strada && !board.nav().is_empty() {
                 self.senza_strada = false;
-                let _ = cmds.push(ShellCmd::OpenDashboard(DashboardView::Strada));
+                let _ = cmds.push(ShellCmd::OpenApp { app: AppId::Nav, anchor: (MEZZO, FONDO) });
             }
             let (bozza, stato) = (testo(FIELD_DRAFT), testo(FIELD_STATUS));
+            // Le parole compaiono mentre si dicono.
+            if !bozza.is_empty() && matches!(self.fase, Fase::Ascolto | Fase::Capisco | Fase::Detto | Fase::Penso) && self.domanda.as_str() != bozza {
+                copia(&mut self.domanda, bozza);
+                self.sentito = true;
+            }
             match board.voice() {
                 Voice::Listening if !self.a_voce && matches!(self.fase, Fase::Chiesto | Fase::Capisco | Fase::Ascolto) => self.passa(Fase::Ascolto),
                 Voice::Thinking if matches!(self.fase, Fase::Ascolto) => self.passa(Fase::Capisco),
                 Voice::Listening | Voice::Thinking => {}
                 _ => match self.fase {
-                    Fase::Chiesto | Fase::Ascolto | Fase::Capisco if !bozza.is_empty() && (self.fase != Fase::Chiesto || self.da_s > 0.3) => {
+                    // Domanda già partita, o già risposta, fra un passo e l'altro.
+                    Fase::Ascolto | Fase::Capisco if bozza.is_empty() && (stato == PENSO || board.risposte() != self.risposte) => self.passa(Fase::Penso),
+                    Fase::Chiesto | Fase::Ascolto | Fase::Capisco if !bozza.is_empty() => {
                         copia(&mut self.domanda, bozza);
                         self.passa(Fase::Detto);
                     }
                     Fase::Detto if bozza.is_empty() => {
                         self.pensava = false;
                         self.passa(Fase::Penso);
+                    }
+                    Fase::Detto if self.da_s > PARTE_S && !self.partita => {
+                        self.partita = self.di(DashboardActionKind::SendDraft, cmds);
                     }
                     // Un attimo di silenzio fra l'ascolto e le parole è normale; di più vuol dire che non c'è niente.
                     Fase::Ascolto | Fase::Capisco if self.da_s > 0.8 => {
@@ -419,8 +432,9 @@ impl Assistente {
             self.parla = self.voce.speaking_at(sys.now_ms as _);
             self.barre = self.voce.bars(sys.now_ms as _, sys.motion_mano());
         }
-        let (quante, _, larga, risposta) = self.misura();
+        let (quante, tutte, larga, risposta) = self.misura();
         self.quante = quante as u8;
+        self.tutte = tutte as u8;
         if self.aperta() {
             let posto = self.posto();
             if !self.a_mano {
@@ -475,9 +489,9 @@ impl Assistente {
 
             p.push_clip(RectF::from_min_max(sinistra + 3.0, cima + 3.0, destra - 3.0, FONDO - 15.0));
             let (x, su, posto) = (sinistra + LATO, self.scorre.value(), self.posto() as f32);
-            let nuove = (self.parole_s / COMPARE_S).clamp(0.0, 1.0);
-            let mut fondo = 0.0;
-            self.righe(|n, _, _| fondo = (n as f32 + 1.0 - posto).max(0.0));
+            let fondo = (f32::from(self.tutte) - posto).max(0.0);
+            // Finché si parla le parole sono accese; quando arriva la risposta la domanda si fa da parte.
+            let detto = if matches!(self.vista, Fase::Penso | Fase::Risposta) { 165.0 } else { 255.0 };
             self.righe(|n, parole, riga| {
                 let n = n as f32 - su;
                 // Quella che esce si spegne prima di essere tagliata, e dove ce n'è ancora l'ultima è più tenue.
@@ -492,7 +506,7 @@ impl Assistente {
                 };
                 match riga {
                     Riga::Saluto => scrivi(parole, 255.0),
-                    Riga::Domanda => scrivi(parole, 165.0 * if self.vista == Fase::Detto { nuove } else { 1.0 }),
+                    Riga::Domanda => scrivi(parole, detto),
                     Riga::Risposta(svelate) if svelate >= parole.len() => scrivi(parole, 255.0),
                     Riga::Risposta(svelate) => {
                         let fin_qui = parole.char_indices().take_while(|(i, _)| *i <= svelate).filter(|(_, c)| *c == ' ').last().map_or(0, |(i, _)| i);

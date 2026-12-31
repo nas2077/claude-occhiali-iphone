@@ -10,6 +10,7 @@
 //! - `0x02`: [`BookTextChunk`] (Phone -> Glasses, max 373 bytes)
 //! - `0x03`: [`ReaderProgress`] (Glasses -> Phone, 13 bytes)
 //! - `0x04`: `ReaderMessage::RequestChunk` (Glasses -> Phone, 11 bytes)
+//! - `0x05`: `ReaderMessage::Segui` (Phone -> Glasses, 11 bytes)
 
 use heapless::String;
 
@@ -24,6 +25,7 @@ pub const TAG_META: u8 = 0x01;
 pub const TAG_CHUNK: u8 = 0x02;
 pub const TAG_PROGRESS: u8 = 0x03;
 pub const TAG_REQUEST_CHUNK: u8 = 0x04;
+pub const TAG_SEGUI: u8 = 0x05;
 
 /// Active book metadata & chapter header (`msg_tag = 0x01`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +45,31 @@ pub struct Lettura {
     pub parole_min: u16,
     /// In pixel.
     pub carattere: u8,
+    /// Chi lo fa andare avanti. Un telefono vecchio non lo dice: va da solo.
+    pub modo: Modo,
+}
+
+/// Chi fa andare avanti un testo da leggere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Modo {
+    /// Il tempo, al passo chiesto.
+    #[default]
+    DaSolo = 0,
+    /// La rotella.
+    AMano = 1,
+    /// La voce di chi legge: il telefono la sente e dice a che parola è.
+    Voce = 2,
+}
+
+impl Modo {
+    pub const fn da(n: u8) -> Self {
+        match n {
+            1 => Self::AMano,
+            2 => Self::Voce,
+            _ => Self::DaSolo,
+        }
+    }
 }
 
 /// UTF-8 text chunk starting at byte `offset` inside `book_id` (`msg_tag = 0x02`).
@@ -69,6 +96,8 @@ pub enum ReaderMessage {
     Chunk(BookTextChunk),
     Progress(ReaderProgress),
     RequestChunk { book_id: u32, offset: u32 },
+    /// La voce è arrivata a `offset`: la prossima parola da dire comincia lì.
+    Segui { book_id: u32, offset: u32 },
 }
 
 impl ReaderMessage {
@@ -108,6 +137,7 @@ impl ReaderMessage {
                 if let Some(l) = m.lettura {
                     w.write_u16(l.parole_min)?;
                     w.write_u8(l.carattere)?;
+                    w.write_u8(l.modo as u8)?;
                 }
             }
             Self::Chunk(c) => {
@@ -122,8 +152,8 @@ impl ReaderMessage {
                 w.write_u32(p.offset)?;
                 w.write_u16(p.progress_permille)?;
             }
-            Self::RequestChunk { book_id, offset } => {
-                w.write_u8(TAG_REQUEST_CHUNK)?;
+            Self::RequestChunk { book_id, offset } | Self::Segui { book_id, offset } => {
+                w.write_u8(if matches!(self, Self::Segui { .. }) { TAG_SEGUI } else { TAG_REQUEST_CHUNK })?;
                 w.write_u32(*book_id)?;
                 w.write_u32(*offset)?;
             }
@@ -141,7 +171,11 @@ impl ReaderMessage {
                 cur_offset: r.read_u32()?,
                 title: r.read_str()?,
                 chapter: r.read_str()?,
-                lettura: if r.is_empty() { None } else { Some(Lettura { parole_min: r.read_u16()?, carattere: r.read_u8()? }) },
+                lettura: if r.is_empty() {
+                    None
+                } else {
+                    Some(Lettura { parole_min: r.read_u16()?, carattere: r.read_u8()?, modo: if r.is_empty() { Modo::DaSolo } else { Modo::da(r.read_u8()?) } })
+                },
             })),
             TAG_CHUNK => {
                 let (book_id, offset, bytes) = (r.read_u32()?, r.read_u32()?, r.read_bytes()?);
@@ -161,6 +195,7 @@ impl ReaderMessage {
                 book_id: r.read_u32()?,
                 offset: r.read_u32()?,
             }),
+            TAG_SEGUI => Ok(Self::Segui { book_id: r.read_u32()?, offset: r.read_u32()? }),
             _ => Err(ProtoError::InvalidTag),
         }
     }

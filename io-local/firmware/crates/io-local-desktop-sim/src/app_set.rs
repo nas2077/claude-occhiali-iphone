@@ -48,8 +48,8 @@ impl IoLocalAppSet {
     pub fn new() -> Self {
         Self {
             hub: HubApp::new(),
-            nav: NavApp::new(),
-            reader: ReaderApp::new(),
+            nav: NavApp::new_standby(),
+            reader: ReaderApp::new_standby(),
             music: MusicApp::new(),
             settings: SettingsApp::new(),
             dashboard: DashboardApp::new(),
@@ -60,13 +60,9 @@ impl IoLocalAppSet {
 }
 
 impl AppRegistry for IoLocalAppSet {
-    fn assistente_chiama(&mut self, strada: bool, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) -> bool {
-        self.assistente.chiama(strada, sys, cmds);
+    fn assistente_chiama(&mut self, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) -> bool {
+        self.assistente.chiama(sys, cmds);
         true
-    }
-
-    fn senza_strada(&self) -> bool {
-        io_local_app_dashboard::board().nav().is_empty()
     }
 
     fn assistente_dice(&mut self, parole: &str) -> bool {
@@ -103,6 +99,7 @@ impl AppRegistry for IoLocalAppSet {
         match id {
             AppId::Dashboard => self.dashboard.stays_awake(),
             AppId::Reader => self.reader.stays_awake(),
+            AppId::Nav => self.nav.stays_awake(),
             _ => false,
         }
     }
@@ -218,7 +215,8 @@ impl AppRegistry for IoLocalAppSet {
         cmds: &mut ShellCmdQueue,
     ) {
         match payload {
-            AppPayload::Nav(_) => self.nav.on_protocol(payload, sys, cmds),
+            // La strada arriva con le parole del cruscotto (`FIELD_NAV`), non da qui.
+            AppPayload::Nav(_) => {}
             AppPayload::Music(_) => self.music.on_protocol(payload, sys, cmds),
             AppPayload::Reader(_) => self.reader.on_protocol(payload, sys, cmds),
             AppPayload::Hosted(_) => self.hosted.on_protocol(payload, sys, cmds),

@@ -215,7 +215,7 @@ impl HostedAppHost {
     fn render_list<B: RenderBackend>(&self, p: &mut StereoPainter<'_, B>) {
         if self.apps.is_empty() {
             let (title, line) = if self.connected { ("Nessuna app", "Aggiungila dal telefono") } else { ("Scollegati", "Le app girano sul telefono") };
-            return standby::voce(p, 0.0, standby::Segno::Menu(MenuIcon::Apps), title, line);
+            return standby::vuoto(p, standby::Segno::Menu(MenuIcon::Apps), title, line);
         }
         for (row, app) in self.apps.iter().enumerate() {
             standby::voce(p, row as f32 - self.posto.dove(), standby::Segno::Menu(icon(app.icon)), &app.name, "");
@@ -238,10 +238,12 @@ pub const fn icon(id: u8) -> MenuIcon {
         MenuIcon::Settings,
         MenuIcon::Brightness,
         MenuIcon::Focus,
-        MenuIcon::LookAround,
+        // Il guardarsi attorno, che non c'è più.
+        MenuIcon::Apps,
         MenuIcon::Tap,
         MenuIcon::Wake,
-        MenuIcon::Hold,
+        // Il clic tenuto, che non c'è più.
+        MenuIcon::Tap,
         MenuIcon::Quiet,
         MenuIcon::Parallax,
         MenuIcon::Debug,
@@ -489,7 +491,7 @@ impl IoLocalApp for HostedAppHost {
             Phase::List => self.render_list(painter),
             Phase::Opening => {
                 let (segno, nome) = self.apps.get(self.selected as usize).map_or((MenuIcon::Apps, ""), |app| (icon(app.icon), app.name.as_str()));
-                standby::voce(painter, 0.0, standby::Segno::Menu(segno), nome, "Aspetto il telefono");
+                standby::vuoto(painter, standby::Segno::Menu(segno), nome, "Aspetto il telefono");
             }
             Phase::Running => {
                 painter.with_clip(RectF::new(0.0, 0.0, VIEWPORT_W, VIEWPORT_H), |p| {

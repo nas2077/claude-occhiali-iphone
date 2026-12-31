@@ -181,8 +181,8 @@ const FIRST_PRESS_STALE_MS: u32 = 1_500;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct KeptSettings {
     sync: SettingsSync,
-    look_around: bool,
-    dwell_open: bool,
+    luce_auto: bool,
+    accanto: u8,
     motion_full: bool,
     factory_depth: bool,
     crown_level: u8,
@@ -866,7 +866,7 @@ impl IoLocalShell {
                 if !self.sys.temple_open {
                     return;
                 }
-                self.chiama_assistente(false, registry);
+                self.chiama_assistente(registry);
             }
 
             ShellInput::CrownDoubleClick => {
@@ -1038,10 +1038,11 @@ impl IoLocalShell {
                 }
                 return true;
             }
-            Azione::Ora | Azione::App | Azione::Testi => {
+            Azione::Ora | Azione::App | Azione::Testi | Azione::Strada => {
                 let app = match azione {
                     Azione::App => AppId::Hub,
                     Azione::Testi => AppId::Reader,
+                    Azione::Strada => AppId::Nav,
                     _ => self.base(),
                 };
                 if azione == Azione::Ora && self.power_state == PowerState::Active && self.active_app == app {
@@ -1056,10 +1057,9 @@ impl IoLocalShell {
                 return true;
             }
             Azione::Claude => {
-                self.chiama_assistente(false, registry);
+                self.chiama_assistente(registry);
                 return true;
             }
-            Azione::Strada => DashboardView::Strada,
             Azione::Traduci => DashboardView::Traduci,
             Azione::DaFare => DashboardView::Todos,
             Azione::Giornata => DashboardView::Day,
@@ -1075,14 +1075,14 @@ impl IoLocalShell {
     }
 
     /// Sopra quello che si sta guardando, che resta com'è: non è un'app.
-    fn chiama_assistente(&mut self, strada: bool, registry: &mut impl AppRegistry) {
+    fn chiama_assistente(&mut self, registry: &mut impl AppRegistry) {
         if self.quick_panel.is_open() {
             self.close_quick_panel();
         }
         self.active_idle_s = 0.0;
         let mut cmds = ShellCmdQueue::new();
-        if !registry.assistente_chiama(strada, &self.sys, &mut cmds) {
-            return self.open_dashboard_at(DashboardView::Claude, registry);
+        if !registry.assistente_chiama(&self.sys, &mut cmds) {
+            return;
         }
         self.wake_to_active(registry);
         self.sopra.aperto = true;
@@ -1098,8 +1098,8 @@ impl IoLocalShell {
     fn kept_settings(&self) -> KeptSettings {
         KeptSettings {
             sync: self.settings_sync(),
-            look_around: self.sys.look_around,
-            dwell_open: self.sys.dwell_open,
+            luce_auto: self.sys.luce_auto,
+            accanto: self.sys.accanto,
             motion_full: self.sys.motion_full,
             factory_depth: self.sys.factory_depth,
             crown_level: self.sys.crown_level,
@@ -1167,8 +1167,8 @@ impl IoLocalShell {
             return;
         }
         let (factory_depth, crown_level) = (self.sys.factory_depth, self.sys.crown_level);
-        self.sys.look_around = kept.look_around;
-        self.sys.dwell_open = kept.dwell_open;
+        self.sys.luce_auto = kept.luce_auto;
+        self.sys.accanto = kept.accanto;
         self.sys.motion_full = kept.motion_full;
         self.sys.factory_depth = kept.factory_depth;
         self.sys.crown_level = kept.crown_level;
@@ -1240,9 +1240,9 @@ impl IoLocalShell {
             }
             SystemMessage::OwnSettings(asked) => {
                 if asked != OwnSettings::default() {
-                    self.sys.look_around = asked.look_around.unwrap_or(self.sys.look_around);
+                    self.sys.luce_auto = asked.luce_auto.map_or(self.sys.luce_auto, |n| n != 0);
+                    self.sys.accanto = asked.accanto.unwrap_or(self.sys.accanto).min(2);
                     self.sys.motion_full = asked.motion_full.unwrap_or(self.sys.motion_full);
-                    self.sys.dwell_open = asked.hold_to_open.unwrap_or(self.sys.dwell_open);
                     self.sys.extra_memory = asked.extra_memory.unwrap_or(self.sys.extra_memory);
                     if let Some(level) = asked.crown_level {
                         self.sys.crown_level = level.min(2);
@@ -1256,14 +1256,16 @@ impl IoLocalShell {
                     self.dirty.mark_dirty();
                 }
                 self.push_outbound(ShellOutbound::TellOwnSettings(OwnSettings {
-                    look_around: Some(self.sys.look_around),
+                    look_around: Some(false),
                     motion_full: Some(self.sys.motion_full),
                     crown_level: Some(self.sys.crown_level),
-                    hold_to_open: Some(self.sys.dwell_open),
+                    hold_to_open: Some(false),
                     extra_memory: Some(self.sys.extra_memory),
                     extra_memory_note: self.sys.extra_memory_note,
                     cifre: Some(self.sys.cifre),
                     verso: Some(self.sys.verso),
+                    luce_auto: Some(self.sys.luce_auto as u8),
+                    accanto: Some(self.sys.accanto),
                 }));
             }
             SystemMessage::Gesti(chiesti) => {
@@ -1622,6 +1624,7 @@ impl IoLocalShell {
         }
 
         h.write_u8(self.sys.cifre);
+        h.write_u8(self.sys.accanto);
         let unread_slots = (self.sys.unread_count as usize).min(self.sys.unread_apps.len());
         for i in 0..unread_slots {
             h.write_u8(self.sys.unread_apps[i].to_u8());
@@ -1666,7 +1669,7 @@ impl IoLocalShell {
             return;
         }
         if self.updating {
-            io_local_ui::standby::voce(painter, 0.0, io_local_ui::standby::Segno::Menu(io_local_ui::MenuIcon::Apps), UPDATE_TITLE, UPDATE_LINE);
+            io_local_ui::standby::vuoto(painter, io_local_ui::standby::Segno::Menu(io_local_ui::MenuIcon::Apps), UPDATE_TITLE, UPDATE_LINE);
             return;
         }
         self.sys.words_above = self.words_above();
@@ -2108,9 +2111,6 @@ impl IoLocalShell {
 
     /// Open the dashboard app at one of its views, whatever is in front.
     fn open_dashboard_at(&mut self, view: DashboardView, registry: &mut impl AppRegistry) {
-        if view == DashboardView::Strada && registry.senza_strada() {
-            return self.chiama_assistente(true, registry);
-        }
         // The view is in the snapshot for this one `on_enter` and no longer.
         self.sys.launch_view = Some(view);
         if self.active_app == AppId::Dashboard && self.app_entered && self.power_state == PowerState::Active {
@@ -2322,10 +2322,6 @@ impl IoLocalShell {
     fn process_app_cmds(&mut self, cmds: ShellCmdQueue, registry: &mut impl AppRegistry) {
         for cmd in cmds {
             match cmd {
-                // La strada arriva dal telefono sulla schermata di casa, con la mappa.
-                ShellCmd::OpenApp { app: AppId::Nav, .. } if self.home == Some(AppId::Dashboard) => {
-                    self.open_dashboard_at(DashboardView::Strada, registry);
-                }
                 ShellCmd::OpenApp { app, anchor } => {
                     self.open_app_internal(app, anchor, registry);
                 }
@@ -2419,11 +2415,13 @@ impl IoLocalShell {
                     HardwareSetting::Brightness(val),
                 ));
             }
-            SettingDelta::ToggleLookAround => {
-                self.sys.look_around = !self.sys.look_around;
+            SettingDelta::ToggleLuceAuto => {
+                sync_to_phone = false;
+                self.sys.luce_auto = !self.sys.luce_auto;
             }
-            SettingDelta::ToggleDwellOpen => {
-                self.sys.dwell_open = !self.sys.dwell_open;
+            SettingDelta::SetAccanto(n) => {
+                sync_to_phone = false;
+                self.sys.accanto = n.min(2);
             }
             SettingDelta::ToggleMotion => {
                 self.sys.motion_full = !self.sys.motion_full;

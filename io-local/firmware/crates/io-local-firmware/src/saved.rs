@@ -70,6 +70,7 @@ static SWITCHES: AtomicU8 = AtomicU8::new(0);
 static CROWN: AtomicU8 = AtomicU8::new(1);
 static CIFRE: AtomicU8 = AtomicU8::new(0);
 static VERSO: AtomicU8 = AtomicU8::new(0);
+static HOME: AtomicU8 = AtomicU8::new(0);
 static GESTI: AtomicU32 = AtomicU32::new(0);
 static MENU: Mutex<CriticalSectionRawMutex, RefCell<Option<OrdineMenu>>> = Mutex::new(RefCell::new(None));
 static SAID_REFUSED: AtomicBool = AtomicBool::new(false);
@@ -307,19 +308,26 @@ pub async fn task() {
 const KEY_MOTION: u16 = 5;
 /// Il verso della rotella: un byte, 0 Naturale, 1 Inverso.
 const KEY_VERSO: u16 = 18;
+/// La luce automatica e cosa c'è accanto all'ora, in un byte: il primo bit, e gli altri.
+const KEY_HOME: u16 = 19;
+
+fn home(sys: &SystemSnapshot) -> u8 {
+    sys.luce_auto as u8 | sys.accanto << 1
+}
 
 fn switches(sys: &SystemSnapshot) -> u8 {
-    sys.look_around as u8 | (sys.dwell_open as u8) << 1 | (sys.motion_full as u8) << 2 | (sys.factory_depth as u8) << 3
+    (sys.motion_full as u8) << 2 | (sys.factory_depth as u8) << 3
         | (sys.extra_memory as u8) << 4
 }
 
 /// At the start, before anything is drawn: the saved switches into the shell's settings.
 pub fn load_settings(sys: &mut SystemSnapshot) {
     start();
-    // Each switch as it was saved, or as it comes: look around on, hold to open off, motion full,
-    // factory depth off.
-    sys.look_around = get_bool(key::LOOK_AROUND, sys.look_around);
-    sys.dwell_open = get_bool(key::HOLD_TO_OPEN, sys.dwell_open);
+    // Each switch as it was saved, or as it comes: motion full, factory depth off, luce automatica e il mese accanto all'ora.
+    let casa = get_u8(KEY_HOME, home(sys));
+    (sys.luce_auto, sys.accanto) = (casa & 1 != 0, (casa >> 1).min(2));
+    HOME.store(home(sys), Relaxed);
+    crate::display_care::automatica(sys.luce_auto);
     sys.motion_full = get_bool(KEY_MOTION, sys.motion_full);
     sys.factory_depth = get_bool(key::FACTORY_DEPTH, sys.factory_depth);
     sys.crown_level = get_u8(key::CROWN_LEVEL, sys.crown_level).min(2);
@@ -336,7 +344,9 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     GESTI.store(in_breve(sys), Relaxed);
     let mut voci = [0u8; VOCI_MENU];
     if let Some(quante) = get_bytes(key::MENU, &mut voci) {
-        sys.menu = OrdineMenu::new(&voci[..quante.min(VOCI_MENU)]);
+        let voci = &voci[..quante.min(VOCI_MENU)];
+        // Le file salvate prima avevano sempre la Home, e non sapevano di Notifiche e Traduci: si riparte da quella di serie.
+        sys.menu = if voci.contains(&0) { OrdineMenu::default() } else { OrdineMenu::new(voci) };
     }
     MENU.lock(|m| *m.borrow_mut() = Some(sys.menu));
     CROWN.store(sys.crown_level, Relaxed);
@@ -344,8 +354,8 @@ pub fn load_settings(sys: &mut SystemSnapshot) {
     VERSO.store(sys.verso, Relaxed);
     SWITCHES.store(switches(sys), Relaxed);
     log_println!(
-        "[SAVE] look around {}, hold to open {}, motion full {}, factory depth {}, crown {}, extra memory {}",
-        sys.look_around as u8, sys.dwell_open as u8, sys.motion_full as u8, sys.factory_depth as u8, sys.crown_level, sys.extra_memory as u8
+        "[SAVE] auto light {}, beside the clock {}, motion full {}, factory depth {}, crown {}, extra memory {}",
+        sys.luce_auto as u8, sys.accanto, sys.motion_full as u8, sys.factory_depth as u8, sys.crown_level, sys.extra_memory as u8
     );
 }
 
@@ -358,11 +368,9 @@ fn in_breve(sys: &SystemSnapshot) -> u32 {
 pub fn watch(sys: &SystemSnapshot) {
     let now = switches(sys);
     let was = SWITCHES.swap(now, Relaxed);
-    if (now ^ was) & 1 != 0 {
-        set_bool(key::LOOK_AROUND, sys.look_around);
-    }
-    if (now ^ was) & 2 != 0 {
-        set_bool(key::HOLD_TO_OPEN, sys.dwell_open);
+    if HOME.swap(home(sys), Relaxed) != home(sys) {
+        set_u8(KEY_HOME, home(sys));
+        crate::display_care::automatica(sys.luce_auto);
     }
     if (now ^ was) & 4 != 0 {
         set_bool(KEY_MOTION, sys.motion_full);

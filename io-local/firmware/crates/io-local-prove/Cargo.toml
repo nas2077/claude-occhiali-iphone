@@ -1,0 +1,9 @@
+[package]
+name = "io-local-prove"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+io-local-icons = { workspace = true }
+io-local-ui = { workspace = true }

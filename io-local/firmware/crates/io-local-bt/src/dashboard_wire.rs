@@ -118,7 +118,15 @@ pub const MAX_TIMERS: usize = 3;
 /// Chi risponde quando si chiede qualcosa: `chatgpt`, o altro per Claude. Decide quale logo si disegna.
 pub const FIELD_IA: u8 = 38;
 
-const NAMES: [(&str, u8); 38] = [
+/// I posti fra cui scegliere sul navigatore, divisi dal separatore. Il primo pezzo è quello che si è cercato: vuoto finché
+/// sono quelli di sempre (casa, i preferiti, gli ultimi). «casa␟Casa␟Lavoro», «farmacia␟Farmacia Centrale, 120 m».
+pub const FIELD_NAV_PLACES: u8 = 39;
+/// Con che cosa ci si muove: `bici`, `piedi`, `auto`.
+pub const FIELD_NAV_MEZZO: u8 = 40;
+/// I testi del teleprompter che ci sono sul telefono, i titoli divisi dal separatore, l'ultimo usato per primo.
+pub const FIELD_TESTI: u8 = 41;
+
+const NAMES: [(&str, u8); 41] = [
     ("nextEvent", FIELD_NEXT_EVENT),
     ("weather", FIELD_WEATHER),
     ("nextReminder", FIELD_NEXT_REMINDER),
@@ -157,6 +165,9 @@ const NAMES: [(&str, u8); 38] = [
     ("agentNeeds", FIELD_AGENT_NEEDS),
     ("timers", FIELD_TIMERS),
     ("ia", FIELD_IA),
+    ("navPlaces", FIELD_NAV_PLACES),
+    ("navMezzo", FIELD_NAV_MEZZO),
+    ("texts", FIELD_TESTI),
 ];
 
 pub fn field_id(name: &str) -> Option<u8> {

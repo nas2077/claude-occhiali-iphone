@@ -259,11 +259,9 @@ version = "0.1.0"
 dependencies = [
  "heapless",
  "io-local-anim",
+ "io-local-app-dashboard",
  "io-local-app-sdk",
- "io-local-icons",
- "io-local-protocol",
  "io-local-ui",
- "libm",
 ]
 
 [[package]]
@@ -272,8 +270,8 @@ version = "0.1.0"
 dependencies = [
  "heapless",
  "io-local-anim",
+ "io-local-app-dashboard",
  "io-local-app-sdk",
- "io-local-icons",
  "io-local-protocol",
  "io-local-ui",
  "libm",

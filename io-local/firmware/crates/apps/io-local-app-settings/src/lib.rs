@@ -2,20 +2,15 @@
 #![forbid(unsafe_code)]
 //! Settings (`AppId::Settings`): a list of large rows in the manner of the app menu.
 //!
-//! - A roller: the chosen row stands in the middle, large, with its value under it; its neighbours
-//!   wait above and below. An open value takes the lens and the row's name steps up over it.
-//! - Rows are chosen by the pitch of the head (4 degrees a row, a dead zone of 1 degree, the
-//!   same hysteresis as the menu and, as there, two rows at most from where the head last
-//!   rested: [`io_local_app_sdk::tilt`]) and by steps of the crown.
-//! - A press flips a switch at once, and opens a value that has more than two settings: while
-//!   it is open the crown's steps change it, the head moves nothing, and a press closes it.
-//! - Nothing opens or changes by resting on it, and a nod does nothing.
+//! - Un elenco: la riga scelta sta in mezzo ed è accesa, ogni riga ha a destra il suo valore.
+//! - La rotella muove la scelta; un clic cambia subito un interruttore, e apre un valore che ha più di due posizioni: finché
+//!   è aperto la rotella cambia quello, e un altro clic lo chiude.
+//! - La testa non muove niente, e niente si apre o si cambia da solo.
 
 use core::fmt::Write as _;
 
 use heapless::String;
 use io_local_anim::DefaultAnimBank;
-use io_local_app_sdk::tilt::{TiltConfig, TiltSelect};
 use io_local_app_sdk::{
     AppCapabilities, AppId, AppInput, IoLocalApp, SettingDelta, ShellCmd, ShellCmdQueue,
     SystemSnapshot,
@@ -30,10 +25,6 @@ use io_local_ui::{
 /// How many rows the list has.
 pub const SETTINGS_COUNT: usize = 13;
 
-/// Degrees of pitch from one row to the next, the slack round each row's middle, and how many
-/// rows the head reaches from where it last rested (eleven rows are 40 degrees: too far).
-pub const LIST: TiltConfig = TiltConfig { deg_per_item: 4.0, dead_deg: 1.0, reach: 2 };
-
 /// Brightness for each step of the crown while its value is open (`15..=255`).
 pub const BRIGHTNESS_CROWN_STEP: i16 = 15;
 
@@ -44,24 +35,24 @@ pub const BRIGHTNESS_CROWN_STEP: i16 = 15;
 pub enum SettingRow {
     /// Panel brightness, `0..=100 %`.
     Brightness = 0,
+    /// La luce segue quella che c'è intorno.
+    LuceAuto = 1,
+    /// Con quale disegno si scrivono i numeri dell'ora.
+    Cifre = 2,
+    /// Cosa c'è a destra dell'ora sulla Home.
+    Accanto = 3,
     /// How far away the picture is focused: 1.5, 2.5 or 5 m.
-    DistancePreset = 1,
+    DistancePreset = 4,
     /// Cosa accende lo schermo, oltre a un clic.
-    WakeMode = 2,
-    /// Con quale disegno si scrivono i numeri.
-    Cifre = 3,
+    WakeMode = 5,
     /// Completo: le cose scivolano; Ridotto: cambiano e basta.
-    Motion = 4,
+    Motion = 6,
     /// Da che parte gira la rotella.
-    Verso = 5,
+    Verso = 7,
     /// How far the crown is turned for one step: Light, Medium or Firm.
-    CrownFeel = 6,
+    CrownFeel = 8,
     /// How light a tap on the temple counts.
-    TapSensitivity = 7,
-    /// Turning the head on the resting dashboard shows what is beside it.
-    LookAround = 8,
-    /// Resting the head on an item of the app menu opens it.
-    HoldToOpen = 9,
+    TapSensitivity = 9,
     /// "Memoria extra": its clock is kept on, at a small cost.
     ExtraMemory = 10,
     /// Batteries and link.
@@ -87,15 +78,15 @@ pub enum RowKind {
 impl SettingRow {
     pub const ALL: [Self; SETTINGS_COUNT] = [
         Self::Brightness,
+        Self::LuceAuto,
+        Self::Cifre,
+        Self::Accanto,
         Self::DistancePreset,
         Self::WakeMode,
-        Self::Cifre,
         Self::Motion,
         Self::Verso,
         Self::CrownFeel,
         Self::TapSensitivity,
-        Self::LookAround,
-        Self::HoldToOpen,
         Self::ExtraMemory,
         Self::AboutSystem,
         Self::StockRollback,
@@ -117,13 +108,13 @@ impl SettingRow {
             Self::Brightness => "Luce",
             Self::DistancePreset => "Distanza",
             Self::WakeMode => "Accensione",
-            Self::Cifre => "Numeri",
+            Self::Cifre => "Orologio",
             Self::Motion => "Movimento",
             Self::Verso => "Verso",
             Self::CrownFeel => "Scatto",
             Self::TapSensitivity => "Tocco",
-            Self::LookAround => "Guardati intorno",
-            Self::HoldToOpen => "Apri quando mi fermo",
+            Self::LuceAuto => "Luce automatica",
+            Self::Accanto => "Accanto all’ora",
             Self::ExtraMemory => "Memoria extra",
             Self::AboutSystem => "Informazioni",
             Self::StockRollback => "Torna a RayNeo",
@@ -135,14 +126,14 @@ impl SettingRow {
         match self {
             Self::Brightness => MenuIcon::Brightness,
             Self::DistancePreset => MenuIcon::Focus,
-            Self::WakeMode => MenuIcon::Wake,
+            Self::WakeMode => MenuIcon::Quiet,
             Self::Cifre => MenuIcon::Dashboard,
             Self::Motion => MenuIcon::Motion,
             Self::Verso => MenuIcon::Parallax,
             Self::CrownFeel => MenuIcon::Settings,
             Self::TapSensitivity => MenuIcon::Tap,
-            Self::LookAround => MenuIcon::LookAround,
-            Self::HoldToOpen => MenuIcon::Hold,
+            Self::LuceAuto => MenuIcon::Wake,
+            Self::Accanto => MenuIcon::Day,
             Self::ExtraMemory => MenuIcon::Apps,
             Self::AboutSystem => MenuIcon::About,
             Self::StockRollback => MenuIcon::RollBack,
@@ -152,8 +143,8 @@ impl SettingRow {
     #[inline]
     pub const fn kind(self) -> RowKind {
         match self {
-            Self::LookAround | Self::HoldToOpen | Self::Motion | Self::Verso | Self::ExtraMemory => RowKind::Switch,
-            Self::Brightness | Self::DistancePreset | Self::TapSensitivity | Self::WakeMode | Self::Cifre | Self::CrownFeel => RowKind::Value,
+            Self::LuceAuto | Self::Motion | Self::Verso | Self::ExtraMemory => RowKind::Switch,
+            Self::Brightness | Self::DistancePreset | Self::TapSensitivity | Self::WakeMode | Self::Cifre | Self::Accanto | Self::CrownFeel => RowKind::Value,
             Self::AboutSystem | Self::StockRollback => RowKind::Other,
         }
     }
@@ -170,10 +161,10 @@ impl SettingRow {
 /// See the crate.
 #[derive(Debug, Clone)]
 pub struct SettingsApp {
-    tilt: TiltSelect,
+    scelta: u8,
     /// The chosen row's value is open for the crown.
     editing: bool,
-    /// Dove sta il rullo: segue la testa e gli scatti.
+    /// Dove sta il rullo: segue gli scatti.
     rullo: Rullo,
     /// Roll Back's two choices are open: Cancel, which is chosen as they open, and Roll back.
     rollback_armed: bool,
@@ -208,7 +199,7 @@ pub const ROLLBACK_IDLE_S: f32 = 8.0;
 impl SettingsApp {
     pub const fn new() -> Self {
         Self {
-            tilt: TiltSelect::new(LIST),
+            scelta: 0,
             editing: false,
             rullo: Rullo::at(0.0),
             rollback_armed: false,
@@ -225,12 +216,12 @@ impl SettingsApp {
 
     #[inline]
     pub const fn selected_index(&self) -> usize {
-        self.tilt.selected() as usize
+        self.scelta as usize
     }
 
     #[inline]
     pub const fn selected_row(&self) -> SettingRow {
-        SettingRow::ALL[self.tilt.selected() as usize]
+        SettingRow::ALL[self.scelta as usize]
     }
 
     /// The chosen row's value is open: the crown's steps change it.
@@ -262,15 +253,21 @@ impl SettingsApp {
         self.about_show_ble
     }
 
-    /// The pitch model behind the list.
-    pub const fn tilt(&self) -> &TiltSelect {
-        &self.tilt
-    }
-
     /// Choose `row`, as steps of the crown would.
     pub fn select_row(&mut self, row: SettingRow) {
-        let moved = self.tilt.step(row.index() as i32 - self.selected_index() as i32);
-        self.chose(moved);
+        self.muovi(row.index() as i32 - self.selected_index() as i32);
+    }
+
+    /// Scatti della rotella: l'elenco ha una cima e un fondo, e lì cede e torna.
+    fn muovi(&mut self, scatti: i32) {
+        let voluta = (self.scelta as i32 + scatti).clamp(0, SETTINGS_COUNT as i32 - 1) as u8;
+        if voluta == self.scelta {
+            return self.rullo.tira(scatti > 0, 0.12);
+        }
+        self.scelta = voluta;
+        self.rullo.vai(voluta as f32);
+        self.cancel_rollback();
+        self.editing = false;
     }
 
     pub fn format_about_summary(sys: &SystemSnapshot, out: &mut String<80>) {
@@ -301,7 +298,7 @@ impl SettingsApp {
     pub fn sync_snapshot(&mut self, sys: &SystemSnapshot) {
         let mut segno = StateHasher::new();
         for n in [
-            sys.wake_mode.to_u8(), sys.distance_preset, sys.brightness, sys.tap_sensitivity, sys.look_around as u8, sys.dwell_open as u8,
+            sys.wake_mode.to_u8(), sys.distance_preset, sys.brightness, sys.tap_sensitivity, sys.luce_auto as u8, sys.accanto,
             sys.motion_full as u8, sys.crown_level, sys.verso, sys.cifre, sys.extra_memory as u8, sys.extra_memory_note,
             sys.ble_connected as u8, sys.battery_left_pct, sys.battery_right_pct, sys.compass_set_up as u8, sys.compass_true as u8,
         ] {
@@ -314,15 +311,8 @@ impl SettingsApp {
         self.shown = segno.finish();
     }
 
-    fn chose(&mut self, moved: bool) {
-        if moved {
-            self.cancel_rollback();
-            self.editing = false;
-        }
-    }
-
     fn easing(&self) -> bool {
-        self.rullo.muove() || self.tilt.position() != self.rullo.verso() || self.apre.wants_frame(self.now)
+        self.rullo.muove() || self.apre.wants_frame(self.now)
     }
 
     /// Steps of the crown on a row whose value is open.
@@ -343,6 +333,10 @@ impl SettingsApp {
             SettingRow::Cifre => {
                 let next = (sys.cifre as i16).saturating_add(delta).clamp(0, 2) as u8;
                 (next != sys.cifre).then_some(SettingDelta::SetCifre(next))
+            }
+            SettingRow::Accanto => {
+                let next = (sys.accanto as i16).saturating_add(delta).clamp(0, 2) as u8;
+                (next != sys.accanto).then_some(SettingDelta::SetAccanto(next))
             }
             SettingRow::CrownFeel => {
                 let next = (sys.crown_level as i16).saturating_add(delta).clamp(0, 2) as u8;
@@ -375,9 +369,8 @@ impl SettingsApp {
     fn press(&mut self, cmds: &mut ShellCmdQueue) {
         self.before = (self.editing, self.rollback_armed, self.rollback_chosen, self.about_show_ble);
         let setting = match self.selected_row() {
-            SettingRow::LookAround => Some(SettingDelta::ToggleLookAround),
+            SettingRow::LuceAuto => Some(SettingDelta::ToggleLuceAuto),
             SettingRow::Verso => Some(SettingDelta::ToggleVerso),
-            SettingRow::HoldToOpen => Some(SettingDelta::ToggleDwellOpen),
             SettingRow::Motion => Some(SettingDelta::ToggleMotion),
             SettingRow::ExtraMemory => Some(SettingDelta::ToggleExtraMemory),
             SettingRow::AboutSystem => {
@@ -389,14 +382,12 @@ impl SettingsApp {
                 self.rollback_armed = true;
                 self.rollback_chosen = false;
                 self.rollback_idle_s = 0.0;
-                self.tilt.let_go();
                 None
             }
             SettingRow::StockRollback => {
                 // The second does it only if the crown was turned to "Roll back" in between.
                 let chosen = self.rollback_chosen;
                 self.cancel_rollback();
-                self.tilt.let_go();
                 chosen.then_some(SettingDelta::RequestStockRollback)
             }
             SettingRow::Brightness
@@ -404,10 +395,9 @@ impl SettingsApp {
             | SettingRow::TapSensitivity
             | SettingRow::WakeMode
             | SettingRow::Cifre
+            | SettingRow::Accanto
             | SettingRow::CrownFeel => {
                 self.editing = !self.editing;
-                // The head was free to move while the value was open: start from where it is.
-                self.tilt.let_go();
                 None
             }
         };
@@ -435,11 +425,11 @@ impl SettingsApp {
             // Poco sensibile vuol dire che il tocco dev'essere deciso.
             SettingRow::TapSensitivity => ["Deciso", "Medio", "Leggero"][sys.tap_sensitivity.min(2) as usize],
             SettingRow::CrownFeel => ["Leggero", "Medio", "Duro"][sys.crown_level.min(2) as usize],
-            SettingRow::Cifre => ["Alti", "Pieni", "Tondi"][sys.cifre.min(2) as usize],
+            SettingRow::Cifre => ["Sottile", "Pieno", "Tondo"][sys.cifre.min(2) as usize],
             SettingRow::Verso => ["Naturale", "Inverso"][sys.verso.min(1) as usize],
             SettingRow::WakeMode => sys.accensione(),
-            SettingRow::LookAround => on_off(sys.look_around),
-            SettingRow::HoldToOpen => on_off(sys.dwell_open),
+            SettingRow::LuceAuto => on_off(sys.luce_auto),
+            SettingRow::Accanto => ["Il mese", "Gli impegni", "Niente"][sys.accanto.min(2) as usize],
             SettingRow::ExtraMemory if sys.extra_memory && sys.extra_memory_note >= 16 => "Non c'è",
             SettingRow::ExtraMemory => on_off(sys.extra_memory),
             SettingRow::Motion => {
@@ -461,7 +451,7 @@ impl IoLocalApp for SettingsApp {
     fn capabilities(&self) -> AppCapabilities {
         AppCapabilities {
             imu_pointer: false,
-            uses_imu_spatial: true,
+            uses_imu_spatial: false,
             // While Roll Back's choices are open the app is looked in on, so that they close
             // by themselves on time.
             continuous_render: self.easing() || self.rollback_armed,
@@ -483,10 +473,7 @@ impl IoLocalApp for SettingsApp {
 
     fn on_enter(&mut self, sys: &SystemSnapshot) {
         self.sync_snapshot(sys);
-        // The row last chosen is kept; where the head is now is its middle.
-        let at = self.tilt.selected();
-        self.tilt.open(SETTINGS_COUNT as u8, at);
-        self.rullo.metti(at as f32);
+        self.rullo.metti(self.scelta as f32);
         self.apre.snap(0.0);
         self.editing = false;
         self.cancel_rollback();
@@ -514,23 +501,10 @@ impl IoLocalApp for SettingsApp {
                 } else if self.editing {
                     self.adjust(self.selected_row(), steps, sys, cmds);
                 } else {
-                    let moved = self.tilt.step(i32::from(steps));
-                    self.chose(moved);
-                    if !moved {
-                        self.rullo.tira(steps > 0, 0.12);
-                    }
+                    self.muovi(i32::from(steps));
                 }
             }
             AppInput::CrownPress | AppInput::TempleTap => self.press(cmds),
-            AppInput::ImuMotion { pitch_deg, pitch_rate_dps, .. } => {
-                if self.editing || self.rollback_armed || sys.hold_still {
-                    self.tilt.let_go();
-                    return;
-                }
-                // The sensor's pitch grows upward; the rows run downward.
-                let moved = self.tilt.motion(-pitch_deg, -pitch_rate_dps, pitch_rate_dps);
-                self.chose(moved);
-            }
             _ => {}
         }
     }
@@ -558,26 +532,22 @@ impl IoLocalApp for SettingsApp {
         let whole = self.part_ms as u32;
         self.part_ms -= whole as f32;
         self.now += whole as Ms;
-        let moved = self.tilt.tick(dt_s);
-        self.chose(moved);
         let aperta = if self.editing || self.rollback_armed { 1.0 } else { 0.0 };
         if self.apre.target() != aperta {
             self.apre.set(self.now, aperta, policy);
         }
-        self.rullo.vai(self.tilt.position());
         self.rullo.passa(dt_s, policy);
     }
 
     fn state_hash(&self, hasher: &mut StateHasher) {
         hasher.write_u8(AppId::Settings.as_u8());
-        hasher.write_u8(self.tilt.selected());
+        hasher.write_u8(self.scelta);
         hasher.write_f32_quantized(self.rullo.dove(), 0.004);
         hasher.write_f32_quantized(self.apre.value(self.now), 0.01);
         hasher.write_bool(self.editing);
         hasher.write_bool(self.rollback_armed);
         hasher.write_bool(self.rollback_chosen);
         hasher.write_bool(self.about_show_ble);
-        hasher.write_bool(self.tilt.walking());
         hasher.write_u64(self.shown);
     }
 
@@ -599,20 +569,19 @@ impl IoLocalApp for SettingsApp {
         for row in SettingRow::ALL {
             let d = row.index() as f32 - self.rullo.dove();
             let on = row == chosen;
-            if libm::fabsf(d) > 1.7 || (on && apre > 0.002) {
+            if libm::fabsf(d) > 2.4 || (on && apre > 0.002) {
                 continue;
             }
-            let mut about = String::<80>::new();
-            let under = match row {
-                _ if !on => "",
-                _ if self.tilt.walking() => "Cammini: usa la rotella",
-                SettingRow::AboutSystem if self.about_show_ble => {
-                    Self::format_about_summary(sys, &mut about);
-                    about.as_str()
-                }
-                _ => value.as_str(),
-            };
-            painter.with_opacity(1.0 - apre, |p| standby::voce(p, d, standby::Segno::Menu(row.icon()), row.label(), under));
+            // Ogni riga dice già com'è: per saperlo non serve arrivarci.
+            let mut suo = String::<24>::new();
+            self.value(row, sys, &mut suo);
+            if on && row == SettingRow::AboutSystem && self.about_show_ble {
+                let mut about = String::<80>::new();
+                Self::format_about_summary(sys, &mut about);
+                standby::voce(painter, d, standby::Segno::Menu(row.icon()), &about, &suo);
+                continue;
+            }
+            painter.with_opacity(1.0 - apre, |p| standby::voce(p, d, standby::Segno::Menu(row.icon()), row.label(), &suo));
         }
         if apre > 0.002 {
             let cede = self.rullo.dove() - self.rullo.verso();
@@ -625,16 +594,16 @@ impl SettingsApp {
     /// Tornare al sistema di RayNeo: la domanda, e le due risposte in fila. Quella scelta è piena e sottolineata.
     fn draw_ritorno<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, apre: f32) {
         painter.with_opacity(apre, |p| {
-            draw_menu_icon(p, MenuIcon::RollBack, 66.0, standby::MID_Y, 80.0, 6.0, standby::PIENA, 255);
-            standby::riga(p, "Torni al sistema di RayNeo?", 134.0, 58.0, 30.0, 388.0, standby::MEDIA, TextAlign::Left);
-            let mut x = 134.0;
+            draw_menu_icon(p, MenuIcon::RollBack, standby::SEGNO_X, 70.0, 28.0, 2.6, standby::PIENA, 255);
+            standby::riga(p, "Torni al sistema di RayNeo?", standby::PAROLE_X, 82.0, standby::NORMALE, 440.0, standby::PIENA, TextAlign::Left);
+            let mut x = standby::PAROLE_X;
             for (parola, scelta) in [("Annulla", !self.rollback_chosen), ("Torna", self.rollback_chosen)] {
                 let luce = if scelta { standby::PIENA } else { standby::LIEVE };
-                let largo = standby::riga(p, parola, x, 148.0, 58.0, 240.0, luce, TextAlign::Left);
+                let largo = standby::riga(p, parola, x, 140.0, standby::NORMALE, 200.0, luce, TextAlign::Left);
                 if scelta {
-                    p.fill_rect(RectF::new(x, 164.0, largo, 5.0), 2.5, standby::PIENA, 255);
+                    p.fill_rect(RectF::new(x, 150.0, largo, 3.0), 1.5, standby::PIENA, 255);
                 }
-                x += largo + 36.0;
+                x += largo + 40.0;
             }
         });
     }

@@ -206,11 +206,6 @@ pub(crate) fn is_home() -> bool {
     layout().is_some_and(|layout| previewing() || board().nav().is_empty() || layout.page(0).is_some_and(|page| layout.follows_route(page)))
 }
 
-/// Whether the dashboard in use has a page of its own to the left (1) or right (2).
-pub(crate) fn has_page(which: u8) -> bool {
-    !previewing() && layout().is_some_and(|layout| layout.page(which).is_some())
-}
-
 /// Tells the widgets of a page that show something now: each one's place on the page, itself,
 /// and whether it is the page's one urgent thing.
 fn each(layout: &Layout<'_>, which: u8, facts: &Facts<'_>, mut tell: impl FnMut(usize, &Widget, Option<bool>)) {

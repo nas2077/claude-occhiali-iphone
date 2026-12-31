@@ -50,10 +50,10 @@ pub fn own_card_toast(title: &str, words: &str, ttl_ms: u16) -> NotificationToas
     }
 }
 
-/// Logical pixel pitch for each 1-bit pixel of a 16×16 monochrome app icon (`16 × 2.25 = 36 px`).
-pub const TOAST_ICON_PIXEL_PITCH: f32 = 2.25;
+/// Logical pixel pitch for each 1-bit pixel of a 16×16 monochrome app icon (`16 × 1.5 = 24 px`).
+pub const TOAST_ICON_PIXEL_PITCH: f32 = 1.5;
 /// Dove sta il segno di chi scrive, uguale alla pagina delle notifiche.
-const SEGNO: (f32, f32, f32) = (standby::LEFT + 17.0, 36.0, 38.0);
+const SEGNO: (f32, f32, f32) = standby::SEGNO_MESSAGGIO;
 
 /// Side length (in source pixels) of an incoming 1-bit monochrome app icon bitmap.
 const TOAST_ICON_GRID: usize = 16;
@@ -312,7 +312,7 @@ impl ToastOverlay {
                 // An app the glasses know by sight keeps its own mark.
                 p.draw_icon(notify_kind_icon(toast.app), x, y, largo, 0.0, tier::PEAK, 255);
             } else {
-                stroke::draw_glyph_stroked(p, icon, x, y, largo, 3.4, tier::PEAK);
+                stroke::draw_glyph_stroked(p, icon, x, y, largo, 2.4, tier::PEAK);
             }
             standby::messaggio(p, label, "", words);
         });

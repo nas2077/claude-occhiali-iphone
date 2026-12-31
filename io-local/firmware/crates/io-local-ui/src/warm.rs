@@ -8,10 +8,10 @@
 
 /// The text sizes of the system: captions, body and titles.
 pub const SIZES: [u8; 3] = [19, 16, 22];
-/// Prima di tutte, le lettere del rullo (menu, elenchi, impostazioni) alla misura delle voci che non sono al centro: al
+/// Prima di tutte, le lettere del rullo (menu, elenchi, impostazioni) alla loro misura: al
 /// primo scatto della corona ne entrano una decina in un colpo. Stanno in uno scaffale solo del foglio delle lettere
 /// piccole, che ha posto per gli altri.
-pub const ROLL_H: f32 = 30.0;
+pub const ROLL_H: f32 = crate::standby::NORMALE;
 const ROLL: &[u8] = b"aeiorntlscumpgdvzbHILMNAC";
 
 const FIRST: u8 = b'!';

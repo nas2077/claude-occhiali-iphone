@@ -1421,7 +1421,6 @@ fn main() {
                     continue;
                 }
                 let dashboard = apps.dashboard();
-                let screen = dashboard.compose(shell.system(), &|text: &str| text.chars().count() as f32 * 8.0);
                 let mut text = format!("{:?} {:?}", app, dashboard.view());
                 // While a route is running the resting dashboard is the driving screen.
                 let board = io_local_app_dashboard::board();
@@ -1458,19 +1457,18 @@ fn main() {
                         home.rows.iter().map(|row| format!("{} ({})", row.text, row.when)).collect::<Vec<_>>().join("; "),
                     ));
                 }
-                // A timer counting down, and the banner of one that has run out.
-                if !screen.timer.is_empty() {
-                    text.push_str(&format!(" timer={}", screen.timer));
-                }
                 if let Some(toast) = shell.toast().active_toast().filter(|_| shell.toast().is_presenting()) {
                     text.push_str(&format!(" banner={}|{}", toast.sender, toast.preview));
                 }
-                text.push_str(&format!("\n{}\n", screen.header));
-                for line in &screen.lines {
-                    text.push_str(&line.text);
+                // Quello che si legge sulla lente, una riga per riga, dall'alto.
+                let foglio = io_local_prove::Foglio::di(|p| {
+                    shell.render_eye(p, 0.0, &mut apps);
+                    shell.finish_frame(&apps);
+                });
+                for riga in foglio.righe() {
                     text.push('\n');
+                    text.push_str(&riga);
                 }
-                text.push_str(&screen.footer);
                 writeln!(out, "S {}", hex(text.as_bytes())).unwrap();
             }
             "M" => {

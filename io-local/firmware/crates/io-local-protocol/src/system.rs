@@ -12,7 +12,7 @@
 //! - `0x04`: [`HandoffCmd`] (Phone -> Glasses, 3 bytes total)
 //! - `0x05`: [`GlassesStatus`] (Glasses -> Phone, 10 bytes total)
 //! - `0x06`: explicit settings read, answered with [`SettingsSync`]
-//! - `0x07`: [`OwnSettings`] (Phone <-> Glasses, 9 bytes): the settings the glasses keep
+//! - `0x07`: [`OwnSettings`] (Phone <-> Glasses, 13 bytes): the settings the glasses keep
 //!   themselves. Every one from the phone is answered with all of them as they then stand
 //! - `0x08`: [`Gesti`] (Phone <-> Glasses, 8 bytes): what the crown and the temple do. Answered whole, like `0x07`
 //! - `0x0A`: [`OrdineMenu`] (Phone <-> Glasses, 4 to 15 bytes): which apps the menu has, and in what order
@@ -44,7 +44,7 @@ pub const PAROLA_ORIGINALE: [u8; 3] = *b"RN!";
 
 /// What the third byte of [`OwnSettings`] says: which settings there are. A later one adds its
 /// own after these and raises this; these stay where they are.
-pub const OWN_SETTINGS_REVISION: u8 = 3;
+pub const OWN_SETTINGS_REVISION: u8 = 4;
 
 /// In [`OwnSettings`], a setting that is left as it is.
 const LEAVE: u8 = 0xFF;
@@ -136,6 +136,10 @@ pub struct OwnSettings {
     pub cifre: Option<u8>,
     /// Il verso della rotella: 0 Naturale, 1 Inverso. Dalla revisione 3.
     pub verso: Option<u8>,
+    /// La luce automatica: 0 no, 1 sì. Dalla revisione 4.
+    pub luce_auto: Option<u8>,
+    /// Cosa c'è accanto all'ora: 0 il mese, 1 gli impegni, 2 niente. Dalla revisione 4.
+    pub accanto: Option<u8>,
 }
 
 /// Quello che un gesto fa, scelto nell'app. I numeri sono sul filo e nella memoria degli occhiali: non cambiano mai.
@@ -196,9 +200,10 @@ impl Azione {
 }
 
 /// Quante voci si possono mettere nella fila delle app: i loro numeri vanno da 0 a questo meno uno.
-/// 0 Home, 1 Da fare, 2 Dal vivo, 3 Agenti, 4 Giornata, 5 Navigatore, 6 Testi, 7 App, 8 Impostazioni, 9 Claude, 10 Traduci.
-pub const VOCI_MENU: usize = 11;
-const VOCE_HOME: u8 = 0;
+/// 1 Da fare, 2 Life Log, 4 Calendario, 5 Navigatore, 6 Teleprompter, 7 App, 8 Impostazioni, 10 Traduci, 11 Notifiche.
+/// Non si usano più 0 (la Home, dove si torna tenendo premuto), 3 (gli agenti) e 9 (Claude, che risponde sopra a tutto).
+pub const VOCI_MENU: usize = 12;
+const VOCI_TOLTE: [u8; 3] = [0, 3, 9];
 const VOCE_IMPOSTAZIONI: u8 = 8;
 
 /// La fila delle app scelta sul telefono (`tag = 0x0A`). Vuota: com'è di serie.
@@ -209,13 +214,12 @@ pub struct OrdineMenu {
 }
 
 impl OrdineMenu {
-    /// Tiene le voci che esistono, una volta sola. Home resta la prima e Impostazioni l'ultima: da lì si torna sempre indietro.
+    /// Tiene le voci che esistono, una volta sola. Impostazioni resta l'ultima: da lì si rimette tutto a posto.
     pub fn new(chieste: &[u8]) -> Self {
         let mut ordine = Self::default();
         if chieste.is_empty() {
             return ordine;
         }
-        ordine.metti(VOCE_HOME);
         for &voce in chieste {
             if voce != VOCE_IMPOSTAZIONI {
                 ordine.metti(voce);
@@ -226,7 +230,7 @@ impl OrdineMenu {
     }
 
     fn metti(&mut self, voce: u8) {
-        if (voce as usize) < VOCI_MENU && !self.voci().contains(&voce) {
+        if (voce as usize) < VOCI_MENU && !VOCI_TOLTE.contains(&voce) && !self.voci().contains(&voce) {
             self.voci[self.quante as usize] = voce;
             self.quante += 1;
         }
@@ -363,6 +367,8 @@ impl SystemMessage {
                 w.write_u8(m.extra_memory_note)?;
                 w.write_u8(m.cifre.unwrap_or(LEAVE))?;
                 w.write_u8(m.verso.unwrap_or(LEAVE))?;
+                w.write_u8(m.luce_auto.unwrap_or(LEAVE))?;
+                w.write_u8(m.accanto.unwrap_or(LEAVE))?;
             }
             Self::Gesti(g) => {
                 w.write_u8(TAG_GESTI)?;
@@ -492,7 +498,7 @@ impl SystemMessage {
                     ..OwnSettings::default()
                 };
                 own.extra_memory_note = r.read_u8()?;
-                for (da, fino, dove) in [(2, 2, &mut own.cifre), (3, 1, &mut own.verso)] {
+                for (da, fino, dove) in [(2, 2, &mut own.cifre), (3, 1, &mut own.verso), (4, 1, &mut own.luce_auto), (4, 2, &mut own.accanto)] {
                     if revision >= da {
                         *dove = match r.read_u8()? {
                             LEAVE => None,

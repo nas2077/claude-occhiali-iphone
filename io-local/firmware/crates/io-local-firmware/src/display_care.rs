@@ -23,7 +23,12 @@ use io_local_sensors::{SensorHub, SensorTelemetry, auto_brightness};
 use io_local_storage::NorFlash;
 
 /// The display follows the light. Off: the display stays at the chosen level, as it always has.
-pub const AUTO_BRIGHTNESS: bool = true;
+static AUTOMATICA: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
+
+/// La luce segue quella che c'è intorno, o resta dov'è stata messa.
+pub fn automatica(si: bool) {
+    AUTOMATICA.store(si, Relaxed);
+}
 /// The panels' temperature is read while the display is on (stock reads it once a minute).
 pub const PANEL_HEAT_WATCH: bool = true;
 /// Stock does not read a panel's temperature until it has been on this long.
@@ -101,7 +106,7 @@ impl Light {
             } else {
                 "no factory record"
             },
-            if AUTO_BRIGHTNESS { "on" } else { "off" }
+            if AUTOMATICA.load(Relaxed) { "on" } else { "off" }
         );
         let level = CHOSEN.load(Relaxed);
         Self { smoothed: level as f32, last_level: level, was_on: false, said_ms: 0 }
@@ -133,8 +138,12 @@ impl Light {
                 target
             );
         }
-        if !AUTO_BRIGHTNESS {
-            return None;
+        if !AUTOMATICA.load(Relaxed) {
+            // Appena spenta, si torna al livello scelto.
+            self.smoothed = chosen as f32;
+            let torna = self.last_level != chosen;
+            self.last_level = chosen;
+            return torna.then_some(chosen);
         }
         // A quarter of the way each reading: a few seconds from one level to another.
         self.smoothed += 0.25 * (target as f32 - self.smoothed);

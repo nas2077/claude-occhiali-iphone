@@ -11,7 +11,11 @@ use io_local_ui::grande::{self, Lettera, Penna};
 /// tutta la pagina a stringersi si copiano le stesse, strette anche loro.
 pub const ATLANTE_H: f32 = 42.0;
 
-const QUANTE: usize = 192;
+const QUANTE: usize = 240;
+/// Le caselle per trovare subito una lettera pronta: il doppio abbondante delle lettere, così il posto giusto è quasi sempre
+/// il primo. Prima si ripassava tutto l'elenco a ogni lettera, due volte a fotogramma: era una delle cause degli scatti.
+const CASELLE: usize = 512;
+const _: () = assert!(CASELLE.is_power_of_two() && QUANTE < 255 && CASELLE >= QUANTE * 2);
 
 /// Una lettera pronta: dove sta, e dove va rispetto al suo angolo in basso a sinistra.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,6 +35,8 @@ pub struct Lettere<const W: usize, const H: usize> {
     punti: [[u8; W]; H],
     pronte: [Pronta; QUANTE],
     quante: usize,
+    /// Per ogni casella il numero della lettera più uno, o zero.
+    caselle: [u8; CASELLE],
     /// Lo scaffale aperto: da che altezza, quanto è alto, e fin dove è pieno.
     alto: usize,
     spesso: usize,
@@ -85,7 +91,7 @@ impl Penna for InPunti<'_> {
 impl<const W: usize, const H: usize> Lettere<W, H> {
     pub const fn new() -> Self {
         const VUOTA: Pronta = Pronta { chiave: 0, x: 0, y: 0, w: 0, h: 0, sx: 0, su: 0 };
-        Self { punti: [[0; W]; H], pronte: [VUOTA; QUANTE], quante: 0, alto: 0, spesso: 0, pieno: 0, esaurito: false }
+        Self { punti: [[0; W]; H], pronte: [VUOTA; QUANTE], quante: 0, caselle: [0; CASELLE], alto: 0, spesso: 0, pieno: 0, esaurito: false }
     }
 
     pub fn punti(&self) -> &[u8] {
@@ -101,6 +107,7 @@ impl<const W: usize, const H: usize> Lettere<W, H> {
     pub fn nuovo_fotogramma(&mut self) {
         if self.esaurito {
             self.punti.as_flattened_mut().fill(0);
+            self.caselle.fill(0);
             (self.quante, self.alto, self.spesso, self.pieno, self.esaurito) = (0, 0, 0, 0, false);
         }
     }
@@ -123,8 +130,12 @@ impl<const W: usize, const H: usize> Lettere<W, H> {
     /// La lettera pronta, disegnandola se è la prima volta. `None` quando non c'è posto.
     pub fn prendi(&mut self, lettera: Lettera, h: f32, scratch: &mut RasterScratch) -> Option<Pronta> {
         let chiave = (lettera.segno() as u32) << 8 | libm::roundf(h) as u32;
-        if let Some(pronta) = self.pronte[..self.quante].iter().find(|pronta| pronta.chiave == chiave) {
-            return Some(*pronta);
+        let mut casella = (chiave.wrapping_mul(0x9e37_79b1) >> 23) as usize % CASELLE;
+        while let Some(n) = (self.caselle[casella] as usize).checked_sub(1) {
+            if self.pronte[n].chiave == chiave {
+                return Some(self.pronte[n]);
+            }
+            casella = (casella + 1) % CASELLE;
         }
         if self.quante == QUANTE || self.esaurito {
             self.esaurito = true;
@@ -157,6 +168,7 @@ impl<const W: usize, const H: usize> Lettere<W, H> {
         }
         self.pronte[self.quante] = pronta;
         self.quante += 1;
+        self.caselle[casella] = self.quante as u8;
         Some(pronta)
     }
 }

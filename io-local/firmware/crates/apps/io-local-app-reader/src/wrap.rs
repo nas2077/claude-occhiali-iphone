@@ -1,13 +1,8 @@
-//! Zero-allocation UTF-8 CJK-aware line wrapper producing fixed-capacity byte-offset spans.
-//!
-//! Supports both fast estimated metrics (available immediately on `no_std` state updates
-//! before a [`RenderBackend`] is present) and exact backend-driven measurement via
-//! [`RenderBackend::measure_text`].
+//! Divide un testo in righe, anche negli alfabeti senza spazi fra le parole.
 
 use heapless::Vec;
-use io_local_ui::RenderBackend;
 
-/// Maximum pre-wrapped lines indexed in [`crate::ReaderApp`].
+/// Maximum pre-wrapped lines held at once.
 pub const MAX_LINES: usize = 160;
 
 /// Byte range `[start, end)` within the reader's UTF-8 text buffer representing one wrapped line.
@@ -120,46 +115,6 @@ pub fn estimated_char_width(ch: char, size_px: u8) -> f32 {
     } else {
         sz * 0.9
     }
-}
-
-/// Wrap `text` into `out` using built-in CJK-aware width estimates.
-pub fn wrap_lines_estimated(
-    text: &str,
-    max_width: f32,
-    size_px: u8,
-    out: &mut Vec<LineSpan, MAX_LINES>,
-) {
-    wrap_lines_with(text, max_width, |ch| estimated_char_width(ch, size_px), out);
-}
-
-/// Wrap `text` into `out` using exact font advances measured via `backend.measure_text`.
-///
-/// Falls back cleanly to [`estimated_char_width`] if a mock/stub backend reports zero width.
-pub fn wrap_lines_with_backend<B: RenderBackend>(
-    backend: &B,
-    text: &str,
-    max_width: f32,
-    size_px: u8,
-    out: &mut Vec<LineSpan, MAX_LINES>,
-) {
-    let mut utf8 = [0u8; 4];
-    wrap_lines_with(
-        text,
-        max_width,
-        |ch| {
-            if ch == '\r' || ch == '\n' {
-                return 0.0;
-            }
-            let s = ch.encode_utf8(&mut utf8);
-            let (w, _) = backend.measure_text(s, size_px);
-            if w.is_finite() && w > 0.25 {
-                w
-            } else {
-                estimated_char_width(ch, size_px)
-            }
-        },
-        out,
-    );
 }
 
 /// Core zero-allocation CJK-aware line wrapper parameterized by a per-character width callback.

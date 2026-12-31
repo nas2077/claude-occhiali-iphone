@@ -11,6 +11,7 @@ members = [
     "crates/io-local-font",
     "crates/io-local-protocol",
     "crates/io-local-ui",
+    "crates/io-local-prove",
     "crates/io-local-gpu-backend",
     "crates/io-local-app-sdk",
     "crates/io-local-shell",
@@ -62,6 +63,7 @@ io-local-icons = { path = "crates/io-local-icons" }
 io-local-font = { path = "crates/io-local-font" }
 io-local-protocol = { path = "crates/io-local-protocol" }
 io-local-ui = { path = "crates/io-local-ui", default-features = false }
+io-local-prove = { path = "crates/io-local-prove" }
 io-local-gpu-backend = { path = "crates/io-local-gpu-backend" }
 io-local-app-sdk = { path = "crates/io-local-app-sdk" }
 io-local-shell = { path = "crates/io-local-shell" }

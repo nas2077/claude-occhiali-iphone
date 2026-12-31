@@ -43,7 +43,6 @@ fn day(name: &str) -> (IoLocalShell, IoLocalAppSet) {
         _ => 84,
     };
     (sys.battery_left_pct, sys.battery_right_pct) = (battery, battery);
-    sys.look_around = false;
     update_feed(FIELD_MODE, b"LISTENING");
     update_feed(FIELD_SUN, b"1111");
     update_feed(FIELD_PLACE, b"Springfield");
