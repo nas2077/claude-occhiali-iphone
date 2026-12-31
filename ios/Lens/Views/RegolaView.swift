@@ -107,7 +107,7 @@ struct SchermoView: View {
                 if let cifre {
                     Panel {
                         Text("Numeri").padding(.bottom, 10)
-                        SceltaCifre(scelta: Binding(get: { cifre }, set: cambia))
+                        SceltaCifre(scelta: Binding(get: { cifre }, set: { cambia($0) }))
                     }
                 }
                 testa
