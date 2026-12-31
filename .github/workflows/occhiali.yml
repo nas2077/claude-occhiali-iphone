@@ -93,6 +93,32 @@ jobs:
           cp "$C/Documents/misure.json" . && head -c 3000 misure.json
       - uses: actions/upload-artifact@v4
         with: { name: misure, path: misure.json, retention-days: 14 }
+  voci:
+    if: contains(github.event.head_commit.message, '[voci]')
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trenta voci dentro il microfono degli occhiali e il riconoscitore del telefono
+        run: |
+          python3 -m venv v && v/bin/pip -q install edge-tts numpy
+          (cd io-local/firmware && IO_LOCAL_AR=ar cargo build -q --release --locked -p io-local-desktop-sim --bin mic_stream_file --target aarch64-apple-darwin) &
+          v/bin/python tools/prova-voci/genera.py voci
+          wait; mkdir sentite
+          for f in voci/*.wav; do io-local/firmware/target/aarch64-apple-darwin/release/mic_stream_file "$f" "sentite/${f#voci/}" 1 > /dev/null; done
+          mkdir -p t/Lens && cp -R ios/Lens/OnPhone t/Lens/ && rm -r t/Lens/OnPhone/App && cp -R ios/ProvaVoci t/ && cp ios/Lens/Model/LiveMicrophone.swift t/ProvaVoci/ && cd t
+          cat > Package.swift <<'P'
+          // swift-tools-version:6.0
+          import PackageDescription
+          let package = Package(name: "Voci", platforms: [.macOS(.v14)], targets: [.executableTarget(name: "ProvaVoci", path: ".", sources: ["Lens/OnPhone", "ProvaVoci"])])
+          P
+          swift build -c release > ../swift.log 2>&1 || { grep 'error:' ../swift.log | sort -u | head -40; exit 1; }
+          cp ../ios/Lens/Resources/prompts/* ../ios/Lens/Resources/ai-prices.json .build/release/
+          perl -e 'alarm 2400; exec @ARGV' .build/release/ProvaVoci ../sentite ../capito.tsv || true
+          cd .. && python3 tools/prova-voci/voti.py voci/elenco.tsv capito.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: voci, path: capito.tsv, if-no-files-found: ignore, retention-days: 14 }
   prove:
     if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prove]')
     strategy:
