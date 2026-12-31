@@ -162,11 +162,11 @@ impl<'a> Facts<'a> {
             }
         }
         let glyph = (!words.is_empty() || !degrees.is_empty()).then(|| if rain.is_some() { Glyph::Rain } else { focus::sky_glyph(&words, sys.hour) });
-        if let Some(rain) = &rain {
-            words.clear();
-            let _ = words.push_str(&rain.words);
-        }
         words.make_ascii_lowercase();
+        // The glyph was chosen from the English words; what is shown is Italian.
+        let mut said = String::new();
+        let _ = said.push_str(rain.as_ref().map_or_else(|| crate::italiano::sky(&words), |rain| &rain.words));
+        let words = said;
         Self { board, sys, now, next, then, left, any_event: home::events(board).next().is_some(), reminder, degrees, sky: words, glyph, rain, struck }
     }
 
@@ -290,7 +290,7 @@ impl<'a> Facts<'a> {
                     }
                 }
             }
-            field::SKY => fold(crate::italiano::sky(&self.sky), out),
+            field::SKY => fold(&self.sky, out),
             field::PLACE => fold(self.text(FIELD_PLACE), out),
             field::AGENTS_LINE if self.linked() => {
                 fold(self.text(FIELD_AGENTS), out);
