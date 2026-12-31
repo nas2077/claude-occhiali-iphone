@@ -1593,7 +1593,7 @@ await test("i gesti si leggono, si cambiano uno alla volta e gli occhiali fanno 
 
 await test("la fila delle app si legge, si cambia e tiene Home e Impostazioni ai capi") {
     try expect(try await session.filaApp() == VoceMenu.diSerie, "di serie: \(try await session.filaApp())")
-    let nuova: [VoceMenu] = [.home, .testi, .strada, .claude, .traduci, .impostazioni]
+    let nuova: [VoceMenu] = [.home, .testi, .strada, .traduci, .impostazioni]
     try expect(try await session.filaApp(nuova) == nuova, "la risposta")
     try expect(try await session.filaApp() == nuova, "riletta")
     // La seconda voce adesso sono i testi.

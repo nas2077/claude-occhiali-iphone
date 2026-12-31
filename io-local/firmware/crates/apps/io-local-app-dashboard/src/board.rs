@@ -230,6 +230,11 @@ pub struct Board {
     recent_summary: String<240>,
     last_question: String<128>,
     last_answer: String<240>,
+    nome: String<32>,
+    /// Lo stato di adesso l'ha già detto l'assistente: le pagine non lo ripetono.
+    pub(crate) stato_letto: bool,
+    /// Quante ne sono arrivate: due uguali di fila restano due.
+    risposte: u32,
     todos_text: String<240>,
     draft: String<240>,
     status: String<96>,
@@ -295,6 +300,9 @@ impl Board {
             recent_summary: String::new(),
             last_question: String::new(),
             last_answer: String::new(),
+            nome: String::new(),
+            stato_letto: false,
+            risposte: 0,
             todos_text: String::new(),
             draft: String::new(),
             status: String::new(),
@@ -363,10 +371,16 @@ impl Board {
             FIELD_RECENT_TITLE => set(&mut self.recent_title, text),
             FIELD_RECENT_SUMMARY => set(&mut self.recent_summary, text),
             FIELD_LAST_QUESTION => set(&mut self.last_question, text),
-            FIELD_LAST_ANSWER => set(&mut self.last_answer, text),
+            FIELD_LAST_ANSWER => {
+                self.risposte = self.risposte.wrapping_add(1);
+                set(&mut self.last_answer, text)
+            }
             FIELD_TODOS => set(&mut self.todos_text, text),
             FIELD_DRAFT => set(&mut self.draft, text),
-            FIELD_STATUS => set(&mut self.status, text),
+            FIELD_STATUS => {
+                self.stato_letto = false;
+                set(&mut self.status, text)
+            }
             FIELD_TRANSLATION => set(&mut self.translation, text),
             FIELD_MODE => set(&mut self.mode, text),
             FIELD_TALLY => set(&mut self.tally, text),
@@ -433,8 +447,12 @@ impl Board {
             }
             FIELD_PAUSE => self.pause_until = text.parse::<u16>().ok().filter(|minute| *minute < 1440),
             FIELD_TIMERS => self.set_timers(text, uptime_ms()),
+            // Chi risponde, e dopo il separatore come si chiama chi porta gli occhiali.
             FIELD_IA => {
-                if !io_local_ui::standby::usa_chatgpt(text == "chatgpt") {
+                let (ia, nome) = text.split_once(SEPARATOR as char).unwrap_or((text, ""));
+                let uguale = self.nome.as_str() == nome;
+                set(&mut self.nome, nome);
+                if !io_local_ui::standby::usa_chatgpt(ia == "chatgpt") && uguale {
                     return;
                 }
             }
@@ -453,6 +471,14 @@ impl Board {
     }
 
     /// One of the plain text fields, by its wire number.
+    pub fn nome(&self) -> &str {
+        &self.nome
+    }
+
+    pub fn risposte(&self) -> u32 {
+        self.risposte
+    }
+
     pub fn text(&self, field: u8) -> Option<&str> {
         Some(match field {
             FIELD_NEXT_EVENT => &self.next_event,

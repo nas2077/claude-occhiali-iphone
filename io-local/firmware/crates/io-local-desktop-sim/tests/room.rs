@@ -132,6 +132,17 @@ let (mut sender, mut preview) = (heapless::String::new(), heapless::String::new(
         rig.shell.on_notify_message(NotifyMessage::Toast(NotificationToast { id: 7, app: NotifyAppKind::Calendar, ttl_ms: 5_000, sender, preview, icon_16x16: None }));
         check("a banner over it", rig.go(1_000));
         rig.go(8_000);
+        // L'assistente con la risposta più lunga che ci sta, sopra la pagina.
+        let lunga = "Claude: L'acqua bolle a cento gradi al livello del mare, ma in montagna basta meno calore perche la pressione e piu bassa: a tremila metri bolle a novanta gradi, e la pasta ci mette qualche minuto in piu a cuocere, quindi conviene coprirla.";
+        rig.shell.on_notify_message(NotifyMessage::Toast(io_local_shell::own_card_toast("Scheda", lunga, 5_000)));
+        check("the assistant over it", rig.go(1_000));
+        rig.shell.open_menu(&mut rig.apps);
+        check("the assistant over the menu", rig.go(1_500));
+        rig.shell.handle_input(ShellInput::CrownShortPress, &mut rig.apps);
+        rig.go(1_000);
+        assert!(!rig.shell.assistente().aperto);
+        rig.shell.wake_to_active(&mut rig.apps);
+        rig.shell.system_mut().gesti[2] = io_local_protocol::system::Azione::Pannello;
         rig.shell.handle_input(ShellInput::CrownDoubleClick, &mut rig.apps);
         check("the quick panel", rig.go(1_000));
         rig.shell.handle_input(ShellInput::CrownDoubleClick, &mut rig.apps);

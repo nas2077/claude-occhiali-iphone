@@ -49,7 +49,7 @@ enum GlassesWire {
             case .navRoute: 256
             case .live: liveBytes + 16
             case .timers: timersBytes
-            case .ia: 8
+            case .ia: 40
             }
         }
     }

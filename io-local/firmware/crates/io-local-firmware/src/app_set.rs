@@ -6,13 +6,14 @@ use core::mem::MaybeUninit;
 
 use io_local_anim::DefaultAnimBank;
 use io_local_app_dashboard::DashboardApp;
+use io_local_app_dashboard::assistente::Assistente;
 use io_local_app_hosted::HostedAppHost;
 use io_local_app_hub::HubApp;
 use io_local_app_music::MusicApp;
 use io_local_app_nav::NavApp;
 use io_local_app_reader::ReaderApp;
 use io_local_app_sdk::{
-    AppCapabilities, AppId, AppInput, AppRegistry, IoLocalApp, ShellCmdQueue, SystemSnapshot,
+    AppCapabilities, AppId, AppInput, AppRegistry, IoLocalApp, ShellCmdQueue, Sopra, SystemSnapshot,
 };
 use io_local_app_settings::SettingsApp;
 use io_local_protocol::AppPayload;
@@ -27,6 +28,7 @@ pub struct IoLocalAppSet {
     pub settings: SettingsApp,
     dashboard: DashboardApp,
     pub hosted: HostedAppHost,
+    assistente: Assistente,
 }
 
 impl Default for IoLocalAppSet {
@@ -48,6 +50,7 @@ impl IoLocalAppSet {
             settings: SettingsApp::new(),
             dashboard: DashboardApp::new(),
             hosted: HostedAppHost::new(),
+            assistente: Assistente::new(),
         }
     }
 
@@ -63,12 +66,51 @@ impl IoLocalAppSet {
             core::ptr::addr_of_mut!((*ptr).settings).write(SettingsApp::new());
             core::ptr::addr_of_mut!((*ptr).dashboard).write(DashboardApp::new());
             core::ptr::addr_of_mut!((*ptr).hosted).write(HostedAppHost::new());
+            core::ptr::addr_of_mut!((*ptr).assistente).write(Assistente::new());
             slot.assume_init_mut()
         }
     }
 }
 
 impl AppRegistry for IoLocalAppSet {
+    fn assistente_chiama(&mut self, strada: bool, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) -> bool {
+        self.assistente.chiama(strada, sys, cmds);
+        true
+    }
+
+    fn senza_strada(&self) -> bool {
+        io_local_app_dashboard::board().nav().is_empty()
+    }
+
+    fn assistente_dice(&mut self, parole: &str) -> bool {
+        self.assistente.dice(parole);
+        true
+    }
+
+    fn assistente_gesto(&mut self, input: AppInput, cmds: &mut ShellCmdQueue) {
+        self.assistente.gesto(input, cmds);
+    }
+
+    fn assistente_chiudi(&mut self, subito: bool, cmds: &mut ShellCmdQueue) {
+        self.assistente.chiudi(cmds);
+        if subito {
+            self.assistente.spegni();
+        }
+    }
+
+    fn assistente_tick(&mut self, dt_s: f32, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) -> Sopra {
+        self.assistente.tick(dt_s, sys, cmds);
+        Sopra { aperto: self.assistente.aperta(), alto: self.assistente.alta(), si_muove: self.assistente.si_muove() }
+    }
+
+    fn assistente_hash(&self, hasher: &mut StateHasher) {
+        self.assistente.state_hash(hasher);
+    }
+
+    fn assistente_render<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>) {
+        self.assistente.render(painter);
+    }
+
     #[inline]
     fn stays_awake(&self, id: AppId) -> bool {
         match id {

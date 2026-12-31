@@ -4,7 +4,14 @@ import UIKit
 
 /// What thinks for Lens, as the glasses bridge needs it: the desktop relay, or this phone, which has no agents.
 struct RelayBackend: GlassesBackend {
-    var ia: String { get async { await ContiIA.shared.quale?.rawValue ?? "claude" } }
+    /// Il nome con cui saluta sulla lente.
+    static let nomeKey = "comeTiChiami"
+    var ia: String {
+        get async {
+            let nome = (UserDefaults.standard.string(forKey: Self.nomeKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return await (ContiIA.shared.quale?.rawValue ?? "claude") + (nome.isEmpty ? "" : "\u{1F}" + GlassesWire.text(nome, bytes: 28))
+        }
+    }
     private var brain: any LensBrain {
         get throws {
             guard let brain = Brain.current else { throw RelayError.badURL }

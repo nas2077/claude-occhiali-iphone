@@ -239,6 +239,8 @@ pub struct SystemSnapshot {
     /// Apps that move with the head hold still: a banner is on the display, or the display is
     /// only now coming on or changing apps. The shell keeps this; apps only read it.
     pub hold_still: bool,
+    /// Sopra la pagina c'è l'assistente: chi se ne va da solo, lasciato stare, aspetta.
+    pub sopra: bool,
     /// The dashboard that is home: 0 the built-in one, else the slot of one made in Lens (1 to
     /// 8); which slots are full, a bit each; and the name of the one that is home.
     pub dashboard: u8,
@@ -330,6 +332,7 @@ impl Default for SystemSnapshot {
             compass_set_up: false,
             launch_view: None,
             hold_still: false,
+            sopra: false,
             dashboard: 0,
             dashboards: 0,
             dashboard_name: String::new(),
@@ -669,6 +672,15 @@ pub trait IoLocalApp {
 
 /// Static dispatch registry implemented by the OS assembler (`io-local-firmware` / `io-local-desktop-sim`)
 /// to expose all independent app crates to `io-local-shell` with zero dynamic allocation or trait-object overhead.
+/// Com'è messo l'assistente che sta sopra le app.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sopra {
+    pub aperto: bool,
+    /// Quanti punti copre in fondo alla lente.
+    pub alto: f32,
+    pub si_muove: bool,
+}
+
 pub trait AppRegistry {
     fn capabilities(&self, id: AppId) -> AppCapabilities;
     /// See [`IoLocalApp::stays_awake`].
@@ -694,6 +706,28 @@ pub trait AppRegistry {
     }
     /// See [`IoLocalApp::undo_press`].
     fn undo_press(&mut self, _id: AppId) {}
+
+    /// Chiama l'assistente sopra quello che c'è, qualunque app sia; `strada` per chiedergli dove andare. Falso se qui non ce n'è uno.
+    fn assistente_chiama(&mut self, _strada: bool, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> bool {
+        false
+    }
+    /// Quello che dice quando lo si è chiamato a voce. Falso se qui non ce n'è uno.
+    fn assistente_dice(&mut self, _parole: &str) -> bool {
+        false
+    }
+    fn assistente_gesto(&mut self, _input: AppInput, _cmds: &mut ShellCmdQueue) {}
+    /// Se ne va: subito, o scivolando via.
+    fn assistente_chiudi(&mut self, _subito: bool, _cmds: &mut ShellCmdQueue) {}
+    /// Dà com'è messo dopo: vedi [`Sopra`].
+    fn assistente_tick(&mut self, _dt_s: f32, _sys: &SystemSnapshot, _cmds: &mut ShellCmdQueue) -> Sopra {
+        Sopra::default()
+    }
+    /// Non c'è nessuna strada da seguire: chi la apre deve prima dire dove va.
+    fn senza_strada(&self) -> bool {
+        false
+    }
+    fn assistente_hash(&self, _hasher: &mut StateHasher) {}
+    fn assistente_render<B: RenderBackend>(&self, _painter: &mut StereoPainter<'_, B>) {}
     fn on_enter(&mut self, id: AppId, sys: &SystemSnapshot);
     fn on_exit(&mut self, id: AppId);
     fn on_input(

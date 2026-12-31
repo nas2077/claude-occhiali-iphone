@@ -9,6 +9,7 @@
 //! There is no microphone to use here, so speaking a question or a prompt happens on the phone:
 //! the glasses ask it to listen, show what it heard, and send or discard that on the next press.
 
+pub mod assistente;
 mod board;
 mod italiano;
 pub mod focus;
@@ -158,13 +159,12 @@ fn timer_words() -> String<24> {
 
 /// What turning the crown on the resting dashboard brings up: the things the app menu (one
 /// press from there) has no item for. To-dos, Live and the day are opened from it.
-const MENU: [&str; 4] = ["Notifiche", "IA", "Traduci", "Pausa 30 min"];
+const MENU: [&str; 3] = ["Notifiche", "Traduci", "Pausa 30 min"];
 const MENU_NOTICES: u8 = 0;
-const MENU_ASK: u8 = 1;
-const MENU_TRANSLATE: u8 = 2;
+const MENU_TRANSLATE: u8 = 1;
 /// Not a page: a press asks the phone to keep and send nothing it hears for a while, or while
 /// it is doing that, to listen again.
-const MENU_PAUSE: u8 = 3;
+const MENU_PAUSE: u8 = 2;
 /// Minutes the menu's pause lasts.
 pub const PAUSE_MINUTES: u8 = 30;
 /// Quanto si aspetta che il telefono cominci ad ascoltare, prima di dire che non risponde.
@@ -810,7 +810,7 @@ impl DashboardApp {
             }
             View::Ask => {
                 self.leave(sys, cmds);
-                self.open_menu(MENU_ASK);
+                self.view = View::Glance;
             }
             View::Notices => self.open_menu(MENU_NOTICES),
             View::Glance => {}
@@ -865,7 +865,6 @@ impl DashboardApp {
                 self.show_actions = false;
                 self.view = match self.menu_at {
                     MENU_TRANSLATE => View::Translate,
-                    MENU_ASK => View::Ask,
                     MENU_NOTICES => {
                         board_mut().mark_read();
                         View::Notices
@@ -1155,7 +1154,7 @@ impl DashboardApp {
 
         // The bottom line: that a second turn leaves, for as long as it would; then the glasses'
         // own message, then the phone's, then what a press does.
-        let status = text(FIELD_STATUS);
+        let status = if board.stato_letto { "" } else { text(FIELD_STATUS) };
         let footer = if let Some(ask) = self.edge.hint() {
             ask
         } else if !self.flash.is_empty() {

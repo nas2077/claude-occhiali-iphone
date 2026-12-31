@@ -756,7 +756,7 @@ fn la_fila_segue_l_ordine_scelto_sul_telefono() {
     sys.menu = OrdineMenu::new(&[9, 6, 10]);
     hub.on_enter(&sys);
     let mut visti = std::vec::Vec::new();
-    for _ in 0..5 {
+    for _ in 0..4 {
         visti.push(hub.focused());
         hub.on_input(AppInput::CrownRotate(1), &sys, &mut DefaultAnimBank::new(), &mut ShellCmdQueue::new());
     }
@@ -764,7 +764,6 @@ fn la_fila_segue_l_ordine_scelto_sul_telefono() {
         visti,
         [
             MenuTarget::App(AppId::Dashboard),
-            MenuTarget::View(DashboardView::Claude),
             MenuTarget::App(AppId::Reader),
             MenuTarget::View(DashboardView::Traduci),
             MenuTarget::App(AppId::Settings)
@@ -781,10 +780,10 @@ fn una_fila_di_prima_con_gli_agenti_vale_lo_stesso_e_quella_voce_si_salta() {
     let mut hub = HubApp::new();
     hub.on_enter(&sys);
     let voci: Vec<&str> = hub.items.iter().map(|item| item.label).collect();
-    assert_eq!(voci, ["Home", "Da fare", "IA", "Impostazioni"]);
+    assert_eq!(voci, ["Home", "Da fare", "Impostazioni"]);
     // Tutti i numeri che ci sono hanno la loro voce.
     let nomi: Vec<Option<&str>> = (0..=11).map(|n| voce(n).map(|item| item.label)).collect();
-    let attesi = ["Home", "Da fare", "Dal vivo", "", "Giornata", "Strada", "Testi", "Le mie app", "Impostazioni", "IA", "Traduci", ""];
+    let attesi = ["Home", "Da fare", "Dal vivo", "", "Giornata", "Strada", "Testi", "Le mie app", "Impostazioni", "", "Traduci", ""];
     assert_eq!(nomi, attesi.map(|nome| (!nome.is_empty()).then_some(nome)));
 }
 

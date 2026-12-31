@@ -265,7 +265,7 @@ impl Gita {
             return format!("{:?}", self.shell.power_state());
         }
         let pannello = if self.shell.quick_panel().is_open() { " col pannello" } else { "" };
-        let avviso = if self.shell.toast().is_visible() { " con un avviso" } else { "" };
+        let avviso = if self.shell.assistente().aperto { " con Claude" } else if self.shell.toast().is_visible() { " con un avviso" } else { "" };
         match self.shell.active_app() {
             AppId::Dashboard => {
                 let voce = if self.apps.dashboard().view() == dashboard::View::Ask { dashboard::board().text(dashboard::FIELD_VOICE).unwrap_or("") } else { "" };
@@ -354,6 +354,10 @@ impl Gita {
         };
         let mut salti = Vec::new();
         for s in &self.occhio.scritte {
+            // «18h 48m» lo possono dire tre notifiche di fila, girando in fretta.
+            if s.testo.ends_with('m') && s.testo.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
             let y: Vec<(f32, f32)> = self.scia.iter().filter_map(|occhio| dove(occhio, &s.testo)).collect();
             // Con un'altra misura è un'altra riga che dice lo stesso, non la stessa che si è spostata.
             if let [(a, _), (b, prima), (c, dopo), (d, _)] = y[..]
@@ -382,7 +386,8 @@ impl Gita {
         for _ in 0..if self.shell.has_active_animations() { 60 } else { 0 } {
             self.fotogramma(16, true);
         }
-        if self.shell.has_active_animations() {
+        // Mentre l'assistente aspetta o pensa il suo segno respira.
+        if self.shell.has_active_animations() && !self.shell.assistente().aperto {
             let s = &self.shell;
             let chi = format!("passaggio {} pannello {} avviso {} anello {}", s.transitions().is_active(), s.quick_panel().is_animating(), s.toast().is_animating(), s.charge_ring().is_animating());
             self.guaio("un movimento che non finisce", chi);
@@ -400,7 +405,8 @@ impl Gita {
         self.guarda();
         // Nei Testi le righe scorrono apposta sotto i bordi: lì conta solo che niente stia sopra altro.
         let testi = self.shell.active_app() == AppId::Reader;
-        if let Some(testo) = self.occhio.a_meta.clone().filter(|_| !testi) {
+        // Il riquadro di Claude copre un pezzo della pagina, apposta.
+        if let Some(testo) = self.occhio.a_meta.clone().filter(|_| !testi) && !self.shell.assistente().aperto && self.shell.assistente().alto <= 0.0 {
             self.guaio("una scritta coperta a metà", format!("«{testo}»"));
         }
         if self.occhio.scritte.is_empty() && self.occhio.segni == 0 {
@@ -440,6 +446,7 @@ impl Gita {
     }
 
     fn due_clic(&mut self) {
+        let prima = (self.shell.power_state() == PowerState::Active).then_some(self.shell.active_app());
         self.input(ShellInput::CrownFirstPress);
         for _ in 0..self.caso.fino(18) {
             self.fotogramma(16, true);
@@ -448,8 +455,8 @@ impl Gita {
         // Il primo dei due si disfa di colpo, e da lì si riparte.
         self.fotogramma(16, false);
         let solito = self.shell.system().gesti[2] == Azione::Solito;
-        if solito && self.shell.system().temple_open && (self.shell.active_app(), self.apps.dashboard().view()) != (AppId::Dashboard, dashboard::View::Ask) {
-            self.guaio("due clic non sono Claude", String::new());
+        if solito && self.shell.system().temple_open && (!self.shell.assistente().aperto || prima.is_some_and(|app| app != self.shell.active_app() && app != AppId::Hosted)) {
+            self.guaio("due clic non sono Claude", format!("{prima:?} {:?}", self.shell.active_app()));
         }
     }
 

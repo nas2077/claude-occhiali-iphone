@@ -33,7 +33,7 @@ use core::fmt::Write as _;
 use heapless::{String, Vec};
 use io_local_anim::{DefaultAnimBank, Spring1D, SpringPreset};
 use io_local_app_sdk::{
-    AppId, AppInput, AppRegistry, DashboardView, SettingDelta, ShellCmd, ShellCmdQueue, SystemSnapshot,
+    AppId, AppInput, AppRegistry, DashboardView, SettingDelta, ShellCmd, ShellCmdQueue, Sopra, SystemSnapshot,
 };
 use io_local_protocol::{AppPayload, HostedReply};
 use io_local_protocol::music::MusicControl;
@@ -211,6 +211,9 @@ const TOAST_WORDS: u16 = 4_800;
 const PANEL_WORDS: u16 = 6_300;
 const CHARGE_WORDS: u16 = 1_200;
 const MIRROR_WORDS: u16 = 260;
+const SOPRA_WORDS: u16 = 4_600;
+/// Come comincia quello che l'assistente dice quando lo si chiama a voce.
+const NOMI: [&str; 3] = ["Claude: ", "ChatGPT: ", "Assistant: "];
 /// The middle of the mark that says the picture is being mirrored: right of everything that the
 /// apps and the dashboard's own corner of signs put at the top.
 const MIRROR_MARK: (f32, f32) = (527.0, 12.0);
@@ -252,6 +255,10 @@ pub struct IoLocalShell {
     charge_ring: LongPressCharge,
     /// Il clic che aspetta di sapere se ne arriva un altro: la pagina cede subito sotto il dito.
     clic: Spring1D,
+    /// L'assistente sopra le app, com'era all'ultimo passo.
+    sopra: Sopra,
+    /// Quello che ha detto e che va ancora scritto.
+    da_dire: Option<NotificationToast>,
     /// Quando si è cominciato a tenere premuto c'era davanti la Home.
     tieni_da_casa: bool,
 
@@ -318,6 +325,8 @@ impl IoLocalShell {
             toast: ToastOverlay::new(),
             charge_ring: LongPressCharge::new(),
             clic: Spring1D::new(0.0, SpringPreset::Snappy),
+            sopra: Sopra { aperto: false, alto: 0.0, si_muove: false },
+            da_dire: None,
             tieni_da_casa: false,
             app_hits: HitTable::new(),
             walk: Walk::new(),
@@ -750,6 +759,23 @@ impl IoLocalShell {
             self.take_input(ShellInput::CrownPressSettled, registry);
         }
 
+        // Con l'assistente aperto la rotella e il clic sono suoi: la pagina sotto non se ne accorge.
+        if self.sopra.aperto && self.power_state == PowerState::Active && !self.quick_panel.is_open() && !self.own_toast_presenting() {
+            let suo = match input {
+                ShellInput::CrownRotate(0) => None,
+                ShellInput::CrownRotate(passi) => Some(AppInput::CrownRotate(passi)),
+                ShellInput::CrownShortPress => Some(AppInput::CrownPress),
+                _ => None,
+            };
+            if let Some(suo) = suo {
+                let mut cmds = ShellCmdQueue::new();
+                registry.assistente_gesto(suo, &mut cmds);
+                self.process_app_cmds(cmds, registry);
+                self.dirty.mark_dirty();
+                return;
+            }
+        }
+
         if self.gesto(input, registry) {
             return;
         }
@@ -840,11 +866,7 @@ impl IoLocalShell {
                 if !self.sys.temple_open {
                     return;
                 }
-                if self.quick_panel.is_open() {
-                    self.close_quick_panel();
-                }
-                self.active_idle_s = 0.0;
-                self.open_dashboard_at(DashboardView::Claude, registry);
+                self.chiama_assistente(false, registry);
             }
 
             ShellInput::CrownDoubleClick => {
@@ -1033,7 +1055,10 @@ impl IoLocalShell {
                 }
                 return true;
             }
-            Azione::Claude => DashboardView::Claude,
+            Azione::Claude => {
+                self.chiama_assistente(false, registry);
+                return true;
+            }
             Azione::Strada => DashboardView::Strada,
             Azione::Traduci => DashboardView::Traduci,
             Azione::DaFare => DashboardView::Todos,
@@ -1042,6 +1067,28 @@ impl IoLocalShell {
         self.active_idle_s = 0.0;
         self.open_dashboard_at(vista, registry);
         true
+    }
+
+    /// Com'è messo l'assistente sopra le app.
+    pub fn assistente(&self) -> Sopra {
+        self.sopra
+    }
+
+    /// Sopra quello che si sta guardando, che resta com'è: non è un'app.
+    fn chiama_assistente(&mut self, strada: bool, registry: &mut impl AppRegistry) {
+        if self.quick_panel.is_open() {
+            self.close_quick_panel();
+        }
+        self.active_idle_s = 0.0;
+        let mut cmds = ShellCmdQueue::new();
+        if !registry.assistente_chiama(strada, &self.sys, &mut cmds) {
+            return self.open_dashboard_at(DashboardView::Claude, registry);
+        }
+        self.wake_to_active(registry);
+        self.sopra.aperto = true;
+        self.sopra.si_muove = true;
+        self.process_app_cmds(cmds, registry);
+        self.dirty.mark_dirty();
     }
 
     fn pending_first_press(&self) -> Option<FirstPress> {
@@ -1346,6 +1393,25 @@ impl IoLocalShell {
             self.transitions.finish_immediate();
         }
 
+        if let Some(detto) = self.da_dire.take() {
+            let parole = NOMI.iter().find_map(|nome| detto.preview.strip_prefix(nome)).unwrap_or(&detto.preview);
+            if registry.assistente_dice(parole) {
+                self.wake_to_active(registry);
+            } else {
+                self.toast.show(detto);
+            }
+        }
+        let mut cmds = ShellCmdQueue::new();
+        if self.power_state != PowerState::Active && self.sopra.aperto {
+            registry.assistente_chiudi(!self.transitions.is_active(), &mut cmds);
+        }
+        self.sopra = registry.assistente_tick(dt_s, &self.sys, &mut cmds);
+        self.process_app_cmds(cmds, registry);
+        self.sys.sopra = self.sopra.aperto;
+        if self.sopra.aperto {
+            self.active_idle_s = 0.0;
+        }
+
         // 8. Tick foreground app when awake (or finishing a sleep collapse from Active)
         if self.power_state == PowerState::Active {
             if !self.app_entered {
@@ -1357,6 +1423,10 @@ impl IoLocalShell {
             self.process_app_cmds(cmds, registry);
         }
         self.look_in_ms = registry.look_in_ms(self.active_app).filter(|_| self.power_state == PowerState::Active);
+        if self.sopra.aperto {
+            // Se ne va da solo: il tempo passa anche se niente si muove.
+            self.look_in_ms = Some(self.look_in_ms.map_or(250, |ms| ms.min(250)));
+        }
 
         // 9. Emit status update the moment display transitions physically off after exit settles.
         let now_powered = self.should_power_display();
@@ -1385,6 +1455,7 @@ impl IoLocalShell {
                     || self.transitions.is_active()
                     || self.toast.is_visible()
                     || self.quick_panel.is_visible()
+                    || self.da_dire.is_some()
             }
         }
     }
@@ -1396,6 +1467,7 @@ impl IoLocalShell {
             || self.glance.is_animating()
             || self.quick_panel.is_animating()
             || self.toast.is_animating()
+            || self.sopra.si_muove
             || self.charge_ring.is_animating()
             || self.clic_si_muove()
     }
@@ -1569,6 +1641,7 @@ impl IoLocalShell {
 
         if self.power_state == PowerState::Active || self.transitions.is_sleep_collapsing() {
             registry.state_hash(self.active_app, &mut h);
+            registry.assistente_hash(&mut h);
             if let Some(out_app) = self.transitions.outgoing_app()
                 && out_app != self.active_app
             {
@@ -1600,10 +1673,13 @@ impl IoLocalShell {
         // What a banner covers it covers whole: the page is drawn only below it.
         let covered = libm::floorf(self.toast.covers()) - 1.0;
         self.sys.covered_px = covered.clamp(0.0, VIEWPORT_H) as u8;
+        let alto = self.sopra.alto;
         // The quick panel lies over a page dimmed to almost nothing. Where there is no room for
         // both, the page is left out: without that the panel would lose its last tiles.
         let page = !self.quick_panel.is_visible()
             || painter.backend().room_words().is_none_or(|room| self.app_words[self.active_app.as_u8() as usize] as usize + PANEL_WORDS as usize + self.sys.words_above as usize <= room);
+        // Con l'assistente, se tutti e due non ci stanno, della pagina si disegna solo quello che gli sta sopra.
+        let intera = alto < 1.0 || (painter.backend().room_words().is_none_or(|room| self.app_words[self.active_app.as_u8() as usize] as usize + self.sys.words_above as usize <= room));
 
         // Global long-press gentle screen scale-down (`1.0 -> 0.92`, rebounding on early release)
         let charge_progress = self.charge_ring.display_progress();
@@ -1613,7 +1689,9 @@ impl IoLocalShell {
         } else {
             1.0
         };
-        let charge_scale = self.charge_ring.screen_scale() * (1.0 - 0.05 * self.clic.value().clamp(0.0, 1.0));
+        // Con l'assistente aperto il clic è suo: cede lui, non la pagina.
+        let cede = 1.0 - 0.05 * self.clic.value().clamp(0.0, 1.0);
+        let charge_scale = self.charge_ring.screen_scale() * if self.sopra.aperto { 1.0 } else { cede };
         let root_props = if libm::fabsf(charge_scale - 1.0) > 1e-4 {
             VisualProps::scaled_around(VIEWPORT_CX, VIEWPORT_CY, charge_scale)
         } else {
@@ -1622,6 +1700,10 @@ impl IoLocalShell {
 
         if self.sys.covered_px > 0 {
             painter.push_clip(RectF::from_min_max(-40.0, covered, VIEWPORT_W + 40.0, VIEWPORT_H + 40.0));
+        }
+        // L'assistente sta davanti, in fondo alla lente: la pagina dietro non si muove.
+        if !intera {
+            painter.push_clip(RectF::from_min_max(-40.0, -40.0, VIEWPORT_W + 40.0, VIEWPORT_H - alto));
         }
         painter.with_layer(root_props, |p| {
             // 1. Active App / Cross-Page Transition / Optical Wake & Sleep Collapse
@@ -1663,6 +1745,15 @@ impl IoLocalShell {
                     .render(p, &self.sys, toast_dim * active_hold_dim);
             }
         });
+        if !intera {
+            painter.pop_clip();
+        }
+        if alto >= 1.0 {
+            let suo = VisualProps::scaled_around(VIEWPORT_CX, 204.0, if self.sopra.aperto { cede } else { 1.0 });
+            // Sotto il pannello rapido si spegne come la pagina.
+            let resta = active_hold_dim * io_local_anim::clamp01(1.0 - 2.0 * self.quick_panel.open_progress());
+            painter.with_opacity(resta, |p| p.with_layer(suo, |p| registry.assistente_render(p)));
+        }
         if self.sys.covered_px > 0 {
             painter.pop_clip();
         }
@@ -1785,6 +1876,9 @@ impl IoLocalShell {
         let mut words = 0;
         if self.toast.is_visible() {
             words += TOAST_WORDS;
+        }
+        if self.sopra.alto > 0.0 || self.sopra.aperto {
+            words += SOPRA_WORDS;
         }
         if self.charge_ring.is_visible() {
             words += CHARGE_WORDS;
@@ -1931,6 +2025,9 @@ impl IoLocalShell {
             return;
         }
         self.close_quick_panel();
+        let mut cmds = ShellCmdQueue::new();
+        registry.assistente_chiudi(false, &mut cmds);
+        self.process_app_cmds(cmds, registry);
         self.end_handoff_if_active();
         if self.power_state != PowerState::Active || da_casa {
             self.sleep(false);
@@ -2011,6 +2108,9 @@ impl IoLocalShell {
 
     /// Open the dashboard app at one of its views, whatever is in front.
     fn open_dashboard_at(&mut self, view: DashboardView, registry: &mut impl AppRegistry) {
+        if view == DashboardView::Strada && registry.senza_strada() {
+            return self.chiama_assistente(true, registry);
+        }
         // The view is in the snapshot for this one `on_enter` and no longer.
         self.sys.launch_view = Some(view);
         if self.active_app == AppId::Dashboard && self.app_entered && self.power_state == PowerState::Active {
@@ -2180,6 +2280,14 @@ impl IoLocalShell {
     }
 
     fn push_notification_toast(&mut self, toast: NotificationToast) {
+        // Quello che dice l'assistente non è un avviso a tutta lente: va nella sua striscia, al prossimo passo.
+        if toast.id == io_local_app_sdk::OWN_TOAST_ID && toast.sender.as_str() == "Scheda" && NOMI.iter().any(|nome| toast.preview.starts_with(nome)) {
+            if self.sys.temple_open {
+                self.da_dire = Some(toast);
+                self.dirty.mark_dirty();
+            }
+            return;
+        }
         // Record unread badge & push most recent app kind into `sys.unread_apps[0]`.
         // A banner of the glasses' own is nothing to read later, so it is not counted.
         if toast.id != io_local_app_sdk::OWN_TOAST_ID {

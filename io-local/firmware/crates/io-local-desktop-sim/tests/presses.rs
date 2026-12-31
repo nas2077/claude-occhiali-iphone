@@ -312,7 +312,7 @@ fn a_press_waits_for_the_second_and_two_show_nothing_of_the_first() {
     rig.input(ShellInput::CrownFirstPress);
     rig.rest(200);
     rig.input(ShellInput::CrownDoubleClick);
-    assert_eq!((rig.shell.active_app(), rig.apps.dashboard().view()), (AppId::Dashboard, View::Ask), "due volte è Claude");
+    assert_eq!((rig.shell.active_app(), rig.shell.assistente().aperto), (AppId::Hosted, true), "due volte è Claude, sopra l'app");
     assert!(!rig.told().contains(&ShellOutbound::SendHosted(HostedReply::Input { session, input: HostedInput::Press })));
 
     // The jolt of the press, felt as a tap, does not press what the press has opened.
@@ -347,7 +347,7 @@ fn a_press_waits_for_the_second_and_two_show_nothing_of_the_first() {
     assert_eq!(rig.shell.active_app(), AppId::Dashboard);
     rig.rest(200);
     rig.input(ShellInput::CrownDoubleClick);
-    assert_eq!(rig.apps.dashboard().view(), View::Ask);
+    assert!(rig.shell.assistente().aperto);
 
     // Woken by a press, the first picture is whole: nothing grows or fades in.
     let mut rig = Rig::new();
@@ -367,6 +367,8 @@ fn a_press_waits_for_the_second_and_two_show_nothing_of_the_first() {
     rig.rest(100);
     assert_eq!(rig.shell.system().motion, MotionPolicy::Reduced);
     rig.input(ShellInput::CrownFirstPress);
+    rig.rest(240);
+    rig.input(ShellInput::CrownPressSettled);
     rig.rest(20);
     assert_eq!(rig.shell.active_app(), AppId::Hub);
     assert!(!rig.shell.transitions().is_active());

@@ -101,7 +101,7 @@ struct AgentSummary: Sendable, Equatable {
 
 /// The desktop, as the glasses need it.
 protocol GlassesBackend: Sendable {
-    /// Chi risponde alle domande: `claude` o `chatgpt`.
+    /// Chi risponde alle domande (`claude` o `chatgpt`) e, dopo il separatore, come si chiama chi porta gli occhiali.
     var ia: String { get async }
     func glance() async throws -> GlanceFeed
     func agents() async throws -> [AgentInfo]

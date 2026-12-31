@@ -99,12 +99,14 @@ impl Glasses {
             1 => DashboardView::Live,
             2 => DashboardView::Todos,
             3 => DashboardView::Day,
+            // La risposta di prima: ci si arriva guardandosi intorno.
+            6 => return self.app.view = View::Ask,
             _ => {
                 // Past the to-dos that have a row.
                 while self.app.view() == View::Glance {
                     self.down();
                 }
-                for _ in 0..[2, 1, 0, 3][row as usize - 5] {
+                for _ in 0..[1, 0, 0, 2][row as usize - 5] {
                     self.down();
                 }
                 self.press();
@@ -206,14 +208,14 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
     glasses.down();
     assert_eq!(glasses.app.view(), View::Menu);
     assert_eq!(glasses.screen().header, "ALTRO");
-    assert_eq!(glasses.body(), ["> Notifiche", "  IA", "  Traduci", "  Pausa 30 min"]);
+    assert_eq!(glasses.body(), ["> Notifiche", "  Traduci", "  Pausa 30 min"]);
     glasses.press();
     assert_eq!(glasses.app.view(), View::Notices);
     assert_eq!(glasses.body(), ["Ancora niente dal telefono."]);
     glasses.out();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.down();
-    assert!(glasses.body().iter().any(|row| row == "> IA"));
+    assert!(glasses.body().iter().any(|row| row == "> Traduci"));
     glasses.up();
     assert_eq!(glasses.app.view(), View::Menu);
     glasses.out();
@@ -224,7 +226,7 @@ fn the_crown_reaches_every_view_and_turning_up_past_the_top_goes_back() {
         (2, View::Todos, View::Glance),
         (3, View::Meetings, View::Glance),
         (5, View::Translate, View::Menu),
-        (6, View::Ask, View::Menu),
+        (6, View::Ask, View::Glance),
     ] {
         glasses.open(row);
         assert_eq!(glasses.app.view(), view);
@@ -1878,7 +1880,7 @@ const WAYS_OUT: [(View, View); 6] = [
     (View::Todos, View::Glance),
     (View::Meetings, View::Glance),
     (View::Notices, View::Menu),
-    (View::Ask, View::Menu),
+    (View::Ask, View::Glance),
     (View::Translate, View::Menu),
 ];
 

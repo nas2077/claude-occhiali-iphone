@@ -268,10 +268,14 @@ struct GestiView: View {
 struct VoceView: View {
     @State private var link = GlassesLink.shared
     @State private var schede = ProactiveCards.shared
+    @AppStorage(RelayBackend.nomeKey) private var nome = ""
 
     var body: some View {
         Modulo {
             WakePhraseSection()
+            Section {
+                TextField("Il tuo nome", text: $nome).textContentType(.givenName).autocorrectionDisabled().submitLabel(.done)
+            } footer: { Text("Con due clic ti saluta così sulla lente.") }
             Section {
                 Toggle("Ascolta la frase", isOn: Binding(get: { schede.on }, set: { acceso in if acceso { schede.switchOn() } else { schede.on = false } }))
                 Toggle("Manda solo se premo", isOn: Binding(get: { link.confirmBeforeSending }, set: { link.confirmBeforeSending = $0 }))

@@ -176,6 +176,11 @@ impl Menu {
         }
         MenuEvent::None
     }
+
+    /// Non è lasciato stare: chi lo porta sta parlando con l'assistente, sopra.
+    pub fn resta(&mut self) {
+        self.idle_s = 0.0;
+    }
 }
 
 impl Default for Menu {

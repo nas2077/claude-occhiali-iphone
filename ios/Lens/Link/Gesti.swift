@@ -97,8 +97,8 @@ struct Gesti: Sendable, Equatable {
 
 /// Una voce nella fila delle app degli occhiali (`OrdineMenu` in `system.rs`).
 enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
-    /// Il 3 era Agenti: chi lo manda ancora non viene ascoltato.
-    case home = 0, daFare = 1, dalVivo = 2, giornata = 4, strada, testi, app, impostazioni, claude, traduci
+    /// Il 3 era Agenti e il 9 l'IA, che risponde sopra a tutto con due clic: chi li manda ancora non viene ascoltato.
+    case home = 0, daFare = 1, dalVivo = 2, giornata = 4, strada, testi, app, impostazioni, traduci = 10
 
     var id: UInt8 { rawValue }
 
@@ -118,7 +118,6 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .testi: "Testi"
         case .app: "Le mie app"
         case .impostazioni: "Impostazioni"
-        case .claude: "IA"
         case .traduci: "Traduci"
         }
     }
@@ -133,7 +132,6 @@ enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
         case .testi: "text.alignleft"
         case .app: "square.grid.2x2"
         case .impostazioni: "slider.horizontal.3"
-        case .claude: "claude"
         case .traduci: "bubble.left.and.bubble.right"
         }
     }

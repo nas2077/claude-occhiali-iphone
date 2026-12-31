@@ -1613,7 +1613,7 @@ mod hosted_apps {
         rig.input(ShellInput::CrownDoubleClick);
         rig.input(ShellInput::CrownRotate(1));
         rig.rest(0.5);
-        assert_eq!((inputs(&mut rig), rig.shell.active_app()), (0, AppId::Dashboard));
+        assert_eq!((inputs(&mut rig), rig.shell.active_app()), (0, AppId::Hosted));
         let mut rig = Rig::open();
 
         // Long press: home, and the app is closed on the glasses.

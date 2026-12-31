@@ -59,14 +59,16 @@ pub const MENU_ITEMS: [MenuItem; 8] = [
 ];
 
 /// Le voci che non ci sono di serie: si aggiungono dal telefono.
-const ALTRE: [MenuItem; 2] = [view(DashboardView::Claude, MenuIcon::Agents, "IA"), view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
+const ALTRE: [MenuItem; 1] = [view(DashboardView::Traduci, MenuIcon::Live, "Traduci")];
 
 /// La voce che ha quel numero in `OrdineMenu`. Il 3 erano gli Agenti, che sulla lente non ci sono più: una fila salvata o
 /// mandata che lo contiene vale lo stesso, e quella voce si salta.
 fn voce(numero: u8) -> Option<MenuItem> {
     let posto = match numero {
         0..=2 => numero,
-        4..=10 => numero - 1,
+        4..=8 => numero - 1,
+        // Il 9 era l'IA: risponde sopra a tutto con due clic, non è un posto dove andare.
+        10 => 8,
         _ => return None,
     };
     MENU_ITEMS.iter().chain(&ALTRE).nth(posto as usize).copied()
@@ -212,10 +214,10 @@ impl IoLocalApp for HubApp {
         }
     }
 
-    /// Opening an app or a view can be taken back by the shell, which knows where from. Non Claude, né la strada che
+    /// Opening an app or a view can be taken back by the shell, which knows where from. Non la strada, che
     /// senza una meta è lui: quando si aprono comincia ad ascoltare.
     fn press_waits(&self, _sys: &SystemSnapshot) -> bool {
-        matches!(self.focused(), MenuTarget::View(DashboardView::Claude) | MenuTarget::App(AppId::Nav))
+        self.focused() == MenuTarget::App(AppId::Nav)
     }
 
     fn on_enter(&mut self, sys: &SystemSnapshot) {
@@ -256,7 +258,10 @@ impl IoLocalApp for HubApp {
             return;
         }
         self.dwell = sys.dwell_open;
-        let event = self.menu.tick(dt_s, self.dwell && !sys.hold_still);
+        if sys.sopra {
+            self.menu.resta();
+        }
+        let event = self.menu.tick(dt_s, self.dwell && !sys.hold_still && !sys.sopra);
         self.act(event, cmds);
         self.rullo.vai(self.menu.position() + self.giro);
         self.rullo.passa(dt_s, sys.motion_mano());
