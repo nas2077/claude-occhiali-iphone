@@ -161,7 +161,9 @@ actor GlassesBridge {
         case heard(String, token: Int)
         /// Le parole capite finora, mentre si parla.
         case sentendo(String, token: Int)
-        case answer(question: String, answer: String)
+        /// `token` è quello della domanda: se intanto se n'è fatta un'altra, questa risposta non serve più.
+        case answer(question: String, answer: String, token: Int)
+        case nonRisponde(String, token: Int)
         case translation(heard: String, english: String)
         /// La traduzione accesa o spenta dal telefono.
         case traduci(Bool)
@@ -310,6 +312,7 @@ actor GlassesBridge {
         try await put(.voice, GlassesWire.Voice.idle.rawValue)
         try await put(.draft, "")
         try await put(.status, "")
+        try await put(.ia, await backend.ia, raw: true)
         try await sendPause()
         try await sendTimers()
         try await sendNav()
@@ -465,9 +468,9 @@ actor GlassesBridge {
                 try await note("Non ho capito.")
             }
             try await put(.draft, draft)
-            try await setVoice(.idle)
             // Finito di parlare, parte: nessuno deve premere niente.
             if !draft.isEmpty { try await act(GlassesWire.Action(kind: .sendDraft, index: 0, rev: 0, arg: 0)) }
+            try await setVoice(.idle)
         case .sentendo(let text, let token):
             guard token == voiceToken, sent[GlassesWire.Field.voice.rawValue] == GlassesWire.Voice.listening.rawValue else { return }
             try await put(.draft, text)
@@ -475,11 +478,16 @@ actor GlassesBridge {
             guard token == voiceToken else { return }
             target = nil
             try await setVoice(.idle)
-        case .answer(let question, let answer):
+        case .nonRisponde(let perche, let token):
+            guard token == voiceToken else { return }
+            try await note(perche)
+        case .answer(let question, let answer, let token):
+            guard token == voiceToken else { return }
             try await put(.lastQuestion, question)
             // Anche uguale a quella di prima: è la risposta a questa domanda.
             try await put(.lastAnswer, answer, force: true)
             try await put(.status, "")
+            try await put(.draft, "")
         case .traduci(let accesa):
             if accesa {
                 try await act(GlassesWire.Action(kind: .translate, index: 0, rev: 0, arg: 1))
@@ -693,9 +701,12 @@ actor GlassesBridge {
                 return
             }
             draft = ""
-            try await put(.draft, "")
             voiceToken += 1
             let token = voiceToken
+            try await put(.draft, "")
+            // Né «ci penso» né un avviso della domanda di prima.
+            noteToken += 1
+            try await put(.status, "")
             try await setVoice(.listening)
             Task { [voice, sink] in
                 do {
@@ -728,23 +739,21 @@ actor GlassesBridge {
             let text = draft
             draft = ""
             self.target = nil
-            // A timer still waiting to send this now finds nothing to send.
             voiceToken += 1
-            if case .ask = target {
-                // Un avviso di prima, scadendo, cancellerebbe anche questo.
-                noteToken += 1
-                try await put(.status, Self.penso)
-            }
-            try await put(.draft, "")
             switch target {
             case .agent(let agent):
+                try await put(.draft, "")
                 prompt(agent, text)
             case .ask:
+                // Un avviso di prima, scadendo, cancellerebbe anche questo. La domanda resta sulla lente finché c'è la risposta.
+                noteToken += 1
+                try await put(.status, Self.penso)
+                let token = voiceToken
                 Task { [backend, sink] in
                     do {
-                        sink.yield(.answer(question: text, answer: try await backend.ask(text)))
+                        sink.yield(.answer(question: text, answer: try await backend.ask(text), token: token))
                     } catch {
-                        if let words = RelayCall.problem(error) { sink.yield(.note(words)) }
+                        sink.yield(.nonRisponde(RelayCall.problem(error) ?? "Nessuna risposta.", token: token))
                     }
                 }
             }

@@ -41,6 +41,8 @@ const ATTESA_S: f32 = 4.0;
 /// Il telefono manda la domanda da solo appena uno smette di parlare. Se dopo tanto è ancora lì, la si manda da qui.
 const PARTE_S: f32 = 0.7;
 const PENSA_S: f32 = 60.0;
+/// Il telefono può sparire un attimo e tornare: da qui in poi non torna.
+const PERSO_S: f32 = 2.0;
 const COMPARE_S: f32 = 0.2;
 /// Quello che scrive il telefono mentre l'IA pensa.
 const PENSO: &str = "Ci penso...";
@@ -72,6 +74,8 @@ pub struct Assistente {
     a_voce: bool,
     /// L'avviso che c'era già prima di chiedere: non è la risposta a questa domanda.
     vecchio: String<96>,
+    /// Da quanto il telefono non c'è.
+    perso_s: f32,
     /// Da quanto dura la fase, e quanto resta prima di andarsene.
     da_s: f32,
     resta_s: f32,
@@ -121,6 +125,7 @@ impl Assistente {
             parole_s: 0.0,
             a_voce: false,
             vecchio: String::new(),
+            perso_s: 0.0,
             da_s: 0.0,
             resta_s: 0.0,
             alta: Spring1D::new(0.0, SpringPreset::Sheet),
@@ -373,7 +378,7 @@ impl Assistente {
                 Voice::Listening | Voice::Thinking => {}
                 _ => match self.fase {
                     // Domanda già partita, o già risposta, fra un passo e l'altro.
-                    Fase::Ascolto | Fase::Capisco if bozza.is_empty() && (stato == PENSO || board.risposte() != self.risposte) => self.passa(Fase::Penso),
+                    Fase::Ascolto | Fase::Capisco | Fase::Detto if stato == PENSO || bozza.is_empty() && board.risposte() != self.risposte => self.passa(Fase::Penso),
                     Fase::Chiesto | Fase::Ascolto | Fase::Capisco if !bozza.is_empty() => {
                         copia(&mut self.domanda, bozza);
                         self.passa(Fase::Detto);
@@ -397,6 +402,10 @@ impl Assistente {
                     Fase::Chiesto if self.da_s > ATTESA_S => self.avvisa("Il telefono non risponde."),
                     _ => {}
                 },
+            }
+            self.perso_s = if sys.ble_connected { 0.0 } else { self.perso_s + dt_s };
+            if self.perso_s > PERSO_S && matches!(self.fase, Fase::Chiesto | Fase::Ascolto | Fase::Capisco | Fase::Detto | Fase::Penso) {
+                self.avvisa("Telefono scollegato.");
             }
             match self.fase {
                 Fase::Penso if self.a_voce => {

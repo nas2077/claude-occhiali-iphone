@@ -12,8 +12,8 @@
 //! - `P`        read the pairing-info characteristic
 //! - `F <n>`    read dashboard text field `n`
 //! - `B`        power-cycle: drop the BLE session and re-read the package store from flash
-//! - `I <what>` the wearer does something: `open` (start the dashboard from the home screen),
-//!   `up`, `down`, `press`, `tap`, `double`, `long` (press), `shake`, `wake`, or `apps` (the menu's
+//! - `I <what>` the wearer does something: `open` or `home` (the crown held, back to the time), one of the menu's items
+//!   (`prompter`, `nav`, `live`, `day`, `todos`, `notifiche`, `traduci`, `apps`, `settings`), `up`, `down`, `press`, `tap`, `double`, `long` (press), `shake`, `wake`, or `apps` (the menu's
 //!   list of hosted apps)
 //! - `T <ms>`   let that much time pass (timers count down only by this)
 //! - `C <0|1>`  the phone link goes down or comes up
@@ -1266,15 +1266,12 @@ fn main() {
                 // glasses are: first home, then a press for the app menu, so many items along,
                 // and a press.
                 let word = rest.trim();
+                let voce = ["prompter", "nav", "live", "day", "todos", "notifiche", "traduci", "apps", "settings"].iter().position(|nome| *nome == word);
+                let strada = [Press, Turn(voce.unwrap_or(0) as i16), Press];
                 let inputs: &[ShellInput] = match word {
                     "open" | "home" => &[],
-                    "todos" => &[Press, Turn(1), Press],
-                    "live" => &[Press, Turn(2), Press],
-                    "day" => &[Press, Turn(3), Press],
-                    // What the app menu has no item for: on the resting dashboard, a turn of
-                    // the crown past the to-dos that have a row (done below, as many as it takes).
-                    "more" => &[],
-                    "apps" => &[Press, Turn(6), Press],
+                    _ if voce == Some(0) => &[Press, Press],
+                    _ if voce.is_some() => &strada,
                     "double" => &[ShellInput::CrownDoubleClick],
                     "shake" => &[ShellInput::ShakeSleep],
                     "wake" => &[ShellInput::WakeGesture],
@@ -1289,27 +1286,14 @@ fn main() {
                         &[]
                     }
                 };
-                if matches!(word, "open" | "home" | "todos" | "live" | "day" | "more" | "apps") {
-                    let on_dashboard = shell.active_app() == io_local_app_sdk::AppId::Dashboard;
-                    if !on_dashboard {
-                        // From another app: the menu, whose first item is the dashboard.
-                        shell.open_menu(&mut apps);
+                if matches!(word, "open" | "home") || voce.is_some() {
+                    // Tenere premuto porta all'ora da qualunque pagina.
+                    shell.handle_input(ShellInput::CrownLongPressStart, &mut apps);
+                    for _ in 0..24 {
                         shell.tick(0.05, &mut apps);
-                        shell.handle_input(Press, &mut apps);
-                        shell.tick(0.05, &mut apps);
-                    } else if word == "open" {
-                        // As after a restart of the glasses: the dashboard is entered afresh.
-                        shell.open_menu(&mut apps);
-                        shell.tick(0.05, &mut apps);
-                        shell.handle_input(Press, &mut apps);
-                        shell.tick(0.05, &mut apps);
-                    } else if apps.dashboard().view() != io_local_app_dashboard::View::Glance {
-                        // From one of the dashboard's own pages: a long press of the crown.
-                        shell.handle_input(ShellInput::CrownLongPressStart, &mut apps);
-                        for _ in 0..24 {
-                            shell.tick(0.05, &mut apps);
-                        }
-                        shell.handle_input(ShellInput::CrownLongPressEnd, &mut apps);
+                    }
+                    shell.handle_input(ShellInput::CrownLongPressEnd, &mut apps);
+                    for _ in 0..8 {
                         shell.tick(0.05, &mut apps);
                     }
                 }
@@ -1328,16 +1312,6 @@ fn main() {
                     }
                     shell.handle_input(ShellInput::CrownLongPressEnd, &mut apps);
                     shell.tick(0.05, &mut apps);
-                }
-                if word == "more" {
-                    for _ in 0..6 {
-                        if apps.dashboard().view() != io_local_app_dashboard::View::Glance {
-                            break;
-                        }
-                        rest(&mut shell, &mut apps);
-                        shell.handle_input(Turn(1), &mut apps);
-                        shell.tick(0.05, &mut apps);
-                    }
                 }
                 send_outbound(&mut shell, &mut link, &mut out);
             }
