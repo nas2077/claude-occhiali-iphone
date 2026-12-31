@@ -235,6 +235,16 @@ final class Progress: @unchecked Sendable {
     var last: Double { lock.withLock { furthest } }
 }
 
+/// Quello che il leggio ha chiesto e fin dove è arrivato.
+final class Letture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pezzi: [Int] = []
+    private var letto: (da: Int, mille: Int)?
+    func pezzo(_ da: Int) { lock.withLock { pezzi.append(da) } }
+    func arrivato(_ da: Int, _ mille: Int) { lock.withLock { letto = (da, mille) } }
+    var tutto: ([Int], (da: Int, mille: Int)?) { lock.withLock { (pezzi, letto) } }
+}
+
 @MainActor func test(_ name: String, _ body: @MainActor () async throws -> Void) async {
     do {
         try await body()
@@ -1522,6 +1532,69 @@ await test("the glasses' own settings are read, set one at a time and read back,
     try expect(try await session.ownSettings() == expected, "not what the wearer chose: \(try await session.ownSettings())")
     for change in [OwnSettings.Change.fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true)] { _ = try await session.ownSettings(change) }
     try expect(try await session.ownSettings() == first, "not put back")
+    await wearer("home")
+}
+
+await test("i gesti si leggono, si cambiano uno alla volta e gli occhiali fanno quello che si è scelto") {
+    try expect(try await session.gesti() == Gesti(), "di serie: \(try await session.gesti())")
+    await wearer("home")
+    let prima = await responder.screen()[0]
+    for (gesto, tasto) in [(Gesto.doppio, "double"), (.tempia, "tap"), (.clic, "press"), (.lungo, "long")] {
+        let dopo = try await session.gesti(gesto, .testi)
+        try expect(dopo[gesto] == .testi && Gesto.allCases.allSatisfy { $0 == gesto || dopo[$0] == .solito }, "\(gesto): \(dopo)")
+        await wearer("home", tasto)
+        await responder.command("T 600")
+        let ora = await responder.screen()[0]
+        try expect(ora != prima && ora.lowercased().contains("reader"), "\(gesto) ha aperto «\(ora)», prima «\(prima)»")
+        _ = try await session.gesti(gesto, .solito)
+        await wearer("home")
+    }
+    // Un'azione che non va con quel gesto non passa.
+    let gira = try? await session.gesti(.gira, .claude, patience: .milliseconds(300))
+    try expect(gira == nil || gira?[.gira] == .solito, "\(String(describing: gira))")
+    try expect(try await session.gesti() == Gesti(), "non sono tornati com'erano")
+}
+
+await test("la fila delle app si legge, si cambia e tiene Home e Impostazioni ai capi") {
+    try expect(try await session.filaApp() == VoceMenu.diSerie, "di serie: \(try await session.filaApp())")
+    let nuova: [VoceMenu] = [.home, .testi, .strada, .claude, .traduci, .impostazioni]
+    try expect(try await session.filaApp(nuova) == nuova, "la risposta")
+    try expect(try await session.filaApp() == nuova, "riletta")
+    // La seconda voce adesso sono i testi.
+    await wearer("home", "press", "down", "press")
+    await responder.command("T 600")
+    let ora = await responder.screen()[0]
+    try expect(ora.lowercased().contains("reader"), "si è aperto «\(ora)»")
+    try expect(try await session.filaApp([]) == VoceMenu.diSerie, "non è tornata quella di serie")
+    await wearer("home")
+}
+
+await test("un testo lungo arriva intero a pezzi, si apre da solo e scorre") {
+    let testo = (1...400).map { "parola\($0) è" }.joined(separator: " ")
+    let byte = Array(testo.utf8), numero: UInt32 = 77
+    let visti = Letture()
+    let ascolta = Task {
+        for await risposta in session.letture {
+            switch risposta {
+            case .pezzo(numero, let da):
+                visti.pezzo(da)
+                if let pezzo = LeggioWire.pezzo(numero, byte, da: da) { try? await session.mandaTesto(pezzo) }
+            case .arrivato(numero, let da, let mille): visti.arrivato(da, mille)
+            default: break
+            }
+        }
+    }
+    defer { ascolta.cancel() }
+    await wearer("home")
+    try await session.mandaTesto(LeggioWire.apri(numero, lungo: byte.count, titolo: "Discorso", paroleAlMinuto: 240, carattere: 22))
+    for _ in 0..<60 {
+        await responder.command("T 1000")
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    let (pezzi, letto) = visti.tutto
+    try expect(await responder.screen()[0].lowercased().contains("reader"), "non si è aperto: \(await responder.screen())")
+    try expect(pezzi.first == 0 && pezzi.count > 1, "pezzi chiesti: \(pezzi)")
+    try expect((letto?.mille ?? 0) > 100, "dopo un minuto è a \(String(describing: letto))")
     await wearer("home")
 }
 

@@ -48,10 +48,12 @@ jobs:
           echo '{"indirizzo":"https://claude.example/v1","chiave":"chiave-finta-di-prova"}' > "$APP/porta.json"; xcrun simctl install "$D" "$APP"
           xcrun simctl launch "$D" "$ID" -AppleLanguages '(it)' -AppleLocale it_IT; sleep 20; xcrun simctl io "$D" screenshot foto/0-prima-volta.png
           xcrun simctl privacy "$D" grant location-always "$ID"; xcrun simctl privacy "$D" grant calendar "$ID"; xcrun simctl privacy "$D" grant reminders "$ID"; xcrun simctl privacy "$D" grant microphone "$ID" || true
-          for t in record drive meetings glasses settings; do
-            xcrun simctl launch --terminate-running-process "$D" "$ID" -startTab $t -listeningAsked YES -AppleLanguages '(it)' -AppleLocale it_IT; sleep 18
-            xcrun simctl io "$D" screenshot "foto/$t.png"
-          done
+          foto() { n=$1; shift; xcrun simctl launch --terminate-running-process "$D" "$ID" "$@" -listeningAsked YES -AppleLanguages '(it)' -AppleLocale it_IT > /dev/null; sleep 7; xcrun simctl io "$D" screenshot "foto/$n.png"; }
+          foto riscalda -startTab casa
+          for t in casa giornata claude app regola; do foto $t -startTab $t; done
+          for p in strada traduci trascrivi testi avvisi schermate mie nuova fila schermo gesti voce occhiali aspetto dati avanzate sistema; do foto p-$p -apri $p; done
+          for t in casa giornata claude app regola; do foto scuro-$t -startTab $t -aspetto scuro; done
+          for p in schermo gesti traduci testi; do foto scuro-$p -apri $p -aspetto scuro; done
           find ~/Library/Logs/DiagnosticReports -name 'Lens*' -exec cp {} foto/ \; || true
           cat "$(xcrun simctl get_app_container "$D" "$ID" data)/Library/Application Support/opening-trail.txt" || true
       - uses: actions/upload-artifact@v4
@@ -64,6 +66,40 @@ jobs:
             ios/Occhiali.ipa
             ios/foto
             ios/build.log
+  prove:
+    if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prove]')
+    strategy:
+      fail-fast: false
+      matrix: { cosa: [collegamento, telefono] }
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Il telefono parla col firmware vero, senza radio
+        if: matrix.cosa == 'collegamento'
+        run: |
+          (cd io-local/firmware && IO_LOCAL_TEST_FONT="$PWD/../../occhiali-finti/src/occhiali.ttf" cargo build -q --locked -p io-local-desktop-sim --bin rnlink_stdio --target aarch64-apple-darwin > "$RUNNER_TEMP/rust.log" 2>&1 || tail -40 "$RUNNER_TEMP/rust.log") &
+          (cd ios && swift build > "$RUNNER_TEMP/swift.log" 2>&1) || { grep 'error:' "$RUNNER_TEMP/swift.log" | sort -u | head -40; exit 1; }
+          wait
+          mkfifo tubo; export JSC_useJIT=0
+          ios/.build/debug/LinkHarness < tubo 2> prove.log | io-local/firmware/target/aarch64-apple-darwin/debug/rnlink_stdio > tubo || true
+          grep -A6 '^FAIL' prove.log || true; tail -3 prove.log; grep -q ' passed' prove.log && ! grep -q '^FAIL' prove.log
+      - name: Quello che pensa il telefono, da solo
+        if: matrix.cosa == 'telefono'
+        run: |
+          mkdir -p t/Lens t/shared && cp -R ios/Lens/OnPhone t/Lens/ && rm -r t/Lens/OnPhone/App && cp -R ios/OnPhoneHarness t/ && cp -R ios/Lens/Resources/prompts/* shared/prompts/vectors.json ios/Lens/Resources/ai-prices.json t/shared/ && cd t
+          rm -f OnPhoneHarness/*.sh OnPhoneHarness/*.txt
+          cat > Package.swift <<'P'
+          // swift-tools-version:6.0
+          import PackageDescription
+          let package = Package(name: "Telefono", platforms: [.macOS(.v14)], targets: [.executableTarget(name: "OnPhoneHarness", path: ".", exclude: ["shared"], sources: ["Lens/OnPhone", "OnPhoneHarness"])])
+          P
+          swift build > ../swift.log 2>&1 || { grep 'error:' ../swift.log | sort -u | head -40; exit 1; }
+          cp shared/* .build/debug/; .build/debug/OnPhoneHarness 2> ../prove.log || true
+          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -q '^FAIL' ../prove.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "prove-${{ matrix.cosa }}", path: prove.log, if-no-files-found: ignore, retention-days: 14 }
   firmware:
     if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[prova firmware]')
     # Più Mac diversi: basta che uno sia libero.

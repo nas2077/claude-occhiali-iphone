@@ -67,9 +67,9 @@ private struct Bench {
     let clock = Watch()
     let mind: PhoneMind
 
-    init(_ ai: PhoneFirst = PhoneFirst(account: client()), settings: PhoneMind.Settings = .init(language: "en-US"), day: PhoneDay = .init(), translation: FakeTranslation = .init()) {
+    init(_ ai: PhoneFirst = PhoneFirst(account: client()), settings: PhoneMind.Settings = .init(language: "en-US"), day: PhoneDay = .init(), translation: FakeTranslation = .init(), claude: ClaudeMio? = nil) {
         let (ears, clock) = (ears, clock)
-        mind = PhoneMind(.init(recogniser: { _ in ears }, ai: { ai }, translation: translation, settings: { settings }, day: { day }, now: { clock.now }))
+        mind = PhoneMind(.init(recogniser: { _ in ears }, ai: { ai }, translation: translation, settings: { settings }, day: { day }, now: { clock.now }, claude: { claude }))
     }
 
     func say(_ text: String) async throws -> JSONValue { try await mind.heard(ears.sound(text)) }
@@ -377,5 +377,80 @@ private func relayLike(sorts: JSONValue = Say.claude("GENERAL"), answers: String
         let reply = try await mind.heard(HeardSentence(number: 1, samples: sound + Toy.hush(1), began: Date()))
         try same(await mind.rest(reply["pending"]?.string ?? "")["pushes"], ["16."])
         try expect(Stub.asked.contains { user($0.body) == "how many ounces are in a pound?" }, "the question")
+    }
+}
+
+/// Il Claude di Anas, con la sua porta finta.
+private func claudeFinto() -> ClaudeMio {
+    let web = AITransport.plain
+    web.protocolClasses = [Stub.self]
+    return ClaudeMio(base: "https://claude.example/v1", key: SecretKey("sk-test-claude"), transport: web)
+}
+private func dice(_ testo: String) -> Stub.Answer { .events([["choices": [["delta": ["content": .string(testo)]]]]], named: false, done: true) }
+
+/// La traduzione per chi parla italiano, e le app scritte da Claude.
+@MainActor func italianoTests() async {
+    let mio = "6.f8", altri = "6.00"
+
+    await test("traduzione: chi parla inglese si legge in italiano, dal telefono e senza mandare niente") {
+        Stub.lay()
+        let banco = Bench(settings: .init(language: "it-IT"), translation: .init(knows: ["en>it": "Dov'è la stazione?"]), claude: claudeFinto())
+        let frase = banco.ears.sound("Where is the station?")
+        try same(try await banco.mind.translate(frase, .init(from: "en")), ["heard": "Where is the station?", "spoken": "en", "english": "Dov'è la stazione?"])
+        try same(try await banco.mind.translate(frase, .init(from: "en", partial: true))["english"], "Dov'è la stazione?", "la frase a metà")
+        try same(Stub.asked.count, 0)
+    }
+
+    await test("traduzione: la lingua che il telefono non sa la traduce Claude, senza strumenti e con le frasi di prima") {
+        Stub.play { _ in dice("Dove sei?") }
+        let banco = Bench(settings: .init(language: "it-IT"), claude: claudeFinto())
+        let frase = banco.ears.sound("", ["ar-SA": ("أين أنت؟", 0.9), "ar-AE": ("أين أنت؟", 0.9)])
+        try same(try await banco.mind.translate(frase, .init(from: "ar"))["english"], "Dove sei?")
+        try same(try await banco.mind.translate(frase, .init(from: "ar", partial: true))["english"], "", "una frase a metà non si chiede a Claude")
+        _ = try await banco.mind.translate(frase, .init(from: "ar"))
+        try same(Stub.asked.count, 2)
+        let regole = Stub.asked[1].body["messages"]?[0]
+        try same(regole?["role"], "system")
+        try expect(regole?["content"]?.string?.contains("da arabo a italiano") == true && regole?["content"]?.string?.contains("أين أنت؟") == true, "\(regole?.text ?? "")")
+    }
+
+    await test("traduzione nei due sensi: quello che dice Anas torna nella loro lingua, con come si legge") {
+        Stub.play { _ in dice("Ecco: {\"traduzione\": \"Wo ist der Bahnhof?\", \"pronuncia\": \"vo ist der BÀN-hof\"}") }
+        let banco = Bench(settings: .init(language: "it-IT"), translation: .init(knows: ["de>it": "È laggiù.", "it>de": "Wo ist der Bahnhof?"]), claude: claudeFinto())
+        let mia = banco.ears.sound("", ["it-IT": ("Dov'è la stazione?", 0.9), "de-DE": ("Dove la Station", 0.9)])
+        let detta = try await banco.mind.translate(mia, .init(from: "de-it", say: true), own: mio)
+        try same([detta["heard"], detta["native"], detta["say"], detta["spoken"]], ["Dov'è la stazione?", "Wo ist der Bahnhof?", "vo ist der BÀN-hof", "en"])
+        try same(detta["cards"], [["top": "vo ist der BÀN-hof", "under": "Wo ist der Bahnhof?"]])
+        let loro = banco.ears.sound("", ["it-IT": ("Das ist", 0.9), "de-DE": ("Das ist da drüben.", 0.9)])
+        try same(try await banco.mind.translate(loro, .init(from: "de-it", say: true), own: altri), ["heard": "Das ist da drüben.", "spoken": "de", "english": "È laggiù."])
+        try same(Stub.asked.count, 1)
+    }
+
+    await test("traduzione: senza rete resta quella del telefono, e senza nessuna delle due lo dice") {
+        Stub.play { _ in Stub.Answer(error: URLError(.notConnectedToInternet)) }
+        let banco = Bench(settings: .init(language: "it-IT"), translation: .init(knows: ["it>de": "Guten Tag."]), claude: claudeFinto())
+        let mia = banco.ears.sound("", ["it-IT": ("Buongiorno.", 0.9), "de-DE": ("", 0)])
+        try same(try await banco.mind.translate(mia, .init(from: "de-it", say: true), own: mio)["english"], "Guten Tag.")
+        let errore = try await failure { _ = try await banco.mind.translate(banco.ears.sound("Good morning."), .init(from: "en")) }
+        try same(errore.kind, .reach, errore.message)
+    }
+
+    await test("app fatta da Claude: quella rotta torna indietro con l'errore, quella buona parte") {
+        let rotta = "{\"nome\": \"Dadi\", \"codice\": \"iolocal.draw((c) => { c.text(sbagliato, 270, 110) })\"}"
+        let buona = "```json\n{\"nome\": \"Dadi\", \"codice\": \"let n = 1; const d = () => iolocal.draw((c) => c.number(String(n), 270, 60, {height: 90, align: 'center'})); iolocal.on('press', () => { n = n % 6 + 1; d() }); d()\"}\n```"
+        var domande: [String] = []
+        let app = try await AppFatta.scrivi("lancia un dado") { testo, _ in
+            domande.append(testo)
+            return domande.count == 1 ? rotta : buona
+        }
+        try same(domande.count, 2)
+        try expect(domande[1].contains("sbagliato"), domande[1])
+        try same(app.pacchetto, "local.anas.dadi")
+        try expect(app.rpk().starts(with: Data("PK".utf8)), "non è un rpk")
+        let mai = try await failure { _ = try await AppFatta.scrivi("x") { _, _ in "non saprei" } }
+        try same(mai.kind, .garbled)
+        for (codice, cosa) in [("1", "niente disegno"), ("iolocal.draw((c) => { for (let i = 0; i < 97; i++) c.dot(9, 9, 2) })", "troppi comandi"), ("let x = ;", "sintassi")] {
+            try expect(AppFatta(nome: "X", codice: codice).prova() != nil, cosa)
+        }
     }
 }
