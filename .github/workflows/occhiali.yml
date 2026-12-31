@@ -1,4 +1,4 @@
-# Parte solo con «[compila]» nel messaggio del commit. Il repo è pubblico: i minuti Mac sono gratis.
+# Parte solo con «[compila]» nel messaggio del commit; «[telefono]» fa soltanto l'app da installare. Il repo è pubblico: i minuti Mac sono gratis.
 # Compila l'app iPhone senza firma e la fa girare su un iPhone finto, con una foto per ogni pagina.
 name: occhiali
 on:
@@ -6,15 +6,15 @@ on:
     branches: [occhiali-nostri]
     paths: ["ios/**", "shared/**", ".github/workflows/occhiali.yml"]
 permissions: { contents: read }
-concurrency: { group: "occhiali-${{ contains(github.event.head_commit.message, '[compila]') }}", cancel-in-progress: true }
+concurrency: { group: "occhiali-${{ contains(github.event.head_commit.message, '[compila]') }}-${{ contains(github.event.head_commit.message, '[telefono]') }}", cancel-in-progress: true }
 jobs:
   app:
-    if: contains(github.event.head_commit.message, '[compila]')
+    if: contains(github.event.head_commit.message, '[compila]') || contains(github.event.head_commit.message, '[telefono]')
     runs-on: macos-26
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { cosa: [telefono, finto] }
+      matrix: { cosa: "${{ fromJSON(contains(github.event.head_commit.message, '[telefono]') && '[\"telefono\"]' || '[\"telefono\",\"finto\"]') }}" }
     defaults: { run: { working-directory: ios } }
     steps:
       - uses: actions/checkout@v4
