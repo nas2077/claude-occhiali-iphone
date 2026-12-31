@@ -29,7 +29,7 @@ pub const LIEVE: u8 = luma::DIM;
 
 /// Quanto sono alte le maiuscole di quello che accompagna, e di quello che si legge accanto alla cosa grande.
 pub const PICCOLA: f32 = 16.0;
-pub const NORMALE: f32 = 24.0;
+pub const NORMALE: f32 = 20.0;
 /// Quello che si legge: messaggi, schede, traduzioni.
 pub const CORPO: f32 = 18.0;
 
@@ -207,16 +207,16 @@ pub enum Segno {
 }
 
 /// Il passo del rullo: cinque righe sulla lente.
-pub const PASSO: f32 = 44.0;
+pub const PASSO: f32 = 41.0;
 /// Quante righe sopra e sotto quella scelta si vedono, e in quanto spazio svaniscono: prima di toccare il bordo.
 const VISTE: f32 = 2.0;
 const SVANISCE: f32 = 0.35;
 /// Una riga lunga si stringe fino a qui, e poi va su due, più piccole perché due voci lunghe di fila non si tocchino.
-const STRETTA: f32 = 18.0;
+const STRETTA: f32 = 16.0;
 const SU_DUE: f32 = 14.0;
-pub const SEGNO_X: f32 = 36.0;
-pub const PAROLE_X: f32 = 68.0;
-const SEGNO: (f32, f32) = (28.0, 2.6);
+pub const SEGNO_X: f32 = 31.0;
+pub const PAROLE_X: f32 = 60.0;
+const SEGNO: (f32, f32) = (24.0, 2.4);
 
 /// Quanto una voce a distanza `d` dal centro è quella scelta: 1 al centro, 0 da una voce in là.
 pub fn vicina(d: f32) -> f32 {
@@ -251,9 +251,9 @@ fn disegna_segno<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Se
         Segno::Menu(icon) => draw_menu_icon(painter, icon, SEGNO_X, y, SEGNO.0, SEGNO.1, luce, 255),
         Segno::Glifo(glyph) => stroke::draw_glyph_stroked(painter, glyph, SEGNO_X, y, SEGNO.0, SEGNO.1, luce),
         Segno::Cerchio(fatto) => {
-            painter.stroke_circle(SEGNO_X, y, 11.0, 2.2, luce, 255);
+            painter.stroke_circle(SEGNO_X, y, 10.0, 2.2, luce, 255);
             if fatto {
-                spunta(painter, SEGNO_X, y, 11.0, 2.4, luce, 1.0);
+                spunta(painter, SEGNO_X, y, 10.0, 2.2, luce, 1.0);
             }
         }
     }
@@ -291,14 +291,14 @@ pub fn aperta<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, t: f32, icon
 }
 
 /// Il valore che si sta cambiando.
-const APERTO: f32 = 32.0;
+const APERTO: f32 = 28.0;
 
 /// Una frase sola quando in una pagina non c'è niente: il segno e le parole, al centro, e sotto cosa fare.
 pub fn vuoto<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, segno: Segno, parole: &str, sotto: &str) {
     let y = if sotto.is_empty() { MID_Y } else { MID_Y - 14.0 };
     disegna_segno(painter, segno, y, PIENA);
     parola_in(painter, parole, PAROLE_X, y, RIGHT - PAROLE_X, PIENA);
-    riga(painter, sotto, PAROLE_X, y + 38.0, PICCOLA, RIGHT - PAROLE_X, MEDIA, TextAlign::Left);
+    riga(painter, sotto, PAROLE_X, y + 34.0, PICCOLA - 1.0, RIGHT - PAROLE_X, MEDIA, TextAlign::Left);
 }
 
 /// La spunta che si disegna da sola, dentro un cerchio di raggio `r`.

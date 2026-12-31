@@ -71,6 +71,16 @@ pub(crate) fn due<const N: usize>(text: &str, out: &mut String<N>) {
     }
 }
 
+/// "Next: Dentist · Wed 9:00 AM" come "Dentist, mer 9:00".
+pub(crate) fn prossimo<const N: usize>(line: &str, out: &mut String<N>) {
+    let line = line.strip_prefix("Next: ").unwrap_or(line);
+    let (cosa, quando) = home::cut_once(line, " \u{b7} ").unwrap_or((line, ""));
+    home::plain(cosa, out);
+    if !quando.is_empty() && out.push_str(", ").is_ok() {
+        due(quando, out);
+    }
+}
+
 /// The sky in Italian, from the words of the phone's weather service. A word it does not know
 /// is shown as it came.
 pub(crate) fn sky(words: &str) -> &str {

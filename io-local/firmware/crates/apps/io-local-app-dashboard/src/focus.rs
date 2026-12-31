@@ -413,8 +413,7 @@ pub fn focus(board: &Board, sys: &SystemSnapshot) -> Focus {
         // Nothing more today. The phone's own line may be about tomorrow.
         let none_today = home::events(board).next().is_none();
         let _ = out.title.push_str(if none_today { "Nessun impegno oggi" } else { "Nessun altro impegno oggi" });
-        let line = text(FIELD_NEXT_EVENT);
-        home::plain(line.strip_prefix("Next: ").unwrap_or(line), &mut out.detail);
+        italiano::prossimo(text(FIELD_NEXT_EVENT), &mut out.detail);
     }
     if let Some(event) = shown {
         home::plain(event.title, &mut out.title);

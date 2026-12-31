@@ -549,7 +549,7 @@ impl DashboardApp {
     /// Dove poggia l'ultima frase in diretta: più su con la barra del tempo sotto, o con un avviso.
     fn fondo_diretta(&self, sys: &SystemSnapshot) -> f32 {
         if !self.avviso(sys).is_empty() {
-            172.0
+            169.0
         } else if self.rewound_s() > 0 {
             186.0
         } else {
@@ -561,7 +561,7 @@ impl DashboardApp {
     fn copre_da(&self) -> f32 {
         match self.view {
             View::Day | View::Live if self.view == View::Day || self.aperto => 186.0,
-            _ => 178.0,
+            _ => 174.0,
         }
     }
 

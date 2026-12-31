@@ -811,9 +811,9 @@ impl IoLocalApp for ReaderApp {
         match self.pagina {
             Pagina::Elenco => self.disegna_elenco(painter, sys.ble_connected),
             Pagina::Arriva if self.muto_s >= SENZA_TELEFONO_S => standby::vuoto(painter, segno, AVVISO, "Apri l'app Occhiali e riprova"),
-            Pagina::Arriva => standby::vuoto(painter, segno, "Arriva", ""),
+            Pagina::Arriva => standby::vuoto(painter, segno, "Un attimo", ""),
             Pagina::Lettura if self.testo.vuoto() => {
-                let parole = if self.finito { "Fine" } else if self.senza_telefono { AVVISO } else { "Arriva" };
+                let parole = if self.finito { "Fine" } else if self.senza_telefono { AVVISO } else { "Un attimo" };
                 standby::vuoto(painter, segno, parole, &self.titolo);
             }
             Pagina::Lettura => {

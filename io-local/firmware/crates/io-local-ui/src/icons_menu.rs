@@ -32,6 +32,9 @@ pub enum MenuIcon {
     Apps,
     Notifiche,
     Traduci,
+    LuceAuto,
+    Verso,
+    Memoria,
 }
 
 /// One stroke: a line through points, an arc (centre, radius, from and to in degrees, clockwise
@@ -142,6 +145,29 @@ const fn ops(icon: MenuIcon) -> &'static [Op] {
         MenuIcon::Quiet => &[A(12.0, 12.0, 8.5, 0.0, 360.0), L(&[(8.0, 12.0), (16.0, 12.0)])],
         // Two eyes' pictures, a little apart.
         MenuIcon::Parallax => &[A(9.0, 12.0, 5.5, 0.0, 360.0), A(15.0, 12.0, 5.5, 0.0, 360.0)],
+        // Metà chiaro e metà scuro: la luce che si regola da sé.
+        MenuIcon::LuceAuto => &[
+            A(12.0, 12.0, 8.5, 0.0, 360.0),
+            L(&[(12.0, 3.5), (12.0, 20.5)]),
+            L(&[(12.0, 8.0), (18.8, 8.0)]),
+            L(&[(12.0, 12.0), (20.0, 12.0)]),
+            L(&[(12.0, 16.0), (18.8, 16.0)]),
+        ],
+        // Su e giù.
+        MenuIcon::Verso => &[
+            L(&[(8.0, 19.5), (8.0, 4.5)]),
+            L(&[(4.2, 8.3), (8.0, 4.5), (11.8, 8.3)]),
+            L(&[(16.0, 4.5), (16.0, 19.5)]),
+            L(&[(12.2, 15.7), (16.0, 19.5), (19.8, 15.7)]),
+        ],
+        // Un chip coi suoi piedini.
+        MenuIcon::Memoria => &[
+            L(&[(6.5, 6.5), (17.5, 6.5), (17.5, 17.5), (6.5, 17.5), (6.5, 6.5)]),
+            L(&[(3.5, 9.5), (6.5, 9.5)]),
+            L(&[(3.5, 14.5), (6.5, 14.5)]),
+            L(&[(17.5, 9.5), (20.5, 9.5)]),
+            L(&[(17.5, 14.5), (20.5, 14.5)]),
+        ],
         MenuIcon::Debug => &[L(&[
             (3.0, 12.0),
             (7.5, 12.0),

@@ -3,7 +3,7 @@
 use io_local_app_dashboard::{FIELD_NAV_MEZZO, FIELD_PLACE, MAX_ROUTE_POINTS, MapPoint, Pose, Voice, board};
 use io_local_app_sdk::SystemSnapshot;
 use io_local_ui::{MenuIcon, grande};
-use io_local_ui::standby::{self, LIEVE, MEDIA, NORMALE, PICCOLA, PIENA, RIGHT, Segno};
+use io_local_ui::standby::{self, LIEVE, MEDIA, PICCOLA, PIENA, RIGHT, Segno};
 use io_local_ui::stroke::Glyph;
 use io_local_ui::{RectF, RenderBackend, StereoPainter, TextAlign, luma};
 
@@ -45,7 +45,7 @@ pub(crate) fn mappa_e_svolta<B: RenderBackend>(painter: &mut StereoPainter<'_, B
         };
         mappa(painter, pose, vicino);
         let dove = board().text(FIELD_PLACE).unwrap_or("");
-        standby::riga(painter, if dove.is_empty() { "Sei qui" } else { dove }, PAROLE, 40.0, NORMALE - 6.0, RIGHT - PAROLE, PIENA, TextAlign::Left);
+        standby::riga(painter, if dove.is_empty() { "Sei qui" } else { dove }, PAROLE, 40.0, 18.0, RIGHT - PAROLE, PIENA, TextAlign::Left);
         standby::testo(painter, parole, RectF::from_min_max(PAROLE, 150.0, RIGHT, 180.0), PICCOLA, PICCOLA, MEDIA);
         standby::riga(painter, sotto, PAROLE, 204.0, PICCOLA - 2.0, RIGHT - PAROLE, LIEVE, TextAlign::Left);
         return;
@@ -54,7 +54,7 @@ pub(crate) fn mappa_e_svolta<B: RenderBackend>(painter: &mut StereoPainter<'_, B
     let strada = Strada::leggi(testo);
     let largo = RIGHT - PAROLE;
     svolta(painter, PAROLE + 20.0, 40.0, strada.svolta, 1.9);
-    standby::riga(painter, strada.manca, PAROLE + 56.0, 52.0, NORMALE + 2.0, largo - 56.0, PIENA, TextAlign::Left);
+    standby::riga(painter, strada.manca, PAROLE + 56.0, 52.0, 24.0, largo - 56.0, PIENA, TextAlign::Left);
     let cosa = if strada.cosa.is_empty() { strada.meta } else { strada.cosa };
     let (_, fine) = standby::testo(painter, cosa, RectF::from_min_max(PAROLE, 76.0, RIGHT, 142.0), 18.0, 14.0, PIENA);
     if !strada.poi.is_empty() && fine < 134.0 {
@@ -62,7 +62,9 @@ pub(crate) fn mappa_e_svolta<B: RenderBackend>(painter: &mut StereoPainter<'_, B
         for c in "Poi ".chars().chain(strada.poi.chars()) {
             let _ = poi.push(c);
         }
-        standby::riga(painter, &poi, PAROLE, fine + 24.0, 14.0, largo, LIEVE, TextAlign::Left);
+        // Una riga, o due se c'è posto.
+        let righe = if fine < 110.0 { 2.0 } else { 1.0 };
+        standby::testo(painter, &poi, RectF::new(PAROLE, fine + 10.0, largo, 14.0 + (righe - 1.0) * 14.0 * standby::RIGA + 0.5), 14.0, 14.0, LIEVE);
     }
     // Quando si arriva, e sopra quanto manca: il tempo e poi la strada, se ci stanno tutti e due.
     let mut pezzi = strada.totale.rsplit(" - ").filter(|pezzo| !pezzo.is_empty());

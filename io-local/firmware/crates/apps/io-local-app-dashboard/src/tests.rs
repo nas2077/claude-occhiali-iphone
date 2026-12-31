@@ -489,7 +489,7 @@ fn il_calendario_comincia_da_adesso_e_scorre_fino_in_fondo() {
     update_feed(FIELD_NEXT_EVENT, "Next: Dentista \u{b7} Wed 9:00 AM".as_bytes());
     glasses.apri(DashboardView::Day);
     let foglio = glasses.foglio();
-    assert!(foglio.ha("Nessun impegno") && foglio.ha("Dentista"), "{:?}", foglio.testi());
+    assert!(foglio.ha("Nessun impegno") && foglio.ha("Dentista, mer 9:00"), "{:?}", foglio.testi());
 }
 
 #[test]

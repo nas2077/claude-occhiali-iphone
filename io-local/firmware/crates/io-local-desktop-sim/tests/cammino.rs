@@ -562,7 +562,7 @@ impl Gita {
             self.fotogramma(16, true);
         }
         // Un testo che si legge va avanti da sé, e la traduzione dopo un po' dice che il telefono non risponde.
-        let da_se = self.apps.reader.legge() || dove.contains("Translate");
+        let da_se = self.apps.reader.legge() || dove.contains("Translate") || dove.contains("Live");
         if conta && !da_se && !self.fatte && self.dove() == dove && !self.minuto_nuovo(1_000) {
             // Un avviso può andarsene proprio adesso: conta quello che c'era e si è spostato.
             for s in &prima.scritte {

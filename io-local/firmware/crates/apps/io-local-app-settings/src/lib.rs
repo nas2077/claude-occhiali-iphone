@@ -126,15 +126,15 @@ impl SettingRow {
         match self {
             Self::Brightness => MenuIcon::Brightness,
             Self::DistancePreset => MenuIcon::Focus,
-            Self::WakeMode => MenuIcon::Quiet,
+            Self::WakeMode => MenuIcon::Wake,
             Self::Cifre => MenuIcon::Dashboard,
             Self::Motion => MenuIcon::Motion,
-            Self::Verso => MenuIcon::Parallax,
+            Self::Verso => MenuIcon::Verso,
             Self::CrownFeel => MenuIcon::Settings,
             Self::TapSensitivity => MenuIcon::Tap,
-            Self::LuceAuto => MenuIcon::Wake,
+            Self::LuceAuto => MenuIcon::LuceAuto,
             Self::Accanto => MenuIcon::Day,
-            Self::ExtraMemory => MenuIcon::Apps,
+            Self::ExtraMemory => MenuIcon::Memoria,
             Self::AboutSystem => MenuIcon::About,
             Self::StockRollback => MenuIcon::RollBack,
         }
@@ -475,7 +475,9 @@ impl IoLocalApp for SettingsApp {
 
     fn on_enter(&mut self, sys: &SystemSnapshot) {
         self.sync_snapshot(sys);
-        self.rullo.metti(self.scelta as f32);
+        // Si comincia sempre dalla prima: l'ultima è tornare al sistema di RayNeo.
+        self.scelta = 0;
+        self.rullo.metti(0.0);
         self.apre.snap(0.0);
         self.editing = false;
         self.cancel_rollback();
@@ -600,7 +602,7 @@ impl SettingsApp {
     /// Tornare al sistema di RayNeo: la domanda, e le due risposte in fila. Quella scelta è piena e sottolineata.
     fn draw_ritorno<B: RenderBackend>(&self, painter: &mut StereoPainter<'_, B>, apre: f32) {
         painter.with_opacity(apre, |p| {
-            draw_menu_icon(p, MenuIcon::RollBack, standby::SEGNO_X, 70.0, 28.0, 2.6, standby::PIENA, 255);
+            draw_menu_icon(p, MenuIcon::RollBack, standby::SEGNO_X, 72.0, 24.0, 2.4, standby::PIENA, 255);
             standby::riga(p, "Torni al sistema di RayNeo?", standby::PAROLE_X, 82.0, standby::NORMALE, 440.0, standby::PIENA, TextAlign::Left);
             let mut x = standby::PAROLE_X;
             for (parola, scelta) in [("Annulla", !self.rollback_chosen), ("Torna", self.rollback_chosen)] {

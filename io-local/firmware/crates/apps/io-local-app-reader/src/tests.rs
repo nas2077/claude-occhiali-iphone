@@ -161,7 +161,7 @@ fn entrando_c_e_l_elenco_e_si_apre_quello_scelto() {
     due.tocca(AppInput::CrownPress);
     due.gira(0.1, DT);
     assert_eq!(due.azioni[1..], [(1, 1)]);
-    assert!(due.foglio().ha("Arriva") && due.app.stays_awake());
+    assert!(due.foglio().ha("Un attimo") && due.app.stays_awake());
     due.manda_testo("Ciao a tutti.", 0, Lettura { parole_min: 130, carattere: 22, modo: Modo::DaSolo });
     due.gira(0.1, DT);
     assert!(due.app.legge() && due.aperto == 1 && due.foglio().ha("Ciao a tutti."));
@@ -496,7 +496,7 @@ fn se_non_arriva_nemmeno_il_primo_pezzo_la_lente_puo_spegnersi() {
     due.risponde = false;
     due.manda_testo(&libro(50), 0, Lettura { parole_min: 240, carattere: 16, modo: Modo::DaSolo });
     due.gira(9.5, DT);
-    assert!(due.app.stays_awake() && due.foglio().ha("Arriva"));
+    assert!(due.app.stays_awake() && due.foglio().ha("Un attimo"));
     due.gira(1.0, DT);
     let foglio = due.foglio();
     foglio.giusto("niente testo", REGOLE);

@@ -90,8 +90,7 @@ fn calendario<B: RenderBackend>(painter: &mut StereoPainter<'_, B>, sys: &System
         standby::riga(painter, "Nessun impegno", LEFT, 76.0, TITOLO, GIORNO_X - LEFT, MEDIA, TextAlign::Left);
         // Il telefono sa anche del primo dei giorni dopo.
         let mut poi = String::<128>::new();
-        let detto = board().text(FIELD_NEXT_EVENT).unwrap_or("");
-        home::plain(detto.strip_prefix("Next: ").unwrap_or(detto), &mut poi);
+        italiano::prossimo(board().text(FIELD_NEXT_EVENT).unwrap_or(""), &mut poi);
         standby::testo(painter, &poi, RectF::from_min_max(LEFT, 92.0, GIORNO_X, 170.0), PICCOLA, PICCOLA, LIEVE);
         return;
     }
@@ -229,7 +228,7 @@ impl DashboardApp {
         let now = sys.hour as u16 * 60 + sys.minute as u16;
         let elenco = moves.elenco;
         // Con un avviso in fondo i testi finiscono prima.
-        let fondo = if self.avviso(sys).is_empty() { BASSO } else { 172.0 };
+        let fondo = if self.avviso(sys).is_empty() { BASSO } else { 169.0 };
         match self.view {
             View::Glance => {}
             View::Todos => {
