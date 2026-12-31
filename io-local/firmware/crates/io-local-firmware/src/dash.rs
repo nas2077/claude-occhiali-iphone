@@ -9,7 +9,7 @@
 //! 75 seconds, while an update is running, or before the area has been taken from stock.
 
 use core::cell::UnsafeCell;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -219,9 +219,21 @@ pub fn drawn() {
     }
 }
 
+/// When the last two frames were shown.
+static FRAMES_MS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// Two frames closer than this are something moving; a second that goes by, or the time, are not.
+const MOVING_MS: u32 = 120;
+
+/// Whether something is moving on the display now: what holds the processor for a few milliseconds and can wait, waits.
+pub fn moving() -> bool {
+    let (last, before) = (FRAMES_MS[0].load(Relaxed), FRAMES_MS[1].load(Relaxed));
+    now_ms().wrapping_sub(last) < MOVING_MS && last.wrapping_sub(before) < MOVING_MS
+}
+
 /// A frame was shown; `layout_us`: putting one eye's picture together. True if it was of a
 /// made dashboard.
 pub fn frame(layout_us: u32) -> bool {
+    FRAMES_MS[1].store(FRAMES_MS[0].swap(now_ms(), Relaxed), Relaxed);
     let made = made::drew();
     if made {
         let turn = with(|desk| desk.drew(layout_us / 1_000, now_ms()));
@@ -241,6 +253,13 @@ pub async fn task() {
         while with(|desk| desk.waits()) {
             // Fetching only reads, and may be done at any time.
             let writing = with(|desk| desk.writes());
+            // Un disegno in movimento finisce prima; se non finisce mai, si scrive lo stesso.
+            for _ in 0..if writing { 100 } else { 0 } {
+                if !moving() {
+                    break;
+                }
+                Timer::after(Duration::from_millis(20)).await;
+            }
             match with_shelf(writing, |desk, shelf| desk.work(shelf)) {
                 Ok(Ok(turn)) => {
                     act(turn);

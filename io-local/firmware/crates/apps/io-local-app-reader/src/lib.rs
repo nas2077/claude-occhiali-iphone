@@ -878,157 +878,105 @@ impl ReaderApp {
         if self.alte().is_some() { standby::RIGHT - standby::LEFT } else { CONTENT_W }
     }
 
-    fn rewrap_estimated(&mut self) {
-        self.scrivibile = grande::sa(self.text());
-        let mut lines = Vec::new();
-        {
-            let text = self.text();
-            wrap::wrap_lines_estimated(text, self.largo(), self.font_size_px, &mut lines);
+    /// Dove si è nel testo: un byte che si vede, e a quante righe sta dalla cima dello scorrimento. Va preso prima di
+    /// toccare il testo o le righe, e ridato a [`Self::riancora`] dopo: così quello che si legge non si sposta.
+    fn ancora(&self) -> (usize, f32) {
+        if self.lines.is_empty() {
+            return (0, 0.0);
         }
-        self.lines = lines;
+        let su = (self.scroll_y / self.line_height()).max(0.0);
+        match self.leggio {
+            Some(l) => (l.parola, su - self.riga_di(l.parola) as f32),
+            None => {
+                let riga = (su as usize).min(self.lines.len() - 1);
+                (self.lines[riga].start as usize, su - riga as f32)
+            }
+        }
+    }
+
+    fn riancora(&mut self, (byte, su): (usize, f32)) {
+        self.scroll_y = clamp((self.riga_di(byte) as f32 + su) * self.line_height(), 0.0, self.max_scroll_y());
+    }
+
+    /// Rifà le righe senza poter misurare: con le larghezze dell'ultimo disegno, così al prossimo non cambiano più.
+    fn rewrap_estimated(&mut self) {
+        let same = self.cached_ascii_size_px == self.font_size_px;
+        self.a_capo(if same { self.last_cjk_width } else { f32::from(self.font_size_px) }, &|_, _| 0.0);
         self.scroll_y = clamp(self.scroll_y, 0.0, self.max_scroll_y());
+    }
+
+    /// Rifà le righe; dà le larghezze che ha usato.
+    fn a_capo(&mut self, cjk_adv: f32, misura: &dyn Fn(&str, u8) -> f32) -> [f32; ASCII_PROBE_COUNT] {
+        self.scrivibile = grande::sa(self.text());
+        let mut metrics = FastWrapMetrics::from_cjk(self.font_size_px, cjk_adv, self.cached_ascii_probes);
+        if self.cached_ascii_size_px != self.font_size_px {
+            metrics.ascii_probes = [0.0; ASCII_PROBE_COUNT];
+        }
+        metrics.alte = self.alte();
+        let largo = self.largo() * WRAP_SAFETY_MARGIN;
+        let mut lines = core::mem::take(&mut self.lines);
+        wrap::wrap_lines_with(self.text(), largo, |ch| metrics.char_width(misura, ch), &mut lines);
+        self.lines = lines;
+        self.lascia_il_troppo();
+        metrics.ascii_probes
+    }
+
+    /// Tante righe corte riempiono la tabella prima del testo: quello che non ha una riga si lascia, e si richiede quando
+    /// ci si arriva. Tenendolo, la lettura andrebbe avanti con lo schermo fermo.
+    fn lascia_il_troppo(&mut self) {
+        if let Some(ultima) = self.lines.get(MAX_LINES - 1)
+            && self.text()[ultima.end as usize..].contains(|c: char| !c.is_whitespace())
+        {
+            self.text_len = ultima.start as usize;
+            self.lines.pop();
+        }
     }
 
     fn rewrap_with_backend<B: RenderBackend>(&mut self, backend: &B, cjk_adv: f32) {
         if self.text_len == 0 {
+            self.scrivibile = true;
             self.lines.clear();
             self.scroll_y = 0.0;
             return;
         }
-        self.scrivibile = grande::sa(self.text());
-        let lh = self.line_height();
-        // Capture current top-line byte anchor before re-wrapping so reading position never jumps.
-        let anchor: Option<(u16, f32)> = if self.scroll_y > 0.0 && !self.lines.is_empty() {
-            let line_f = (self.scroll_y / lh).max(0.0);
-            let idx = (libm::floorf(line_f) as usize).min(self.lines.len() - 1);
-            let frac = clamp01(line_f - (idx as f32));
-            Some((self.lines[idx].start, frac))
-        } else {
-            None
-        };
-
-        let mut metrics =
-            FastWrapMetrics::from_cjk(self.font_size_px, cjk_adv, self.cached_ascii_probes);
-        metrics.alte = self.alte();
-        let largo = self.largo();
-        let mut lines = Vec::new();
-        {
-            let text = self.text();
-            wrap_lines_fast(backend, &mut metrics, text, largo, &mut lines);
-        }
-        self.cached_ascii_probes = metrics.ascii_probes;
+        // Capture where the reading is before re-wrapping so its position never jumps.
+        let ancora = self.ancora();
+        self.cached_ascii_probes = self.a_capo(cjk_adv, &|testo, corpo| backend.measure_text(testo, corpo).0);
         self.cached_ascii_size_px = self.font_size_px;
-        self.lines = lines;
-
-        if let Some((anchor_byte, frac)) = anchor {
-            let mut new_idx = 0usize;
-            for (i, span) in self.lines.iter().enumerate() {
-                if span.start <= anchor_byte {
-                    new_idx = i;
-                } else {
-                    break;
-                }
-            }
-            self.scroll_y = clamp(((new_idx as f32) + frac) * lh, 0.0, self.max_scroll_y());
-        } else {
-            self.scroll_y = 0.0;
-        }
+        self.riancora(ancora);
     }
 
-    /// Compact the front of `text_buf` by at least `min_drop` bytes on a clean line/UTF-8 boundary,
-    /// shifting `buf_start_offset` and `scroll_y` together so visible lines do not visually jump.
-    fn compact_front(&mut self, min_drop: usize) {
-        if self.text_len == 0 || min_drop == 0 {
-            return;
-        }
-        let target = min_drop.min(self.text_len);
-
-        // Prefer dropping whole wrapped lines so the remaining text wraps identically.
-        let mut drop_bytes: Option<(usize, usize)> = None;
-        for (idx, span) in self.lines.iter().enumerate() {
-            let start = span.start as usize;
-            if start >= target && start <= self.text_len {
-                drop_bytes = Some((start, idx));
-                break;
-            }
-        }
-
-        let (bytes_to_drop, dropped_lines) = if let Some(pair) = drop_bytes {
-            pair
-        } else {
-            let text = self.text();
-            let mut b = target.min(text.len());
-            while b < text.len() && !text.is_char_boundary(b) {
-                b += 1;
-            }
-            let lines_before = self
-                .lines
-                .iter()
-                .take_while(|span| (span.end as usize) <= b)
-                .count();
-            (b, lines_before)
-        };
-
-        if bytes_to_drop == 0 {
-            return;
-        }
-
-        self.text_buf.copy_within(bytes_to_drop..self.text_len, 0);
-        self.text_len -= bytes_to_drop;
-        self.leggio_accorcia(bytes_to_drop);
-        self.buf_start_offset = self.buf_start_offset.saturating_add(bytes_to_drop as u32);
-        self.scroll_y = (self.scroll_y - (dropped_lines as f32) * self.line_height()).max(0.0);
-        self.rewrap_estimated();
-    }
-
-    /// Append valid UTF-8 `extra` bytes to the sliding text window, compacting already-read
-    /// bytes/lines from the front when nearing buffer or line-table capacity.
+    /// Append valid UTF-8 `extra` bytes to the sliding text window, dropping lines already read from the front when
+    /// nearing buffer or line-table capacity. What is being read, and the lines just above it, are never dropped: if
+    /// there is no room without them, `extra` is left out and asked for again later.
     fn append_utf8(&mut self, extra: &str) {
-        if extra.is_empty() {
+        let add = extra.as_bytes();
+        if add.is_empty() || add.len() > TEXT_BUF_CAP {
             return;
         }
-
-        // Guard against hitting `MAX_LINES` on dialogue-heavy chapters with many short lines.
-        let top_line = (libm::floorf((self.scroll_y / self.line_height()).max(0.0)) as usize)
-            .min(self.lines.len());
-        if self.lines.len() >= MAX_LINES.saturating_sub(16) && top_line >= 16 {
-            let drop_idx = top_line.saturating_sub(8);
-            if let Some(span) = self.lines.get(drop_idx) {
-                let b = span.start as usize;
-                if b > 0 {
-                    self.compact_front(b);
-                }
-            }
+        let ancora = self.ancora();
+        let riga = self.riga_di(ancora.0);
+        let serve = (self.text_len + add.len()).saturating_sub(TEXT_BUF_CAP);
+        // Whole lines, so that the ones that stay wrap as they did; the table of lines has an end too.
+        let mut via = self.lines.iter().map(|line| line.start as usize).find(|&start| start >= serve).unwrap_or(self.text_len);
+        if self.lines.len() >= MAX_LINES - 48 {
+            via = via.max(self.lines[riga.saturating_sub(8)].start as usize);
         }
-
-        let add = extra.as_bytes();
-        if add.len() >= TEXT_BUF_CAP {
-            // Degenerate oversized slice: keep trailing valid UTF-8 suffix fitting `TEXT_BUF_CAP`.
-            let start_raw = add.len() - TEXT_BUF_CAP;
-            let mut start = start_raw;
-            while start < extra.len() && !extra.is_char_boundary(start) {
-                start += 1;
-            }
-            let skipped = self.text_len + start;
-            let tail = &extra.as_bytes()[start..];
-            self.text_buf[..tail.len()].copy_from_slice(tail);
-            self.text_len = tail.len();
-            self.buf_start_offset = self.buf_start_offset.saturating_add(skipped as u32);
-            self.scroll_y = 0.0;
-        } else {
-            if self.text_len + add.len() > TEXT_BUF_CAP {
-                let needed = self.text_len + add.len() - TEXT_BUF_CAP;
-                self.compact_front(needed);
-            }
-            let end = self.text_len + add.len();
-            if end <= TEXT_BUF_CAP {
-                self.text_buf[self.text_len..end].copy_from_slice(add);
-                self.text_len = end;
-            }
+        if via > 0 && via > self.lines.get(riga).map_or(0, |line| line.start as usize) {
+            return;
         }
+        self.text_buf.copy_within(via..self.text_len, 0);
+        self.text_len -= via;
+        self.leggio_accorcia(via);
+        self.buf_start_offset = self.buf_start_offset.saturating_add(via as u32);
+
+        let end = self.text_len + add.len();
+        self.text_buf[self.text_len..end].copy_from_slice(add);
+        self.text_len = end;
 
         self.held_to = self.held_to.max(self.buf_end_offset());
         self.rewrap_estimated();
+        self.riancora((ancora.0 - via, ancora.1));
         self.layout_dirty = true;
         self.text_revision = self.text_revision.wrapping_add(1);
     }
@@ -1040,20 +988,17 @@ impl ReaderApp {
         if add == 0 || add > TEXT_BUF_CAP / 2 {
             return;
         }
-        let anchor = match self.leggio {
-            Some(l) => l.parola,
-            None => {
-                let top = libm::floorf((self.scroll_y / self.line_height()).max(0.0)) as usize;
-                self.lines.get(top).map_or(0, |line| line.start as usize)
-            }
-        };
-        let row = self.riga_di(anchor);
+        let ancora = self.ancora();
         let mut keep = self.text_len.min(TEXT_BUF_CAP - add);
         if let Some(line) = self.lines.get(MAX_LINES - 48) {
             keep = keep.min(line.start as usize);
         }
         if keep < self.text_len {
             keep = self.lines.iter().rev().map(|line| line.start as usize).find(|&start| start <= keep).unwrap_or(0);
+            // Intanto si è andati avanti: il testo di prima non serve più, e per fargli posto si perderebbe quello che si legge.
+            if keep <= ancora.0 {
+                return;
+            }
         }
         self.text_buf.copy_within(0..keep, add);
         self.text_buf[..add].copy_from_slice(extra.as_bytes());
@@ -1061,8 +1006,7 @@ impl ReaderApp {
         self.buf_start_offset -= add as u32;
         self.leggio_allunga(add);
         self.rewrap_estimated();
-        let moved = self.riga_di(anchor + add) as f32 - row as f32;
-        self.scroll_y = clamp(self.scroll_y + moved * self.line_height(), 0.0, self.max_scroll_y());
+        self.riancora((ancora.0 + add, ancora.1));
         self.layout_dirty = true;
         self.text_revision = self.text_revision.wrapping_add(1);
     }
@@ -1121,7 +1065,12 @@ impl ReaderApp {
         self.prove_prima = 0;
         self.held_to = meta.cur_offset;
 
-        if (meta.total_bytes == 0 || meta.cur_offset < meta.total_bytes)
+        // Da leggere non c'è niente: è già finito, e il telefono non ha un seguito da mandare.
+        let niente = self.leggio.is_some() && meta.cur_offset >= meta.total_bytes;
+        if let Some(l) = &mut self.leggio {
+            l.finito = niente;
+        }
+        if !niente && (meta.total_bytes == 0 || meta.cur_offset < meta.total_bytes)
             && cmds
                 .push(ShellCmd::RequestReaderChunk {
                     book_id: meta.book_id,
@@ -1136,6 +1085,10 @@ impl ReaderApp {
     }
 
     fn handle_book_chunk(&mut self, chunk: &BookTextChunk) {
+        // Un pezzo vuoto non risponde a niente: contarlo farebbe richiedere subito lo stesso, senza fine.
+        if chunk.text.is_empty() {
+            return;
+        }
         if self.is_sample || self.standby {
             // Seamlessly switch from standby or offline sample into streamed Companion book
             // even if Chunk arrives before Meta.
@@ -1167,7 +1120,10 @@ impl ReaderApp {
 
         let buf_end = self.buf_end_offset();
         let chunk_end = chunk.offset.saturating_add(chunk.text.len() as u32);
-        if self.text_len == 0 {
+        if self.leggio.is_some() && (chunk.offset > buf_end.saturating_add(3) || chunk_end < self.buf_start_offset) {
+            // Da leggere c'è solo quello che si è chiesto: un pezzo che non tocca il testo tenuto è fuori tempo, e
+            // prenderlo farebbe saltare la lettura.
+        } else if self.text_len == 0 {
             self.buf_start_offset = chunk.offset;
             self.append_utf8(chunk.text.as_str());
         } else if chunk.offset == buf_end {
@@ -2380,9 +2336,10 @@ fn truncate_to_width<const N: usize, B: RenderBackend>(
         return;
     }
     let mut metrics = FastWrapMetrics::measure_new(backend, size_px);
+    let misura = |testo: &str, corpo: u8| backend.measure_text(testo, corpo).0;
     let mut total_w = 0.0f32;
     for ch in label.chars() {
-        total_w += metrics.char_width(backend, ch);
+        total_w += metrics.char_width(&misura, ch);
     }
     if total_w <= max_w {
         return;
@@ -2392,7 +2349,7 @@ fn truncate_to_width<const N: usize, B: RenderBackend>(
     let mut acc_w = 0.0f32;
     let mut cut_byte = 0usize;
     for (byte_idx, ch) in label.char_indices() {
-        let adv = metrics.char_width(backend, ch);
+        let adv = metrics.char_width(&misura, ch);
         if acc_w + adv > target_w {
             break;
         }
@@ -2404,6 +2361,11 @@ fn truncate_to_width<const N: usize, B: RenderBackend>(
     for _ in 0..3 {
         let _ = label.push('.');
     }
+}
+
+/// Quanto è larga una lettera alta `h`.
+fn larga_alta(ch: char, h: f32) -> f32 {
+    grande::larga(ch.encode_utf8(&mut [0; 4]), grande::Cifre::Alte, h)
 }
 
 const PROBE_SPACE: usize = 0;
@@ -2454,14 +2416,12 @@ impl FastWrapMetrics {
     }
 
     #[inline]
-    fn probe_bucket<B: RenderBackend>(&mut self, backend: &B, bucket: usize) -> f32 {
+    fn probe_bucket(&mut self, misura: &dyn Fn(&str, u8) -> f32, bucket: usize) -> f32 {
         let cached = self.ascii_probes[bucket];
         if cached > 0.0 {
             return cached;
         }
-        let w = backend
-            .measure_text(ASCII_PROBE_STRS[bucket], self.size_px)
-            .0;
+        let w = misura(ASCII_PROBE_STRS[bucket], self.size_px);
         let adv = if w.is_finite() && w > 0.25 {
             w
         } else {
@@ -2472,20 +2432,19 @@ impl FastWrapMetrics {
     }
 
     #[inline]
-    fn char_width<B: RenderBackend>(&mut self, backend: &B, ch: char) -> f32 {
+    fn char_width(&mut self, misura: &dyn Fn(&str, u8) -> f32, ch: char) -> f32 {
+        if let Some(h) = self.alte {
+            return larga_alta(ch, h);
+        }
         let cp = ch as u32;
         if ch == '\r' || ch == '\n' {
             return 0.0;
         }
         if ch == '\t' {
-            return self.probe_bucket(backend, PROBE_SPACE) * 4.0;
+            return self.probe_bucket(misura, PROBE_SPACE) * 4.0;
         }
         if cp < 0x20 {
             return 0.0;
-        }
-        if let Some(h) = self.alte {
-            let mut b = [0; 4];
-            return grande::larga(ch.encode_utf8(&mut b), grande::Cifre::Alte, h);
         }
         if cp <= 0x7E {
             let bucket = match ch {
@@ -2497,10 +2456,10 @@ impl FastWrapMetrics {
                 'A'..='Z' => PROBE_UPPER,
                 _ => PROBE_LOWER,
             };
-            return self.probe_bucket(backend, bucket);
+            return self.probe_bucket(misura, bucket);
         }
         if ch == '\u{00A0}' {
-            return self.probe_bucket(backend, PROBE_SPACE);
+            return self.probe_bucket(misura, PROBE_SPACE);
         }
         if is_cjk_fullwidth(ch) {
             return self.cjk_adv;
@@ -2545,188 +2504,4 @@ const fn is_narrow_non_ascii(ch: char) -> bool {
         | 0xFF61..=0xFFDF   // Halfwidth CJK Punctuation, Katakana & Hangul
         | 0xFFE8..=0xFFEE   // Halfwidth Arrows & Forms
     )
-}
-
-/// Opening punctuation that should stay attached to the following character (avoid line-end orphan).
-#[inline]
-const fn is_opening_punct(ch: char) -> bool {
-    matches!(
-        ch,
-        '（' | '【' | '《' | '「' | '『' | '〈' | '〔' | '“' | '‘' | '(' | '[' | '{'
-    )
-}
-
-/// Closing/pause punctuation that should not begin a new line if avoidable (CJK kinsoku).
-#[inline]
-const fn is_closing_punct(ch: char) -> bool {
-    matches!(
-        ch,
-        '，' | '。'
-            | '！'
-            | '？'
-            | '、'
-            | '；'
-            | '：'
-            | '）'
-            | '】'
-            | '》'
-            | '」'
-            | '』'
-            | '〉'
-            | '〕'
-            | '”'
-            | '’'
-            | '…'
-            | '—'
-            | ','
-            | '.'
-            | '!'
-            | '?'
-            | ';'
-            | ':'
-            | ')'
-            | ']'
-    )
-}
-
-/// Zero-allocation CJK-aware line wrapper backed by [`FastWrapMetrics`], invoking
-/// `backend.measure_text` at most O(1) times across an entire multi-KiB UTF-8 buffer.
-fn wrap_lines_fast<B: RenderBackend>(
-    backend: &B,
-    metrics: &mut FastWrapMetrics,
-    text: &str,
-    max_width: f32,
-    out: &mut Vec<LineSpan, MAX_LINES>,
-) {
-    out.clear();
-    if text.is_empty() {
-        return;
-    }
-
-    let max_w = if max_width.is_finite() && max_width > 1.0 {
-        (max_width * WRAP_SAFETY_MARGIN).max(1.0)
-    } else {
-        1.0
-    };
-
-    let mut para_offset = 0usize;
-    let total_len = text.len();
-
-    while para_offset <= total_len && out.len() < MAX_LINES {
-        let rest = &text[para_offset..];
-        let (raw_para, next_para_offset) = match rest.find('\n') {
-            Some(nl) => (&rest[..nl], para_offset + nl + 1),
-            None => (rest, total_len + 1),
-        };
-
-        let para_len = raw_para
-            .strip_suffix('\r')
-            .map_or(raw_para.len(), str::len);
-        let para = &raw_para[..para_len];
-
-        if para.is_empty() {
-            // Preserve intentional blank paragraph line unless it is a trailing EOF newline.
-            if next_para_offset <= total_len {
-                let _ = out.push(LineSpan::new(para_offset, para_offset));
-            }
-            para_offset = next_para_offset;
-            continue;
-        }
-
-        let mut line_start = 0usize;
-        while line_start < para.len() && out.len() < MAX_LINES {
-            let mut cur_w = 0.0f32;
-            let mut last_break: Option<(usize, usize)> = None;
-            let mut split_at: Option<(usize, usize)> = None;
-
-            let sub = &para[line_start..];
-            for (rel_idx, ch) in sub.char_indices() {
-                let abs_idx = line_start + rel_idx;
-                let ch_end = abs_idx + ch.len_utf8();
-                let adv = metrics.char_width(backend, ch);
-
-                let is_space = ch == ' ' || ch == '\t';
-                let is_cjk = wrap::is_cjk_breakable(ch);
-
-                // Permit breaking right before a CJK character (unless it's closing punctuation
-                // that should hang onto the previous character).
-                if is_cjk && !is_closing_punct(ch) && abs_idx > line_start {
-                    let trimmed_end =
-                        line_start + para[line_start..abs_idx].trim_end_matches([' ', '\t']).len();
-                    if trimmed_end > line_start {
-                        last_break = Some((trimmed_end, abs_idx));
-                    }
-                }
-
-                // Allow tiny hanging allowance (0.45 * adv) for closing punctuation so periods
-                // and commas stay cleanly on the current line instead of starting the next line.
-                let limit = if is_closing_punct(ch) {
-                    max_w + adv * 0.45
-                } else {
-                    max_w
-                };
-
-                if !is_space && abs_idx > line_start && cur_w + adv > limit {
-                    if let Some(brk) = last_break {
-                        split_at = Some(brk);
-                    } else {
-                        split_at = Some((abs_idx, abs_idx));
-                    }
-                    break;
-                }
-
-                cur_w += adv;
-
-                if is_space {
-                    let trimmed_end =
-                        line_start + para[line_start..abs_idx].trim_end_matches([' ', '\t']).len();
-                    let mut next_start = ch_end;
-                    while next_start < para.len() {
-                        let b = para.as_bytes()[next_start];
-                        if b == b' ' || b == b'\t' {
-                            next_start += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    if trimmed_end > line_start {
-                        last_break = Some((trimmed_end, next_start));
-                    }
-                } else if (is_cjk || is_closing_punct(ch)) && !is_opening_punct(ch) {
-                    last_break = Some((ch_end, ch_end));
-                }
-            }
-
-            if let Some((end, next)) = split_at {
-                let _ = out.push(LineSpan::new(para_offset + line_start, para_offset + end));
-                // Guaranteed strict forward progress (`next > line_start`).
-                line_start = if next > line_start {
-                    next
-                } else {
-                    line_start
-                        + para[line_start..]
-                            .chars()
-                            .next()
-                            .map_or(1, char::len_utf8)
-                };
-                while line_start < para.len() {
-                    let b = para.as_bytes()[line_start];
-                    if b == b' ' || b == b'\t' {
-                        line_start += 1;
-                    } else {
-                        break;
-                    }
-                }
-            } else {
-                let trimmed_len = para[line_start..].trim_end_matches([' ', '\t']).len();
-                let _ = out.push(LineSpan::new(
-                    para_offset + line_start,
-                    para_offset + line_start + trimmed_len,
-                ));
-                break;
-            }
-        }
-
-        para_offset = next_para_offset;
-    }
 }

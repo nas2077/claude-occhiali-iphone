@@ -1674,17 +1674,16 @@ impl BtController {
             }
             let mut frame = [0u8; MAX_LINK_REPLY_BYTES];
             for _ in 0..BULK_BURST {
-                let Some(next) = bulk::take() else {
+                let Some(next) = bulk::next() else {
                     break;
                 };
                 let seq = self.link.next_sequence();
                 let len = rnlink::encode_data_frame(seq, next.business(), false, next.payload(), &mut frame).unwrap_or(0);
-                if len == 0 {
-                    continue;
-                }
-                if self.send_notify(handle, &frame[..len]).await.is_err() {
+                // Not sent, it stays the first of the queue: thrown away, it would be a hole in what was recorded.
+                if len > 0 && self.send_notify(handle, &frame[..len]).await.is_err() {
                     break;
                 }
+                bulk::sent();
                 if self.transport.has_rx() {
                     break;
                 }
@@ -1972,7 +1971,12 @@ impl BtController {
         pkt: &H4Packet,
         responder: &mut impl DiagProvider,
     ) -> Option<BleAppEvent> {
-        let Some(pdu) = self.l2cap.push_acl(pkt.as_slice()) else {
+        // What a connection that is over had sent, still waiting in the queue, says nothing to the one there is now.
+        let bytes = pkt.as_slice();
+        if bytes.len() < 3 || self.conn_handle != Some(u16::from_le_bytes([bytes[1], bytes[2]]) & 0x0FFF) {
+            return self.pending_events.pop_front();
+        }
+        let Some(pdu) = self.l2cap.push_acl(bytes) else {
             return self.pending_events.pop_front();
         };
 
@@ -2125,7 +2129,9 @@ impl BtController {
         let mut ack_buf = [0u8; 16];
         let mut reply_buf = [0u8; MAX_LINK_REPLY_BYTES];
 
-        for _ in 0..8 {
+        // Every turn takes something out of the buffer, so it ends. Never more than there is room to hand on: the rest
+        // stays where it is until the next write.
+        while !self.pending_events.is_full() {
             let step = {
                 let mut payload_buf = [0u8; 512];
                 match self.gatt.rx_decoder_mut().next_frame(&mut payload_buf) {
@@ -2162,9 +2168,6 @@ impl BtController {
             }
 
             if let Some(ev) = app_ev {
-                if self.pending_events.is_full() && ev.as_command().is_some() {
-                    let _ = self.pending_events.pop_front();
-                }
                 let _ = self.pending_events.push_back(ev);
             }
 
@@ -3180,5 +3183,153 @@ mod tests {
             opcode: HCI_LE_SET_ADVERTISING_ENABLE,
             status: 0x12,
         }));
+    }
+
+    /// One ATT write to the RNLink characteristic, as one ACL packet.
+    fn write_packet(handle: u16, data: &[u8]) -> H4Packet {
+        write_to(handle, gatt::HANDLE_RNLINK_WRITE_VAL, data)
+    }
+
+    fn write_to(handle: u16, attribute: u16, data: &[u8]) -> H4Packet {
+        let mut wire = std::vec![H4PacketType::Acl as u8];
+        wire.extend((handle | 0x2000).to_le_bytes());
+        wire.extend((data.len() as u16 + 7).to_le_bytes());
+        wire.extend((data.len() as u16 + 3).to_le_bytes());
+        wire.extend(L2CAP_CID_ATT.to_le_bytes());
+        wire.push(0x52);
+        wire.extend(attribute.to_le_bytes());
+        wire.extend(data);
+        H4Packet::from_slice(&wire).expect("a write that fits")
+    }
+
+    fn app_frame(sequence: u16, payload: &[u8]) -> std::vec::Vec<u8> {
+        let mut wire = [0u8; 300];
+        let len = rnlink::encode_data_frame(sequence, rnlink::Business::Other(0xF1), false, payload, &mut wire).unwrap();
+        wire[..len].to_vec()
+    }
+
+    #[test]
+    fn many_messages_in_one_write_all_arrive_and_an_old_connection_says_nothing() {
+        with_test_lock(|| {
+            let mut bt = BtController::new(BtTransport::new_for_test());
+            bt.adv_capable = false;
+            let mut diag = DummyDiag;
+            // Before any connection, and from the one before: nobody listens.
+            let hello = app_frame(1, b"hello");
+            assert_eq!(block_on(bt.handle_rx_packet(write_packet(0x0040, &hello), &mut diag)), None);
+            let _ = block_on(bt.handle_rx_packet(make_conn_complete(0x0041), &mut diag));
+            assert_eq!(block_on(bt.handle_rx_packet(write_packet(0x0040, &hello), &mut diag)), None);
+
+            let mut wire = std::vec::Vec::new();
+            for n in 0..9u8 {
+                wire.extend(app_frame(n as u16, &[n; 6]));
+            }
+            let mut got = std::vec::Vec::new();
+            let mut take = |event: Option<BleAppEvent>| {
+                let Some(BleAppEvent::AppMessage { payload, .. }) = event else { return false };
+                got.push(payload[0]);
+                true
+            };
+            take(block_on(bt.handle_rx_packet(write_packet(0x0041, &wire), &mut diag)));
+            while take(bt.pop_pending_event()) {}
+            // The next writes bring out what did not fit.
+            for n in 9..12u8 {
+                take(block_on(bt.handle_rx_packet(write_packet(0x0041, &app_frame(n as u16, &[n; 6])), &mut diag)));
+                while take(bt.pop_pending_event()) {}
+            }
+            assert_eq!(got, (0..12).collect::<std::vec::Vec<u8>>());
+        });
+    }
+
+    #[test]
+    fn nothing_the_phone_or_the_radio_sends_brings_the_glasses_down() {
+        with_test_lock(|| {
+            let mut state = 0x2545_F491_4F6C_DD1Du64;
+            let mut n = move |below: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 20) as usize % below
+            };
+            let mut bt = BtController::new(BtTransport::new_for_test());
+            fake::behave(willing);
+            let mut diag = DummyDiag;
+            let kinds = [0x09u8, 0x10, 0xF3, 0x15, 0x0F, 0xF0, 0xF1, 0x06, 0x04, 0x20];
+            let (mut kinds_seen, mut events) = (std::vec::Vec::new(), 0);
+            for turn in 0..60_000u32 {
+                // Mostly the connection there is, now and then one that is over.
+                let handle = if n(10) == 0 { 0x0040 + n(2) as u16 } else { bt.conn_handle.unwrap_or(0x0040) };
+                let packet = match n(20) {
+                    0 if bt.conn_handle.is_none() || n(20) == 0 => make_conn_complete(handle),
+                    1 if n(10) == 0 => make_disconnect(handle, 0x08),
+                    0 | 1 => write_to(handle, gatt::HANDLE_RNLINK_NOTIFY_CCCD, &[1, 0]),
+                    2 => {
+                        // An event of any shape.
+                        let len = n(40);
+                        let mut wire = std::vec![H4PacketType::Event as u8, [0x3E, 0x05, 0x08, 0x13, 0x0E, 0x0F, 0x30][n(7)], len as u8, n(24) as u8];
+                        wire.extend((0..len).map(|_| n(256) as u8));
+                        H4Packet::from_slice(&wire).unwrap()
+                    }
+                    3..=6 => {
+                        // Any protocol unit, on any channel, cut anywhere, in any order.
+                        let mut wire = std::vec![H4PacketType::Acl as u8];
+                        wire.extend((handle | (n(4) as u16) << 12).to_le_bytes());
+                        let len = n(60);
+                        wire.extend((if n(4) == 0 { n(65_536) } else { len + 4 } as u16).to_le_bytes());
+                        wire.extend((if n(4) == 0 { n(65_536) } else { len } as u16).to_le_bytes());
+                        wire.extend([4u16, 5, 6, 0x40][n(4)].to_le_bytes());
+                        wire.push(if n(2) == 0 { n(0x30) as u8 } else { [0x01, 0x03, 0x05, 0x09, 0x11, 0x0B, 0x1B, 0x07][n(8)] });
+                        wire.extend((0..len.saturating_sub(1)).map(|_| if n(3) == 0 { 0 } else { n(256) as u8 }));
+                        wire.truncate(1 + n(wire.len()).max(4));
+                        H4Packet::from_slice(&wire).unwrap()
+                    }
+                    _ => {
+                        // A sound frame round a broken message, or a broken frame.
+                        let mut payload = std::vec![0x08, 0x01, 0x10, n(16) as u8, 0x1A];
+                        let json = [&b"{}"[..], b"{\"off\":4294967295,\"len\":4294967295}", b"{\"size\":778240,\"crc\":1}", b"{\"on\":1", b"{\"end\":1}", b"{\"from\":-1}"][n(6)];
+                        payload.push(if n(8) == 0 { 0xFF } else { json.len() as u8 });
+                        payload.extend(json);
+                        payload.extend([0x22, n(100) as u8]);
+                        payload.extend((0..n(100)).map(|_| n(256) as u8));
+                        if n(3) == 0 {
+                            let at = n(payload.len());
+                            payload[at] = n(256) as u8;
+                        }
+                        if n(5) == 0 {
+                            payload.truncate(n(payload.len()));
+                        }
+                        // The one answer that looks at the glasses' own memory, which is not there on a computer.
+                        if rnlink::decode_envelope(&payload).is_ok_and(|asked| asked.kind == 1) {
+                            continue;
+                        }
+                        let mut wire = [0u8; 300];
+                        let business = rnlink::Business::from_u8(kinds[n(kinds.len())]);
+                        let len = rnlink::encode_data_frame(turn as u16, business, n(2) == 0, &payload, &mut wire).unwrap();
+                        if n(6) == 0 {
+                            wire[n(len)] ^= 1 << n(8);
+                        }
+                        write_packet(handle, &wire[..if n(8) == 0 { n(len) } else { len }.min(240)])
+                    }
+                };
+                let mut event = block_on(bt.handle_rx_packet(packet, &mut diag));
+                while let Some(seen) = event {
+                    events += 1;
+                    if !kinds_seen.contains(&core::mem::discriminant(&seen)) {
+                        kinds_seen.push(core::mem::discriminant(&seen));
+                    }
+                    event = bt.pop_pending_event();
+                }
+                let _ = fake::sent();
+                // The fake controller never says a packet has gone: this does.
+                bt.acl_in_flight = 0;
+            }
+            assert!(kinds_seen.len() >= 4 && events > 10_000, "{} kinds, {events} events", kinds_seen.len());
+            // And after all that a phone is still served.
+            let _ = block_on(bt.handle_rx_packet(make_disconnect(0x0040, 0x08), &mut diag));
+            let _ = block_on(bt.handle_rx_packet(make_disconnect(0x0041, 0x08), &mut diag));
+            let _ = block_on(bt.handle_rx_packet(make_conn_complete(0x0042), &mut diag));
+            let event = block_on(bt.handle_rx_packet(write_packet(0x0042, &app_frame(7, b"still here")), &mut diag));
+            assert!(matches!(event, Some(BleAppEvent::AppMessage { ref payload, .. }) if payload.as_slice() == b"still here"), "{event:?}");
+        });
     }
 }

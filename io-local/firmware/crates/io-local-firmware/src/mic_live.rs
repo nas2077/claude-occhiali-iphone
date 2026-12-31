@@ -111,6 +111,8 @@ pub fn push_step() {
     }
     // SAFETY: only the listening task's passes come here, one at a time.
     let pusher = unsafe { &mut *(&raw mut PUSHER) };
+    // Gone and back between two of these calls: the phone has asked again by now, and nothing else tells.
+    pusher.on_link(bulk::epoch());
     if PUSH_RESTART.swap(false, Relaxed) {
         pusher.restart();
     }
@@ -451,7 +453,10 @@ pub async fn run(report: &mut Report, buffer: (*mut u8, usize), stop: impl Fn() 
         // The phone is away or not reading: the oldest block it has not had goes to the glasses'
         // own storage, one a pass, if the phone has switched that on (`audio_store::spill`).
         if now.wrapping_sub(LAST_READ_MS.load(Relaxed)) >= crate::audio_store::SPILL_AFTER_MS {
+            // Over half full, it no longer waits for the display to be still.
+            let filling = with_ring(|ring| (ring.head() - ring.tail()) * 2 > ring.capacity()).unwrap_or(false);
             crate::audio_store::spill(
+                filling,
                 |block| with_ring(|ring| (ring.read(ring.tail(), 0, block).2 == BLOCK).then(|| ring.tail())).flatten(),
                 |number| {
                     let _ = with_ring(|ring| ring.ack(number + 1));

@@ -345,9 +345,13 @@ fn clear_protection_inner() -> Result<(), StorageError> {
     wait_oip_clear().map(|_| ())
 }
 
+/// Quante volte si chiede al chip se ha finito, qui dove le interruzioni sono ferme: a otto milionesimi di secondo l'una,
+/// cinquanta millisecondi. Il più lento dei suoi lavori ne prende dieci; un chip muto fermava tutto per molti secondi.
+const OIP_POLLS: u32 = 6_000;
+
 fn wait_oip_clear() -> Result<u8, StorageError> {
     let mut polls = 0u32;
-    while polls < SPIN_TIMEOUT {
+    while polls < OIP_POLLS {
         let st = get_feature_inner(FEATURE_STATUS)?;
         if (st & NAND_STATUS_OIP) == 0 {
             return Ok(st);

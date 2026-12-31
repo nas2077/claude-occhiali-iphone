@@ -616,6 +616,7 @@ dependencies = [
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
  "io-local-pac",
+ "io-local-storage",
 ]
 
 [[package]]

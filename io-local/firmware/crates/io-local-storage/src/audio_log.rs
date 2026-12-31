@@ -65,6 +65,22 @@ enum Slot {
     Bad,
 }
 
+/// What a write in steps left to be read back: see [`AudioLog::append_step`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    None,
+    /// The header of this slot's block, as it was written.
+    Header { slot: usize, stamp: Stamp },
+    /// The page last programmed, from this byte on.
+    Page { from: usize },
+}
+
+/// How many bytes are read back in one step: a quarter of what a page takes, about 3 ms.
+const CHECK_STEP: usize = PAGE / 2;
+/// How many blocks in a row may refuse before a write is given up. One worn block is nothing; when none works it is the
+/// chip that is not answering, and trying all five hundred would hold everything still for half a minute.
+const MOST_REFUSED: u8 = 4;
+
 /// Counts for the report.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
@@ -106,6 +122,12 @@ pub struct AudioLog {
     earlier_floor_s: u32,
     /// Blocks numbered this and up are never written: see [`AudioLog::retire_from`]. 0: none.
     retired_from: u16,
+    /// A write under way: what is still to be read back, how many places have failed it, and how many blocks in a row.
+    check: Check,
+    attempt: u8,
+    refused: u8,
+    /// Which block [`Self::append_numbered`] is storing.
+    number: u32,
 }
 
 /// What a block's header says about when it was written. The glasses have no clock that keeps
@@ -209,6 +231,10 @@ impl AudioLog {
             wall0: None,
             earlier_floor_s: 0,
             retired_from: 0,
+            check: Check::None,
+            attempt: 0,
+            refused: 0,
+            number: 0,
         }
     }
 
@@ -233,6 +259,8 @@ impl AudioLog {
         self.wall0 = None;
         self.earlier_floor_s = 0;
         self.retired_from = 0;
+        self.check = Check::None;
+        (self.attempt, self.refused) = (0, 0);
     }
 
     /// Blocks numbered `first` and up are no longer the log's to write (they are set aside for
@@ -318,6 +346,7 @@ impl AudioLog {
     /// Takes everything away, the mark too: one block a call, the newest last. True when no
     /// block carries a header any more.
     pub fn unmark<C: AudioChip>(&mut self, chip: &mut C) -> bool {
+        self.abandon(());
         self.acked = self.end();
         if let Some(slot) = self.oldest_slot() {
             self.erase(chip, slot);
@@ -443,13 +472,10 @@ impl AudioLog {
         }
     }
 
-    /// Programs a page and reads it back whole. Anything but the same bytes is a failure.
-    fn write<C: AudioChip>(&mut self, chip: &mut C, page: u32, data: &[u8; PAGE]) -> bool {
-        if chip.program(page, data).is_err() {
-            return false;
-        }
+    /// Whether these bytes of a page read back as they were written.
+    fn same<C: AudioChip>(&mut self, chip: &mut C, page: u32, data: &[u8; PAGE], bytes: core::ops::Range<usize>) -> bool {
         let mut back = [0u8; 64];
-        for at in (0..PAGE).step_by(back.len()) {
+        for at in bytes.step_by(back.len()) {
             match chip.read(page, at as u16, &mut back) {
                 Ok(corrected) => {
                     if corrected && at == 0 {
@@ -465,30 +491,35 @@ impl AudioLog {
         true
     }
 
-    /// Makes the next block of the ring ready: erased, with a header. The oldest block is given
-    /// up for it when the ring is full.
-    fn open_next<C: AudioChip>(&mut self, chip: &mut C) -> Result<(), LogError> {
+    fn give_up_on(&mut self, slot: usize) -> Result<(), LogError> {
+        if self.state[slot] != Slot::Bad {
+            self.state[slot] = Slot::Bad;
+            self.counts.bad += 1;
+        }
+        self.refused += 1;
+        if self.refused >= MOST_REFUSED { self.abandon(Err(LogError::NoRoom)) } else { Ok(()) }
+    }
+
+    /// The write under way ends here, done or not: the next one starts from nothing.
+    fn abandon<R>(&mut self, result: R) -> R {
+        if let Check::Header { slot, .. } = self.check {
+            // Its first page is written and not known to be right: erased before it is used.
+            self.state[slot] = Slot::Unknown;
+        }
+        self.check = Check::None;
+        (self.attempt, self.refused) = (0, 0);
+        result
+    }
+
+    /// One step towards the next block of the ring being ready: an erase, or its header written, or its header read
+    /// back. The oldest block is given up for it when the ring is full. True when it is ready.
+    fn open_step<C: AudioChip>(&mut self, chip: &mut C) -> Result<bool, LogError> {
         self.open = false;
-        for step in 1..=self.count {
-            let slot = (self.head + step) % self.count;
-            if self.state[slot] == Slot::Bad || self.retired(slot) {
-                continue;
-            }
-            if self.state[slot] == Slot::Used {
-                // Full circle: this is the oldest. What the phone had not taken from it is lost.
-                let first = cursor(self.generation[slot], 1);
-                let last = cursor(self.generation[slot], PAGES);
-                self.counts.lost += last.saturating_sub(first.max(self.acked)).min(PAGES - 1);
-            }
-            if self.state[slot] != Slot::Erased && !self.erase(chip, slot) {
-                continue;
-            }
+        if let Check::Header { slot, stamp } = self.check {
             let generation = self.next_generation;
-            let stamp = self.stamp_now();
-            if !self.write(chip, self.blocks[slot] as u32 * PAGES, &header(generation, stamp)) {
-                self.state[slot] = Slot::Bad;
-                self.counts.bad += 1;
-                continue;
+            self.check = Check::None;
+            if !self.same(chip, self.blocks[slot] as u32 * PAGES, &header(generation, stamp), 0..PAGE) {
+                return self.give_up_on(slot).map(|()| false);
             }
             self.next_generation += 1;
             self.state[slot] = Slot::Used;
@@ -499,33 +530,96 @@ impl AudioLog {
             self.head_page = 1;
             self.open = true;
             self.found_end = 0;
-            return Ok(());
+            self.refused = 0;
+            return Ok(true);
         }
-        Err(LogError::NoRoom)
+        let next = (1..=self.count).map(|step| (self.head + step) % self.count).find(|&slot| self.state[slot] != Slot::Bad && !self.retired(slot));
+        let Some(slot) = next else {
+            return self.abandon(Err(LogError::NoRoom));
+        };
+        if self.state[slot] != Slot::Erased {
+            if self.state[slot] == Slot::Used {
+                // Full circle: this is the oldest. What the phone had not taken from it is lost.
+                let first = cursor(self.generation[slot], 1);
+                let last = cursor(self.generation[slot], PAGES);
+                self.counts.lost += last.saturating_sub(first.max(self.acked)).min(PAGES - 1);
+            }
+            return if self.erase(chip, slot) { Ok(false) } else { self.give_up_on(slot).map(|()| false) };
+        }
+        let stamp = self.stamp_now();
+        if chip.program(self.blocks[slot] as u32 * PAGES, &header(self.next_generation, stamp)).is_err() {
+            return self.give_up_on(slot).map(|()| false);
+        }
+        self.check = Check::Header { slot, stamp };
+        Ok(false)
+    }
+
+    /// Makes the next block of the ring ready in one go: see [`Self::open_step`].
+    fn open_next<C: AudioChip>(&mut self, chip: &mut C) -> Result<(), LogError> {
+        self.abandon(());
+        while !self.open_step(chip)? {}
+        Ok(())
     }
 
     /// Stores one block and returns its cursor. A page that does not read back as written is
     /// left behind (it will fail the microphone's own checksum) and the block is written again
     /// in the next place, twice at most.
     pub fn append<C: AudioChip>(&mut self, chip: &mut C, data: &[u8; PAGE]) -> Result<u32, LogError> {
-        for attempt in 0..3 {
-            if !self.open || self.head_page >= PAGES {
-                self.open_next(chip)?;
-            }
-            let at = cursor(self.generation[self.head], self.head_page);
-            let page = self.blocks[self.head] as u32 * PAGES + self.head_page;
-            self.head_page += 1;
-            if self.write(chip, page, data) {
-                self.counts.written += 1;
+        self.abandon(());
+        loop {
+            if let Some(at) = self.append_step(chip, data)? {
                 return Ok(at);
             }
-            self.counts.rewrites += 1;
-            if attempt == 1 {
-                // Twice in one block: stop using it. What it holds stays readable.
-                self.head_page = PAGES;
-            }
         }
-        Err(LogError::NoRoom)
+    }
+
+    /// Un passo di [`Self::append`]: una cosa sola fatta al chip, sette millisecondi al più (una cancellazione di solito
+    /// tre), così fra un passo e l'altro si disegna. Va richiamato con lo stesso blocco, il numero `number`, finché non dà
+    /// il cursore; con un altro numero si ricomincia da quello.
+    pub fn append_numbered<C: AudioChip>(&mut self, chip: &mut C, number: u32, data: &[u8; PAGE]) -> Result<Option<u32>, LogError> {
+        if self.number != number {
+            self.abandon(());
+            self.number = number;
+        }
+        self.append_step(chip, data)
+    }
+
+    fn append_step<C: AudioChip>(&mut self, chip: &mut C, data: &[u8; PAGE]) -> Result<Option<u32>, LogError> {
+        if let Check::Page { from } = self.check {
+            let page = self.blocks[self.head] as u32 * PAGES + self.head_page - 1;
+            if self.same(chip, page, data, from..from + CHECK_STEP) {
+                if from + CHECK_STEP < PAGE {
+                    self.check = Check::Page { from: from + CHECK_STEP };
+                    return Ok(None);
+                }
+                self.counts.written += 1;
+                let at = cursor(self.generation[self.head], self.head_page - 1);
+                return self.abandon(Ok(Some(at)));
+            }
+            return self.torn();
+        }
+        if !self.open || self.head_page >= PAGES {
+            return self.open_step(chip).map(|_| None);
+        }
+        let page = self.blocks[self.head] as u32 * PAGES + self.head_page;
+        self.head_page += 1;
+        if chip.program(page, data).is_err() {
+            return self.torn();
+        }
+        self.check = Check::Page { from: 0 };
+        Ok(None)
+    }
+
+    /// The page just written is not right.
+    fn torn(&mut self) -> Result<Option<u32>, LogError> {
+        self.check = Check::None;
+        self.counts.rewrites += 1;
+        self.attempt += 1;
+        if self.attempt == 2 {
+            // Twice in one block: stop using it. What it holds stays readable.
+            self.head_page = PAGES;
+        }
+        if self.attempt >= 3 { self.abandon(Err(LogError::NoRoom)) } else { Ok(None) }
     }
 
     /// Reads the page at `at`. The caller checks the microphone's checksum: a page torn by a
@@ -556,6 +650,7 @@ impl AudioLog {
     /// (an erase takes a few milliseconds), and once the phone has everything, the block being
     /// written as well. Returns true when none is left to erase.
     pub fn acknowledge<C: AudioChip>(&mut self, chip: &mut C, below: u32) -> bool {
+        self.abandon(());
         self.acked = self.acked.max(below.min(self.end()));
         let done = |log: &Self, slot: usize| {
             log.state[slot] == Slot::Used && !(log.open && slot == log.head) && cursor(log.generation[slot], PAGES) <= log.acked
@@ -576,6 +671,7 @@ impl AudioLog {
     /// shorter log and not a confused one. Returns true when only an empty, headed block is
     /// left: the mark that the storage was taken for this, with nothing in it.
     pub fn forget<C: AudioChip>(&mut self, chip: &mut C) -> Result<bool, LogError> {
+        self.abandon(());
         self.acked = self.end();
         let keep = if self.open && self.head_page == 1 { Some(self.head) } else { None };
         if let Some(slot) = (0..self.count).find(|&slot| self.state[slot] == Slot::Used && Some(slot) != keep) {

@@ -163,7 +163,7 @@ pub fn wrap_lines_with_backend<B: RenderBackend>(
 }
 
 /// Core zero-allocation CJK-aware line wrapper parameterized by a per-character width callback.
-fn wrap_lines_with<F>(
+pub(crate) fn wrap_lines_with<F>(
     text: &str,
     max_width: f32,
     mut char_width: F,

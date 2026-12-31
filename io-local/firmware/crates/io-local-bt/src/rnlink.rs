@@ -498,7 +498,9 @@ pub fn decode_envelope(payload: &[u8]) -> Result<Envelope<'_>, RnLinkError> {
             },
             2 => {
                 let len = val as usize;
-                if cursor + len > payload.len() {
+                // Una differenza, non una somma: sugli occhiali un numero è di 32 bit, e una lunghezza sbagliata di
+                // quattro miliardi, sommata, torna piccola e passa.
+                if len > payload.len() - cursor {
                     return Err(RnLinkError::MalformedEnvelope);
                 }
                 let slice = &payload[cursor..cursor + len];
@@ -552,6 +554,14 @@ impl<const N: usize> FrameDecoder<N> {
 
     /// Append a received BLE GATT fragment into the reassembly buffer.
     pub fn push(&mut self, chunk: &[u8]) -> Result<(), RnLinkError> {
+        // Un messaggio intero mentre se ne aspettava il resto di un altro: quel resto si è perso, e aspettandolo si
+        // terrebbero fermi quelli buoni che arrivano dopo.
+        if self.len > 0
+            && decode_frame(chunk).is_ok()
+            && matches!(decode_frame(&self.buf[..self.len]), Err(RnLinkError::Incomplete { .. }))
+        {
+            self.len = 0;
+        }
         if self.len + chunk.len() > N {
             return Err(RnLinkError::BufferTooSmall);
         }
@@ -594,19 +604,28 @@ impl<const N: usize> FrameDecoder<N> {
             Err(RnLinkError::Incomplete { needed }) => {
                 if self.len.saturating_add(needed) > N {
                     // Frame header declares more bytes than this decoder can ever buffer;
-                    // advance one byte so streaming callers resynchronize cleanly.
-                    self.consume(1);
+                    // look for the next one so streaming callers resynchronize cleanly.
+                    self.resync();
                     Err(RnLinkError::InvalidLength)
                 } else {
                     Ok(None)
                 }
             }
             Err(e) => {
-                // Discard one byte to allow resynchronization on subsequent reads
-                self.consume(1);
+                self.resync();
                 Err(e)
             }
         }
+    }
+
+    /// Quello che comincia qui non è un messaggio: si salta in un colpo dove potrebbe cominciarne un altro. Un byte per
+    /// volta ci vorrebbero decine di pacchetti per tornare a capire.
+    fn resync(&mut self) {
+        let next = (1..self.len).find(|&at| {
+            let two = &self.buf[at..self.len.min(at + 2)];
+            two == &MAGIC_DATA[..two.len()] || two == &MAGIC_ACK[..two.len()]
+        });
+        self.consume(next.unwrap_or(self.len));
     }
 
     fn consume(&mut self, n: usize) {
@@ -706,5 +725,79 @@ mod tests {
         }
         assert_eq!(decoded_seq, Some(7));
         assert_eq!(decoder.buffered_len(), 0);
+    }
+
+    #[test]
+    fn a_length_of_four_billion_is_refused_wherever_it_stands() {
+        for len in [u32::MAX, u32::MAX - 1, u32::MAX - 9, 1 << 31, 0xFFFF_0000] {
+            let mut wire = [0u8; 32];
+            wire[..4].copy_from_slice(&[0x08, 0x01, 0x10, 0x05]);
+            wire[4] = 0x1A;
+            let used = encode_varint(len, &mut wire[5..]).unwrap();
+            assert_eq!(decode_envelope(&wire[..5 + used + 6]), Err(RnLinkError::MalformedEnvelope), "{len:#x}");
+        }
+    }
+
+    #[test]
+    fn whole_frames_get_through_whatever_is_lost_or_broken_between_them() {
+        extern crate std;
+        let mut state = 0x9E37_79B9u32;
+        let mut n = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 4) as usize % below
+        };
+        for _ in 0..3_000 {
+            let mut decoder: FrameDecoder<1024> = FrameDecoder::new();
+            let (mut wanted, mut got) = (std::vec::Vec::new(), std::vec::Vec::new());
+            let mut out = [0u8; 512];
+            let mut drain = |decoder: &mut FrameDecoder<1024>, got: &mut std::vec::Vec<u16>| {
+                for _ in 0..1_024 {
+                    match decoder.next_frame(&mut out) {
+                        Ok(Some(frame)) => got.push(frame.sequence),
+                        Ok(None) => return,
+                        Err(_) => {}
+                    }
+                }
+                panic!("the frames never end");
+            };
+            for sequence in 0..20u16 {
+                let payload: std::vec::Vec<u8> = (0..n(500)).map(|_| [0xAA, 0x55, 0x01, n(256) as u8][n(4)]).collect();
+                let mut wire = [0u8; 540];
+                let len = encode_data_frame(sequence, Business::Telemetry, false, &payload, &mut wire).unwrap();
+                let whole = len <= 244;
+                let (what, which) = (n(10), n(len.div_ceil(244)));
+                let hurt = what < 3;
+                for (i, write) in wire[..len].chunks_mut(244).enumerate() {
+                    if hurt && i == which {
+                        match what {
+                            0 => continue,
+                            1 => write[n(write.len())] ^= 1 << n(8),
+                            // Mozzo.
+                            _ => {
+                                let _ = decoder.push(&write[..n(write.len())]);
+                                drain(&mut decoder, &mut got);
+                                continue;
+                            }
+                        }
+                    }
+                    if decoder.push(write).is_err() {
+                        decoder.reset();
+                        let _ = decoder.push(write);
+                    }
+                    drain(&mut decoder, &mut got);
+                }
+                if !hurt && whole {
+                    wanted.push(sequence);
+                    // Arrived in one piece, it is understood at once: nothing broken before it holds it up.
+                    assert_eq!(got.last(), Some(&sequence));
+                }
+            }
+            // Sixteen bits of check, tried from hundreds of false beginnings: once in a while one passes.
+            got.retain(|&sequence| sequence < 20);
+            assert!(got.windows(2).all(|pair| pair[0] < pair[1]), "in order and once: {got:?}");
+            assert!(wanted.iter().all(|sequence| got.contains(sequence)));
+        }
     }
 }

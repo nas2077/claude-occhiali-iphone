@@ -28,7 +28,7 @@
 
 use core::cell::UnsafeCell;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use io_local_pac::{mem, read32, write32};
 use io_local_storage::audio_log::{self, AudioChip, AudioLog, BlockTest, ChipFault, LogError, PageCache, TestPhase, MAX_BLOCKS, PAGE};
@@ -104,6 +104,15 @@ impl From<LogError> for Error {
 
 static NAND: NandFlash = NandFlash::new();
 
+/// How long an erase and a page program are waited for: twice the slowest a chip of this kind takes (10 ms and under
+/// 1 ms). Everything else on the glasses stands still meanwhile.
+const ERASE_LIMIT_MS: u64 = 20;
+const PROGRAM_LIMIT_MS: u64 = 5;
+/// Times in a row the chip was waited for in vain. At the third it is left alone until the next start: each try costs
+/// the picture a few frames, and what is on it can still be read if it comes back.
+static SILENT: AtomicU8 = AtomicU8::new(0);
+const SILENT_MOST: u8 = 3;
+
 struct Chip;
 
 impl Chip {
@@ -112,14 +121,21 @@ impl Chip {
         let began = io_local_hal::time::now_ms();
         loop {
             match nand::audio_busy() {
-                Ok(Some(status)) => return Ok(status),
-                Ok(None) => {}
-                Err(_) => return Err(ChipFault::Failed),
-            }
-            if io_local_hal::time::now_ms().wrapping_sub(began) > limit_ms {
-                return Err(ChipFault::Failed);
+                Ok(Some(status)) => {
+                    SILENT.store(0, Ordering::Relaxed);
+                    return Ok(status);
+                }
+                Ok(None) if io_local_hal::time::now_ms().wrapping_sub(began) <= limit_ms => {}
+                _ => return Self::silent(),
             }
         }
+    }
+
+    fn silent<R>() -> Result<R, ChipFault> {
+        if SILENT.fetch_add(1, Ordering::Relaxed) + 1 >= SILENT_MOST && UNLOCKED.swap(false, Ordering::Relaxed) {
+            crate::log_println!("[NAND] the chip does not answer: nothing more is written to it until the next start");
+        }
+        Err(ChipFault::Failed)
     }
 
     /// `failed`: the chip's failure bit for what was just done. A locked block fails the same
@@ -146,8 +162,8 @@ impl AudioChip for Chip {
         if !UNLOCKED.load(Ordering::Relaxed) {
             return Err(ChipFault::Failed);
         }
-        nand::audio_erase_begin(block as u32).map_err(|_| ChipFault::Failed)?;
-        Self::outcome(Self::wait(50)? & nand::AUDIO_ERASE_FAILED)
+        nand::audio_erase_begin(block as u32).or_else(|_| Self::silent())?;
+        Self::outcome(Self::wait(ERASE_LIMIT_MS)? & nand::AUDIO_ERASE_FAILED)
     }
 
     fn program(&mut self, page: u32, data: &[u8; PAGE]) -> Result<(), ChipFault> {
@@ -155,10 +171,10 @@ impl AudioChip for Chip {
             return Err(ChipFault::Failed);
         }
         for (index, piece) in data.chunks(nand::AUDIO_PIECE).enumerate() {
-            nand::audio_program_load((index * nand::AUDIO_PIECE) as u16, piece, index == 0).map_err(|_| ChipFault::Failed)?;
+            nand::audio_program_load((index * nand::AUDIO_PIECE) as u16, piece, index == 0).or_else(|_| Self::silent())?;
         }
-        nand::audio_program_begin(page).map_err(|_| ChipFault::Failed)?;
-        Self::outcome(Self::wait(20)? & nand::AUDIO_PROGRAM_FAILED)
+        nand::audio_program_begin(page).or_else(|_| Self::silent())?;
+        Self::outcome(Self::wait(PROGRAM_LIMIT_MS)? & nand::AUDIO_PROGRAM_FAILED)
     }
 
     fn read(&mut self, page: u32, col: u16, out: &mut [u8]) -> Result<bool, ChipFault> {
@@ -515,29 +531,42 @@ pub const SPILL_AFTER_MS: u32 = 5_000;
 /// into the buffer it is given and says its number (`None`: there is none); `stored` is told
 /// the number once the block is on the chip and has read back right, and only then, so the
 /// ring lets go of nothing that is not safely kept. Does nothing unless the phone has switched
-/// keeping on. Takes about 15 ms with interrupts on, and 30 ms more when a new block of the
-/// chip has to be erased for it (every 63 pages).
-pub fn spill(oldest: impl FnOnce(&mut [u8; PAGE]) -> Option<u32>, stored: impl FnOnce(u32)) -> bool {
-    with(|state| {
+/// keeping on.
+///
+/// Each call does one thing to the chip, 7 ms at the most (an erase, every 63 pages, usually 3 and never more than
+/// [`ERASE_LIMIT_MS`]), and a block takes three or four calls. While something moves on the display it waits, unless the
+/// ring in memory is filling up (`urgent`): there is a minute's room, and an animation is over in half a second.
+pub fn spill(urgent: bool, oldest: impl FnOnce(&mut [u8; PAGE]) -> Option<u32>, stored: impl FnOnce(u32)) {
+    static AGAIN_MS: AtomicU32 = AtomicU32::new(0);
+    let now = io_local_hal::time::now_ms();
+    if (!urgent && crate::dash::moving()) || (AGAIN_MS.load(Ordering::Relaxed).wrapping_sub(now as u32) as i32) > 0 {
+        return;
+    }
+    let _ = with(|state| {
         if refused(state).is_some() || !kept(state) {
-            return false;
+            return;
         }
-        let Some(number) = oldest(&mut state.spill) else { return false };
-        if take(state, false).is_err() {
-            return false;
-        }
-        state.cache.clear();
-        let log = &mut state.log;
-        log.set_uptime(io_local_hal::time::now_ms());
-        match log.append(&mut Chip, &state.spill) {
-            Ok(_) => {
-                stored(number);
-                true
+        let failed = if !state.taken {
+            take(state, false).is_err()
+        } else if let Some(number) = oldest(&mut state.spill) {
+            state.cache.clear();
+            state.log.set_uptime(now);
+            match state.log.append_numbered(&mut Chip, number, &state.spill) {
+                Ok(Some(_)) => {
+                    stored(number);
+                    false
+                }
+                Ok(None) => false,
+                Err(_) => true,
             }
-            Err(_) => false,
+        } else {
+            false
+        };
+        if failed {
+            // Not at once again, a hundred times a second.
+            AGAIN_MS.store((now as u32).wrapping_add(5_000), Ordering::Relaxed);
         }
-    })
-    .unwrap_or(false)
+    });
 }
 
 /// Stores one microphone block. See the API note for what the cursor is.
@@ -647,7 +676,7 @@ pub fn answer(kind: u32, meta: &[u8], json: &mut heapless::String<192>, data: &m
                 usable as u8, (tested(state) || kept(state)) as u8, counts.blocks, counts.used, counts.bad, counts.written, counts.lost, counts.erases, counts.corrected, first, end
             )
         })
-        .unwrap_or(Ok(())),
+        .unwrap_or_else(|_| write!(json, "{{\"ok\":0,\"err\":\"busy\"}}")),
         KIND_FORGET => write!(json, "{{\"ok\":1,\"done\":{}}}", forget() as u8),
         _ => write!(json, "{{\"ok\":0,\"err\":\"unsupported\"}}"),
     };

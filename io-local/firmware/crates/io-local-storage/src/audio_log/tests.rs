@@ -552,3 +552,92 @@ fn when_the_phone_has_everything_nothing_is_offered_again_after_a_restart_and_th
     assert_eq!(stored(&mut again, &mut chip), vec![99]);
     assert!(at >= end);
 }
+
+/// Fra una chiamata e l'altra si disegna: ognuna fa una cosa sola al chip, e in mezzo può capitare di tutto.
+#[test]
+fn storing_in_steps_does_one_thing_at_a_time_and_loses_nothing_whatever_comes_between() {
+    for seed in 1..60u32 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9);
+        let mut n = move |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 3) % below
+        };
+        let mut chip = Chip::new(&RING);
+        chip.bad_program.extend((0..n(4)).map(|_| RING[n(6) as usize] as u32 * PAGES + n(PAGES)));
+        if n(3) == 0 {
+            chip.bad_erase.insert(RING[n(6) as usize]);
+        }
+        let mut log = AudioLog::new(&RING);
+        let (mut next, mut kept, mut wrong) = (0u32, Vec::new(), 0);
+        let mut lost = 0;
+        while next < 230 {
+            let (erases, reads, pages) = (chip.erases.values().sum::<u32>(), chip.reads, chip.pages.len());
+            match log.append_numbered(&mut chip, next, &block(next)) {
+                Ok(Some(_)) => {
+                    kept.push(next);
+                    next += 1;
+                }
+                Ok(None) => {}
+                Err(_) => wrong += 1,
+            }
+            let erased = chip.erases.values().sum::<u32>() - erases;
+            let read = chip.reads - reads;
+            let programmed = (erased == 0) as usize * chip.pages.len().saturating_sub(pages);
+            assert!(erased + programmed as u32 + read.div_ceil(PAGE as u32 / 64) <= 1, "one thing: {erased} erases, {programmed} programs, {read} reads");
+            assert!(wrong < 3, "seed {seed}");
+            match n(120) {
+                // The phone takes what there is up to somewhere.
+                0 => {
+                    let have = stored(&mut log, &mut chip);
+                    let mut at = log.oldest();
+                    for _ in 0..n(60) {
+                        at = at.and_then(|here| log.next(here));
+                    }
+                    if let Some(below) = at {
+                        let left = stored(&mut log, &mut chip);
+                        assert_eq!(have, left);
+                        while !log.acknowledge(&mut chip, below) {}
+                        let left = stored(&mut log, &mut chip);
+                        kept.retain(|number| left.contains(number));
+                    }
+                }
+                // The block being stored was written over in memory: the next one is.
+                1 => next += 1,
+                // A restart.
+                2 => {
+                    lost += log.lost() as usize;
+                    log = AudioLog::new(&RING);
+                    assert!(log.scan(&mut chip) || kept.is_empty());
+                }
+                _ => {}
+            }
+        }
+        let mut have = stored(&mut log, &mut chip);
+        have.dedup();
+        assert!(have.windows(2).all(|pair| pair[0] < pair[1]), "seed {seed}: in order {have:?}");
+        // Il giro è di sei blocchi e si riempie: quello che manca è quello che dice di aver lasciato.
+        lost += log.lost() as usize;
+        let missing = kept.iter().filter(|number| !have.contains(number)).count();
+        assert!(missing <= lost, "seed {seed}: {missing} missing, {lost} said lost");
+    }
+}
+
+#[test]
+fn a_chip_that_stops_answering_is_let_be_after_a_few_tries() {
+    let blocks: Vec<u16> = (467..996).collect();
+    let mut chip = Chip::new(&blocks);
+    let mut log = AudioLog::new(&blocks);
+    log.append(&mut chip, &block(1)).unwrap();
+    chip.dead = true;
+    for call in 1..=3u16 {
+        assert_eq!(log.append(&mut chip, &block(2)), Err(LogError::NoRoom));
+        // Two places in the block it was in, and then four blocks at most: not all five hundred.
+        assert!(log.counts().bad <= call * MOST_REFUSED as u16, "{:?}", log.counts());
+    }
+    // It answers again: so does the log.
+    chip.restore_power();
+    log.append(&mut chip, &block(3)).unwrap();
+    assert_eq!(stored(&mut log, &mut chip), [1, 3]);
+}

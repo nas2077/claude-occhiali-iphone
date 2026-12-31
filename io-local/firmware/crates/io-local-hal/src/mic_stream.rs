@@ -271,8 +271,18 @@ const SETTLE_FRAMES: u32 = 8;
 /// where what listens afterwards (the phone's sentence finder, the desktop's speech detector)
 /// expects it. A sample too large for sixteen bits after that is held at the largest.
 pub const GAIN: i32 = 8;
-/// Speech is this many times the room's power (9 dB)...
+/// Speech is this many times the room's power (9 dB), in a room that is not loud...
 const ABOVE_ROOM: u64 = 8;
+/// ...and less in a loud one, where nobody speaks 9 dB over the noise and whole sentences were let go: 6 dB from
+/// where the room is as loud as someone across a table (an RMS of 22 at the microphone, 8 times 16²), and 4 dB from
+/// a street or a full bar (51). In between the line stays where it is. A steady noise still opens nothing.
+const LOUD_ROOM: u64 = (16 * GAIN as u64) * (16 * GAIN as u64);
+const LOUDER_ROOM: u64 = (40 * GAIN as u64) * (40 * GAIN as u64);
+
+/// The power a frame must have to be speech in a room of this power.
+fn speech_from(room: u64) -> u64 {
+    (room.min(LOUD_ROOM) * ABOVE_ROOM).max(room.min(LOUDER_ROOM) * 4).max(room.saturating_mul(5) / 2)
+}
 /// ...and at least this power, after the gain: an RMS of 16 at the microphone, twice its quiet.
 /// (It was 50. The wearer's own talk is above that in most frames, but not in all, and someone
 /// across a table is below it.)
@@ -339,7 +349,7 @@ impl Gate {
         } else {
             self.room = self.room.saturating_add((self.room >> 9) + 1);
         }
-        power > LEAST_POWER && power > self.room.saturating_mul(ABOVE_ROOM)
+        power > LEAST_POWER && power > speech_from(self.room)
     }
 
     /// Put the newest frame in and take out the one from 360 ms ago, in place. `None` while the
@@ -912,6 +922,8 @@ pub struct Pusher {
     next: u32,
     piece: u32,
     chunk: usize,
+    /// The connection it is sent on.
+    link: u32,
     /// For the log: pieces, their bytes, and whole blocks sent.
     pub pieces: u32,
     pub bytes: u32,
@@ -920,13 +932,22 @@ pub struct Pusher {
 
 impl Pusher {
     pub const fn new() -> Self {
-        Self { next: 0, piece: 0, chunk: 0, pieces: 0, bytes: 0, blocks: 0 }
+        Self { next: 0, piece: 0, chunk: 0, link: 0, pieces: 0, bytes: 0, blocks: 0 }
     }
 
     /// The link came up, or the phone asked to be sent blocks: start from the oldest it has not got.
     pub fn restart(&mut self) {
         self.next = 0;
         self.piece = 0;
+    }
+
+    /// Said before each round: which connection there is now. On another one, what was on its way over the last is not
+    /// known to have arrived and is sent again, however short the time without one.
+    pub fn on_link(&mut self, link: u32) {
+        if self.link != link {
+            self.link = link;
+            self.restart();
+        }
     }
 
     /// Whether every finished block has been sent.
@@ -1151,6 +1172,43 @@ mod tests {
         }
         assert_eq!(last, Some(false));
         assert_eq!(kept, 0, "a level that never changes is the room");
+    }
+
+    /// Dieci secondi per volta, di solo rumore o con qualcuno che parla: quanti fotogrammi su cento passano.
+    fn passes(noise_rms: f64, voice_rms: f64) -> (u32, u32) {
+        let mut gate = Gate::new();
+        let (mut kept, mut all) = ([0u32; 2], [0u32; 2]);
+        for at in 0..6_000usize {
+            let talking = at / 500 % 2 == 1;
+            // Una strada: il rumore va su e giù di un decibel e mezzo ogni pochi secondi.
+            let wobble = 1.0 + 0.17 * (at as f64 / 40.0).sin();
+            let noise = hiss(at, (noise_rms * wobble * 3f64.sqrt()) as i32);
+            // Quattro sillabe al secondo, con le pause fra una e l'altra.
+            let loud = [0.5, 1.0, 1.2, 1.0, 0.8, 0.5, 0.2, 0.0, 0.0, 0.1, 0.4, 0.9][at % 12];
+            let voice = tone(at, voice_rms * 2f64.sqrt() * loud);
+            let mut frame: [i16; FRAME] = core::array::from_fn(|i| {
+                let sound = noise[i] as i32 + if talking { voice[i] as i32 } else { 0 };
+                (sound * GAIN).clamp(-32_768, 32_767) as i16
+            });
+            let was = at.wrapping_sub(HOLD_FRAMES);
+            // Il primo giro è il microfono che si assesta; il secondo e mezzo di coda non conta come silenzio.
+            if let (Some(out), true) = (gate.push(&mut frame), at > 1_000 && was % 500 >= 110) {
+                all[was / 500 % 2] += 1;
+                kept[was / 500 % 2] += out as u32;
+            }
+        }
+        (kept[0] * 100 / all[0], kept[1] * 100 / all[1])
+    }
+
+    #[test]
+    fn in_a_loud_place_the_wearer_is_heard_whole_and_the_noise_alone_is_still_let_go() {
+        // The room of the first evening on the glasses: 250 at the microphone, and someone speaking over it.
+        for (noise, voice) in [(5.0, 60.0), (15.0, 60.0), (30.0, 90.0), (60.0, 140.0), (100.0, 220.0), (200.0, 400.0), (250.0, 470.0)] {
+            let (quiet, talk) = passes(noise, voice);
+            assert!(talk >= 98, "noise {noise}, voice {voice}: {talk} % of the talk");
+            // I 300 ms prima di ogni frase sono quattro fotogrammi su cento.
+            assert!(quiet <= 4, "noise {noise}: {quiet} % of the noise");
+        }
     }
 
     #[test]

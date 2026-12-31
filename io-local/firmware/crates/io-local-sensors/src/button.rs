@@ -84,6 +84,64 @@ static PENDING_BANK1: AtomicU32 = AtomicU32::new(0);
 static PENDING_BANK2: AtomicU32 = AtomicU32::new(0);
 static EMPTY_PIN_IRQS: AtomicU32 = AtomicU32::new(0);
 
+/// Wait for the opposite of the level the pin has now, and give that level. If it changes while the wait is being set
+/// up, the edge has already gone by and would never come: so it is looked at again, a few times at most.
+fn rearm(pin: u8) -> bool {
+    let mut high = gpio::read_pin(pin);
+    for _ in 0..4 {
+        gpio::enable_pin_irq(pin, true, !high);
+        let now = gpio::read_pin(pin);
+        if now == high {
+            break;
+        }
+        high = now;
+    }
+    high
+}
+
+/// Quanti cambi della corona si ricordano: mezzo secondo di clic svelti, con tutti i loro rimbalzi.
+const EDGES: usize = 64;
+
+/// I cambi della corona con la loro ora, scritti dall'interruzione e letti da chi riconosce i gesti. Mentre il
+/// processore disegna o scrive in memoria nessuno guarda il tasto: un clic più corto di quell'attesa andrebbe perso, e
+/// uno più lungo sembrerebbe più corto.
+struct Edges {
+    /// L'ora in millisecondi per due, più uno se è premuto.
+    slots: [AtomicU32; EDGES],
+    written: AtomicU32,
+    read: AtomicU32,
+}
+
+static CROWN_EDGES: Edges = Edges::new();
+
+impl Edges {
+    const fn new() -> Self {
+        Self { slots: [const { AtomicU32::new(0) }; EDGES], written: AtomicU32::new(0), read: AtomicU32::new(0) }
+    }
+
+    /// Pieno, il cambio più nuovo si lascia: il livello vero si guarda comunque alla fine.
+    fn push(&self, now_ms: u64, pressed: bool) {
+        let at = self.written.load(Ordering::Relaxed);
+        if at.wrapping_sub(self.read.load(Ordering::Acquire)) < EDGES as u32 {
+            self.slots[at as usize % EDGES].store((now_ms as u32) << 1 | u32::from(pressed), Ordering::Relaxed);
+            self.written.store(at.wrapping_add(1), Ordering::Release);
+        }
+    }
+
+    /// Il più vecchio: quando, e se è premuto.
+    fn pop(&self, now_ms: u64) -> Option<(u64, bool)> {
+        let at = self.read.load(Ordering::Relaxed);
+        if at == self.written.load(Ordering::Acquire) {
+            return None;
+        }
+        let slot = self.slots[at as usize % EDGES].load(Ordering::Relaxed);
+        self.read.store(at.wrapping_add(1), Ordering::Release);
+        // Arrivato dopo che si è guardato l'orologio, l'età viene enorme: vale adesso.
+        let age = ((now_ms as u32) << 1).wrapping_sub(slot & !1) >> 1;
+        Some((if age > 60_000 { now_ms } else { now_ms.saturating_sub(age as u64) }, slot & 1 == 1))
+    }
+}
+
 /// NVIC 2 (`PIN_ROUTER`) interrupt handler registered in `io-local-boot`'s vector table.
 ///
 /// Clears latched GPIO bank interrupts, flips single-edge polarity on dual-edge inputs
@@ -103,12 +161,11 @@ pub extern "C" fn io_local_irq_pin_router() {
 
     // Emulate dual-edge triggering on single-edge BesPanelPins for button & hall sensor.
     if (s0 & gpio::pin_mask(pins::CROWN_BUTTON)) != 0 {
-        let high = gpio::read_pin(pins::CROWN_BUTTON);
-        gpio::enable_pin_irq(pins::CROWN_BUTTON, true, !high);
+        let high = rearm(pins::CROWN_BUTTON);
+        CROWN_EDGES.push(io_local_hal::time::now_ms(), !high);
     }
     if (s0 & gpio::pin_mask(pins::TEMPLE_HALL)) != 0 {
-        let high = gpio::read_pin(pins::TEMPLE_HALL);
-        gpio::enable_pin_irq(pins::TEMPLE_HALL, true, !high);
+        rearm(pins::TEMPLE_HALL);
     }
 
     PENDING_BANK0.fetch_or(s0, Ordering::Release);
@@ -245,6 +302,8 @@ pub struct ButtonInput {
     long_press_emitted: bool,
     pending_click_release_ms: Option<u64>,
     second_click_armed: bool,
+    /// I livelli dell'ultima volta: valgono finché un cambio non dice altro.
+    raw: (bool, bool),
 }
 
 impl ButtonInput {
@@ -269,6 +328,7 @@ impl ButtonInput {
             long_press_emitted: false,
             pending_click_release_ms: None,
             second_click_armed: false,
+            raw: (initial_pressed, initial_folded),
         }
     }
 
@@ -302,7 +362,33 @@ impl ButtonInput {
 
     /// Poll live GPIO hardware levels at `now_ms` and push any completed events into `out`.
     pub fn poll<const N: usize>(&mut self, now_ms: u64, out: &mut Vec<InputEvent, N>) {
-        self.poll_levels(is_button_pressed(), is_temple_folded(), now_ms, out);
+        self.catch_up(&CROWN_EDGES, (is_button_pressed(), is_temple_folded()), now_ms, out);
+    }
+
+    /// Prima quello che è successo mentre nessuno guardava, al suo momento; poi i livelli `live` di adesso. Con `out`
+    /// quasi pieno il resto aspetta il giro dopo.
+    fn catch_up<const N: usize>(&mut self, edges: &Edges, live: (bool, bool), now_ms: u64, out: &mut Vec<InputEvent, N>) {
+        // Un cambio può finire un'attesa e cominciare un gesto: fino a quattro eventi.
+        while out.len() + 5 <= N
+            && let Some((at, pressed)) = edges.pop(now_ms)
+        {
+            self.until(at, out);
+            self.poll_levels(pressed, self.raw.1, at, out);
+        }
+        if edges.read.load(Ordering::Relaxed) == edges.written.load(Ordering::Acquire) {
+            self.until(now_ms, out);
+            self.poll_levels(live.0, live.1, now_ms, out);
+        }
+    }
+
+    /// Fa scadere le attese che cadono prima di `at`, coi livelli rimasti com'erano.
+    fn until<const N: usize>(&mut self, at: u64, out: &mut Vec<InputEvent, N>) {
+        for _ in 0..4 {
+            match self.next_deadline_ms() {
+                Some(deadline) if deadline < at => self.poll_levels(self.raw.0, self.raw.1, deadline, out),
+                _ => return,
+            }
+        }
     }
 
     /// Pure state-machine update using explicit `(raw_button_pressed, raw_temple_folded)` levels.
@@ -313,6 +399,8 @@ impl ButtonInput {
         now_ms: u64,
         out: &mut Vec<InputEvent, N>,
     ) {
+        self.raw = (raw_pressed, raw_folded);
+
         // 1. Temple fold hall sensor debounce
         if let Some((folded, _edge_ms)) = self.hall.update(raw_folded, now_ms) {
             let ev = if folded {
@@ -427,6 +515,8 @@ pub struct HoldClickSuppressor {
     suppress: bool,
     hold_release_ms: Option<u64>,
     double_click_window_ms: u64,
+    /// The suppressed press ended as a short one: a click is still to come of it.
+    click_to_come: bool,
 }
 
 impl Default for HoldClickSuppressor {
@@ -451,6 +541,7 @@ impl HoldClickSuppressor {
             suppress: false,
             hold_release_ms: None,
             double_click_window_ms,
+            click_to_come: false,
         }
     }
 
@@ -458,6 +549,7 @@ impl HoldClickSuppressor {
     pub fn mark_hold_engaged(&mut self) {
         self.suppress = true;
         self.hold_release_ms = None;
+        self.click_to_come = false;
     }
 
     /// Record that the button was released at `now_ms`.
@@ -472,12 +564,12 @@ impl HoldClickSuppressor {
 
     /// Notify that a new press started at `now_ms`.
     ///
-    /// Clears stale suppression only if the previous suppressed hold was released more than
-    /// `double_click_window_ms` ago (so a subsequent normal click is never eaten).
+    /// Clears the suppression if the previous hold was released more than `double_click_window_ms` ago, or was long
+    /// enough that no click comes of it: the press that starts now is another one, and is never eaten.
     pub fn on_press_down(&mut self, now_ms: u64) {
         if self.suppress
             && let Some(rel_ms) = self.hold_release_ms
-            && now_ms.saturating_sub(rel_ms) > self.double_click_window_ms
+            && (!self.click_to_come || now_ms.saturating_sub(rel_ms) > self.double_click_window_ms)
         {
             self.suppress = false;
             self.hold_release_ms = None;
@@ -486,7 +578,8 @@ impl HoldClickSuppressor {
 
     /// Whether a `ButtonFirstClick` belongs to a suppressed hold. Suppression stays as it is:
     /// the `ButtonClick` or `ButtonDoubleClick` that ends the window is still to be swallowed.
-    pub const fn suppresses_first_click(&self) -> bool {
+    pub fn suppresses_first_click(&mut self) -> bool {
+        self.click_to_come = self.suppress;
         self.suppress
     }
 
@@ -509,6 +602,8 @@ impl HoldClickSuppressor {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
 
     fn poll_at(btn: &mut ButtonInput, pressed: bool, folded: bool, now_ms: u64) -> Vec<InputEvent, 8> {
@@ -794,6 +889,7 @@ mod tests {
         sup.on_press_down(0);
         sup.mark_hold_engaged();
         sup.mark_release(400);
+        assert!(sup.suppresses_first_click());
 
         // Second press within 350 ms double-click window.
         sup.on_press_down(550);
@@ -811,5 +907,135 @@ mod tests {
         sup.mark_hold_engaged();
         sup.mark_release(500);
         assert!(sup.take_suppressed_double_click());
+    }
+
+    #[test]
+    fn un_clic_subito_dopo_una_pressione_lunga_vale() {
+        let mut sup = HoldClickSuppressor::default();
+        sup.on_press_down(0);
+        assert!(sup.held(700));
+        // Lasciata a settecento: nessun clic in arrivo, quindi il prossimo è un gesto nuovo anche se comincia subito.
+        sup.mark_release(700);
+        sup.on_press_down(850);
+        sup.mark_release(930);
+        assert!(!sup.suppresses_first_click());
+        assert!(!sup.take_suppressed_click());
+    }
+
+    struct Caso(u64);
+
+    impl Caso {
+        fn fra(&mut self, da: u64, a: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            da + (self.0 >> 20) % (a - da)
+        }
+    }
+
+    /// Una mano a caso: quando cambia il tasto, coi rimbalzi del contatto, e quando le tempie.
+    fn mano(caso: &mut Caso) -> (std::vec::Vec<(u64, bool)>, std::vec::Vec<(u64, bool)>, u64) {
+        let (mut tasto, mut tempie, mut ora) = (std::vec::Vec::new(), std::vec::Vec::new(), 100);
+        let mut aperte = true;
+        for _ in 0..60 {
+            let giu = [caso.fra(35, 200), caso.fra(200, 599), caso.fra(590, 830), caso.fra(800, 2_500)][[0, 0, 0, 1, 2, 3][caso.fra(0, 6) as usize]];
+            let su = [caso.fra(35, 340), caso.fra(330, 380), caso.fra(400, 1_500)][caso.fra(0, 3) as usize];
+            for (premuto, dura) in [(true, giu), (false, su)] {
+                for n in 0..caso.fra(0, 4) {
+                    tasto.push((ora + n * 2, premuto));
+                    tasto.push((ora + n * 2 + 1, !premuto));
+                }
+                ora += 8;
+                tasto.push((ora, premuto));
+                ora += dura;
+            }
+            if caso.fra(0, 5) == 0 {
+                aperte = !aperte;
+                tempie.push((ora - caso.fra(0, 300), !aperte));
+            }
+        }
+        (tasto, tempie, ora + 1_000)
+    }
+
+    fn livello(cambi: &[(u64, bool)], ora: u64) -> bool {
+        cambi.iter().rev().find(|c| c.0 <= ora).is_some_and(|c| c.1)
+    }
+
+    #[test]
+    fn nessun_gesto_perso_o_doppio_anche_se_nessuno_guarda_il_tasto_per_mezzo_secondo() {
+        for seme in 1..400u64 {
+            let mut caso = Caso(seme.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let (tasto, mut tempie, fine) = mano(&mut caso);
+            tempie.sort();
+            // Come dovrebbe andare: qualcuno guarda ogni millisecondo.
+            let mut giusti = std::vec::Vec::new();
+            let mut btn = ButtonInput::new_for_state(ButtonConfig::default(), false, false);
+            for ora in 0..fine {
+                giusti.extend(poll_at(&mut btn, livello(&tasto, ora), livello(&tempie, ora), ora));
+            }
+            // Come va: l'interruzione segna i cambi, e chi guarda ogni tanto è occupato.
+            let edges = Edges::new();
+            let mut btn = ButtonInput::new_for_state(ButtonConfig::default(), false, false);
+            let (mut visti, mut segnati, mut ora) = (std::vec::Vec::new(), 0, 0);
+            while ora < fine {
+                while let Some(&(quando, premuto)) = tasto.get(segnati).filter(|c| c.0 <= ora) {
+                    edges.push(quando, premuto);
+                    segnati += 1;
+                }
+                let mut out = Vec::<InputEvent, 8>::new();
+                btn.catch_up(&edges, (livello(&tasto, ora), livello(&tempie, ora)), ora, &mut out);
+                assert!(!out.is_full());
+                if !out.is_empty() {
+                    // Chi li ha presi torna subito a guardare.
+                    visti.extend(out);
+                    continue;
+                }
+                ora += if caso.fra(0, 4) == 0 { caso.fra(20, 500) } else { caso.fra(1, 25) };
+            }
+            let corona = |tutti: &std::vec::Vec<InputEvent>| -> std::vec::Vec<InputEvent> {
+                tutti.iter().copied().filter(|e| !matches!(e, InputEvent::TempleOpened | InputEvent::TempleClosed)).collect()
+            };
+            let (visti, giusti) = (corona(&visti), corona(&giusti));
+            let diversi = (0..visti.len().max(giusti.len())).find(|&n| visti.get(n) != giusti.get(n));
+            assert_eq!(diversi.map(|n| (n, visti.get(n), giusti.get(n))), None, "seme {seme}");
+            assert_eq!(btn.is_temple_folded(), livello(&tempie, fine), "seme {seme}");
+            assert_eq!((btn.is_pressed(), btn.next_deadline_ms()), (false, None), "niente resta in sospeso");
+        }
+    }
+
+    #[test]
+    fn troppi_cambi_insieme_non_lasciano_il_tasto_premuto() {
+        let edges = Edges::new();
+        let mut btn = ButtonInput::new_for_state(ButtonConfig::default(), false, false);
+        for n in 0..90 {
+            edges.push(100 + n * 30, n % 2 == 0);
+        }
+        for ora in 3_000..4_000 {
+            let mut out = Vec::<InputEvent, 8>::new();
+            btn.catch_up(&edges, (false, false), ora, &mut out);
+        }
+        assert_eq!((btn.is_pressed(), btn.next_deadline_ms()), (false, None));
+    }
+
+    #[test]
+    fn girare_la_corona_svelti_o_piano_da_i_passi_giusti_e_mai_uno_indietro() {
+        for seme in 1..300u64 {
+            let mut caso = Caso(seme.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let soglia = crate::crown::DETENT_THRESHOLDS[(seme % 3) as usize];
+            let mut scatti = crate::Detents::new(soglia);
+            let (mut ora, mut conti, mut passi) = (0u64, 0i64, 0i64);
+            for _ in 0..200 {
+                ora += caso.fra(5, 100);
+                let delta = caso.fra(1, 2_047) as i32;
+                conti += i64::from(delta);
+                if let Some(passo) = scatti.feed(delta, ora) {
+                    assert!(passo.signed_steps() > 0);
+                    passi += i64::from(passo.signed_steps());
+                }
+            }
+            assert_eq!(passi, conti / i64::from(soglia), "nessun passo perso");
+            // Cambiando verso si riparte puliti: basta uno scatto intero.
+            assert_eq!(scatti.feed(-i32::from(soglia), ora + 5).map(|p| p.signed_steps()), Some(-1));
+        }
     }
 }

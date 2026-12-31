@@ -135,9 +135,15 @@ pub static FAST_OTA_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static IMU_WHO_AM_I: AtomicU8 = AtomicU8::new(0);
 
 /// Non-blockingly post an [`OsEvent`] to `display_ui_task`.
-#[inline]
+///
+/// Quello che torna da solo un attimo dopo (la testa che si muove, la corona ancora premuta) lascia sempre metà dei
+/// posti liberi: mentre un disegno è lento arriva centinaia di volte al secondo, e prenderebbe il posto dei clic, dei
+/// messaggi e del telefono che va e viene, che non si ripetono.
 pub fn post_os_event(ev: OsEvent) {
-    let _ = OS_EVENT_CH.try_send(ev);
+    let again = matches!(ev, OsEvent::ImuMotion { .. } | OsEvent::CrownHoldUpdate { holding: true, .. });
+    if !again || OS_EVENT_CH.free_capacity() > OS_EVENT_CH.capacity() / 2 {
+        let _ = OS_EVENT_CH.try_send(ev);
+    }
 }
 
 /// Non-blockingly enqueue a [`BleOutbound`] push for `bluetooth_task`.

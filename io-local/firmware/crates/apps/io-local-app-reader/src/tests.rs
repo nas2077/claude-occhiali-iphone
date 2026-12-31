@@ -16,6 +16,8 @@ use io_local_ui::{
     luma,
 };
 
+mod caso;
+
 use crate::{
     BODY_FONT_PX, BOTTOM_PROGRESS_STROKE_W, BOTTOM_PROGRESS_TRACK_ALPHA, BOTTOM_PROGRESS_X0,
     BOTTOM_PROGRESS_X1, BOTTOM_PROGRESS_Y, CONTENT_W, CONTENT_X, EDGE_FADE_BOTTOM, EDGE_FADE_TOP,
@@ -2339,7 +2341,8 @@ fn se_non_arriva_nemmeno_il_primo_pezzo_lo_schermo_puo_spegnersi() {
     due.gira(1.0, 1.0 / 60.0);
     assert!(due.app.senza_telefono());
     let scritte = due.scritte();
-    assert!(scritte.iter().any(|t| t == crate::leggio::AVVISO) && !scritte.iter().any(|t| t == "Arriva il testo..."));
+    // A lettere grandi, su due righe.
+    assert_eq!(scritte.join(" "), crate::leggio::AVVISO);
     due.gira(10.0, 0.3);
     assert!(!due.app.stays_awake());
     // Un clic non lo mette in pausa per davvero: lo richiama subito.

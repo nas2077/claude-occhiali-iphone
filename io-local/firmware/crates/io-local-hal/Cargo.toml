@@ -13,3 +13,6 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embassy-sync.workspace = true
 embedded-hal.workspace = true
+
+[target.'cfg(not(target_arch = "arm"))'.dev-dependencies]
+io-local-storage.workspace = true

@@ -132,9 +132,14 @@ pub(crate) fn waiting() -> usize {
     QUEUE.len()
 }
 
-/// The next frame to send, if one is waiting.
-pub(crate) fn take() -> Option<BulkFrame> {
-    QUEUE.try_receive().ok()
+/// The next frame to send, if one is waiting. It stays in the queue until [`sent`].
+pub(crate) fn next() -> Option<BulkFrame> {
+    QUEUE.try_peek().ok()
+}
+
+/// The frame [`next`] gave has gone.
+pub(crate) fn sent() {
+    let _ = QUEUE.try_receive();
 }
 
 /// Wait until a frame is waiting. Takes nothing, so it can be abandoned at any time.
@@ -167,7 +172,9 @@ mod tests {
             assert_eq!(free_slots(), 0);
 
             // In order, and unchanged.
-            let first = take().expect("a frame");
+            let first = next().expect("a frame");
+            assert_eq!(waiting(), QUEUE_DEPTH, "still there until it has gone");
+            sent();
             assert_eq!(first.business(), Business::Other(0xF4));
             assert_eq!(first.payload(), &[0u8; 10]);
             assert_eq!(waiting(), QUEUE_DEPTH - 1);
