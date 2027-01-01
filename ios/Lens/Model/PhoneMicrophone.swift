@@ -114,7 +114,10 @@ final class PhoneMicrophone: GlassesVoice {
         guard let brain = Brain.current else { throw RelayError.badURL }
         let microphone = microphone, diretta = brain.diretta()
         defer { diretta?.lascia() }
-        microphone.capture(true, diretta: diretta.map { una in { una.senti($0) } })
+        // Scritto per esteso: il compilatore del Mac non digerisce la forma corta.
+        var suono: (@Sendable ([Int16]) -> Void)?
+        if let una = diretta { suono = { (pezzo: [Int16]) in una.senti(pezzo) } }
+        microphone.capture(true, diretta: suono)
         ending = nil
         var fine = FineDomanda(), mostrate = ""
         let inizio = ContinuousClock.now

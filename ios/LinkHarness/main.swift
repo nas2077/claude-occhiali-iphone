@@ -1388,9 +1388,10 @@ if ProcessInfo.processInfo.environment["LENS_BACKUP_DESK"] != nil {
 
 await test("the glasses' own settings are read, set one at a time and read back, and the glasses' own changes show") {
     let first = try await session.ownSettings()
-    try expect(first.lookAround && first.fullMotion && first.crown == 1 && !first.holdToOpen && first.extraMemory && first.memory == .ready && first.cifre == 0, "as they come: \(first)")
+    // La testa di serie non muove niente.
+    try expect(!first.lookAround && first.fullMotion && first.crown == 1 && !first.holdToOpen && first.extraMemory && first.memory == .ready && first.cifre == 0 && first.verso == 0 && first.luceAuto == true && first.accanto == 0, "as they come: \(first)")
     var expected = first
-    for change in [OwnSettings.Change.lookAround(false), .fullMotion(false), .crown(2), .holdToOpen(true), .crown(0), .extraMemory(false), .cifre(2), .cifre(1)] {
+    for change in [OwnSettings.Change.lookAround(true), .fullMotion(false), .crown(2), .holdToOpen(true), .crown(0), .extraMemory(false), .cifre(2), .cifre(1), .verso(1), .luceAuto(false), .accanto(1), .accanto(2)] {
         expected = expected.with(change)
         let answer = try await session.ownSettings(change)
         let back = try await session.ownSettings()
@@ -1400,7 +1401,7 @@ await test("the glasses' own settings are read, set one at a time and read back,
     _ = try await session.writeSettings(try await session.readSettings())
     try expect(try await session.ownSettings() == expected, "the settings record changed them")
 
-    for change in [OwnSettings.Change.lookAround(true), .fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true), .cifre(0)] { _ = try await session.ownSettings(change) }
+    for change in [OwnSettings.Change.lookAround(false), .fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true), .cifre(0), .verso(0), .luceAuto(true), .accanto(0)] { _ = try await session.ownSettings(change) }
     try expect(try await session.ownSettings() == first, "not put back")
     await wearer("home")
 }
@@ -1412,7 +1413,9 @@ await test("i gesti si leggono, si cambiano uno alla volta e gli occhiali fanno 
     for (gesto, tasto) in [(Gesto.doppio, "double"), (.tempia, "tap"), (.clic, "press"), (.lungo, "long")] {
         let dopo = try await session.gesti(gesto, .testi)
         try expect(dopo[gesto] == .testi && Gesto.allCases.allSatisfy { $0 == gesto || dopo[$0] == .solito }, "\(gesto): \(dopo)")
-        await wearer("home", tasto)
+        // «home» tiene premuto: col gesto lungo cambiato aprirebbe lui i testi.
+        if gesto != .lungo { await wearer("home") }
+        await wearer(tasto)
         await responder.command("T 600")
         let ora = await responder.screen()[0]
         try expect(ora != prima && ora.lowercased().contains("reader"), "\(gesto) ha aperto «\(ora)», prima «\(prima)»")

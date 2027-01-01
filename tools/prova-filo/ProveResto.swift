@@ -84,6 +84,11 @@ import Foundation
             try await vedo("\(quale)") { $0[0].hasPrefix("Reader") }
             _ = try await corsa.sessione.gesti(quale, .solito)
         }
+        gesto("home")
+        _ = try await corsa.sessione.gesti(.lungo, .testi)
+        gesto("long")
+        try await vedo("lungo") { $0[0].hasPrefix("Reader") }
+        _ = try await corsa.sessione.gesti(.lungo, .solito)
         _ = try? await corsa.sessione.gesti(.gira, .claude, patience: .milliseconds(300))
         guard try await corsa.sessione.gesti() == Gesti() else { throw Sbagliato(che: "non sono tornati") }
     }
