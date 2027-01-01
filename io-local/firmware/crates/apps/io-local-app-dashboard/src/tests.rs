@@ -457,8 +457,13 @@ fn nel_life_log_un_momento_nuovo_non_sposta_quello_che_si_guarda() {
         assert!(prima.is_some(), "{cosa}: {:?}", glasses.foglio().scritte);
         // Una riga alla volta, come via radio.
         for (n, riga) in tre.iter().enumerate() {
+            let segno = glasses.hash();
             update(FIELD_MEETING, n as u8, 3, 2, riga.as_bytes());
-            glasses.passano(16);
+            glasses.passano(64);
+            if n < 2 {
+                assert_eq!(glasses.hash(), segno, "a metà non si ridisegna");
+                assert!(!aperto || dove(&glasses.foglio()) == prima, "{cosa}, a metà");
+            }
         }
         assert_eq!(dove(&glasses.foglio()), prima, "{cosa}");
         assert_eq!(glasses.app.at, scelta as u8 + 1);

@@ -168,6 +168,10 @@ pub struct DashboardApp {
     scorso: u8,
     /// Il momento scelto nel Life Log: dov'era e quando è cominciato. Ne arrivano di nuovi sopra, e si resta su quello.
     scelto: (u8, String<24>),
+    /// Il momento aperto com'era prima che l'elenco cominciasse a cambiare: le righe arrivano una alla volta.
+    letto: MeetingNote,
+    /// L'ultima lavagna intera: mentre i momenti arrivano la pagina non si ridisegna.
+    vista: u32,
     /// A short message from the glasses themselves, shown on the bottom line for a moment.
     flash: String<64>,
     flash_left_s: f32,
@@ -234,6 +238,8 @@ impl DashboardApp {
             aperto: false,
             scorso: 0,
             scelto: (0, String::new()),
+            letto: MeetingNote { when: String::new(), title: String::new(), summary: String::new(), actions: String::new() },
+            vista: 0,
             flash: String::new(),
             flash_left_s: 0.0,
             refresh_due: false,
@@ -390,12 +396,14 @@ impl DashboardApp {
     /// Nel Life Log l'elenco cambia sopra la voce scelta: la si ritrova, un momento da quando è cominciato e la pausa sempre in
     /// fondo. Se non c'è più si torna all'elenco.
     fn resta_sul_momento(&mut self) {
+        if self.arrivano() {
+            return;
+        }
+        let nuova = self.vista != board().revision();
+        self.vista = board().revision();
         let momenti = board().meetings();
         if self.view != View::Live || self.at == 0 {
             self.scelto = Default::default();
-            return;
-        }
-        if board().meetings_partial() {
             return;
         }
         let nome = |at: u8| momenti.get(at as usize - 1).map_or("pausa", |uno| uno.when.as_str());
@@ -413,14 +421,25 @@ impl DashboardApp {
         self.scelto.0 = self.at;
         self.scelto.1.clear();
         let _ = self.scelto.1.push_str(nome(self.at));
+        if let Some(momento) = momenti.get(self.at as usize - 1).filter(|_| nuova && self.aperto) {
+            self.letto = momento.clone();
+        }
     }
 
     /// Il momento aperto nel Life Log.
-    pub(crate) fn momento(&self) -> Option<&'static MeetingNote> {
+    pub(crate) fn momento(&self) -> Option<&MeetingNote> {
         if self.view != View::Live || !self.aperto {
             return None;
         }
+        if self.arrivano() {
+            return Some(&self.letto).filter(|_| self.at > 0);
+        }
         (self.at as usize).checked_sub(1).and_then(|at| board().meetings().get(at))
+    }
+
+    /// L'elenco dei momenti è a metà, e il telefono c'è ancora per finirlo.
+    fn arrivano(&self) -> bool {
+        self.view == View::Live && self.seen.2 && board().meetings_partial()
     }
 
     /// Quante voci, o righe da scorrere, ha la pagina davanti.
@@ -561,6 +580,9 @@ impl DashboardApp {
                 self.act(sys, cmds, DashboardActionKind::Pause, 0, Some(0), minuti);
             }
             View::Live => {
+                if let Some(momento) = (self.at as usize).checked_sub(1).and_then(|at| board().meetings().get(at)) {
+                    self.letto = momento.clone();
+                }
                 self.aperto = true;
                 self.scorso = 0;
                 self.rewind = 0;
@@ -871,7 +893,7 @@ impl IoLocalApp for DashboardApp {
                 hasher.write_bytes(&bars);
             }
         } else {
-            hasher.write_u32(board().revision());
+            hasher.write_u32(if self.arrivano() { self.vista } else { board().revision() });
             // A timer counting down redraws the screen each second.
             hasher.write_u32(board().timer(uptime_ms()).map_or(u32::MAX, |(left, _, _)| left));
         }
