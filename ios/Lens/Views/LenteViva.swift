@@ -4,7 +4,7 @@ import SwiftUI
 enum Cifre: Int, CaseIterable, Identifiable {
     case alte, piene, tonde
     var id: Int { rawValue }
-    var nome: String { self == .alte ? "Alti" : self == .piene ? "Pieni" : "Tondi" }
+    var nome: String { self == .alte ? "Sottile" : self == .piene ? "Pieno" : "Tondo" }
     fileprivate var carattere: String { self == .alte ? "LenteAlte" : self == .piene ? "LentePiene" : "LenteTonde" }
     /// Quanto è alta una maiuscola, in parti del corpo.
     fileprivate var capo: CGFloat { self == .alte ? 0.655 : self == .piene ? 0.7275 : 0.705 }
@@ -96,7 +96,7 @@ struct SceltaCifre: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Numeri \(una.nome.lowercased())").accessibilityAddTraits(presa ? .isSelected : [])
+                .accessibilityLabel("Orologio \(una.nome.lowercased())").accessibilityAddTraits(presa ? .isSelected : [])
             }
         }
         .padding(4)

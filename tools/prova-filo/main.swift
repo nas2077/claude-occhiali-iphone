@@ -98,8 +98,13 @@ actor Cervello: GlassesBackend {
     var ia: String { "claude\u{1f}Anas" }
     func glance() async throws -> GlanceFeed { feed }
     func agents() async throws -> [AgentInfo] { [] }
-    func recent() async throws -> [RecentMeeting] { [] }
-    func todoDone(title: String) async throws { chieste.append("fatto:\(title)") }
+    var momenti: [RecentMeeting] = []
+    func metti(momenti: [RecentMeeting]) { self.momenti = momenti }
+    func recent() async throws -> [RecentMeeting] { momenti }
+    func todoDone(title: String) async throws {
+        chieste.append("fatto:\(title)")
+        feed.todos?.removeAll { $0.title == title }
+    }
     func agentSummary(pane: String) async throws -> AgentSummary { AgentSummary(text: "") }
     func agentAnswer(pane: String, choice: String, mark: String) async throws {}
     func agentOutput(pane: String) async throws -> String { "" }
@@ -137,9 +142,13 @@ actor Bocca: GlassesVoice {
     }
     func stop() async { ferma = true }
     func cancel() async { annulla = true }
-    func startTranslating(line: @escaping @Sendable (String, String) -> Void) async throws {}
-    func stopTranslating() async {}
-    func pauseListening(minutes: Int) async {}
+    private var riga: (@Sendable (String, String) -> Void)?
+    private(set) var pause: [Int] = []
+    var traduce: Bool { riga != nil }
+    func senti(_ detto: String, _ tradotto: String) { riga?(detto, tradotto) }
+    func startTranslating(line: @escaping @Sendable (String, String) -> Void) async throws { riga = line }
+    func stopTranslating() async { riga = nil }
+    func pauseListening(minutes: Int) async { pause.append(minutes) }
 }
 
 struct Sbagliato: Error { let che: String }
@@ -152,13 +161,14 @@ nonisolated(unsafe) var passate = 0, fallite = 0
 
 final class Corsa: @unchecked Sendable {
     let ponte: GlassesBridge
+    let sessione: GlassesSession
     let compito: Task<Void, Never>
     @MainActor init() {
         let sessione = GlassesSession(transport: occhiali.collega(), phone: Data([2, 0, 0, 0, 0, 2]), timeout: .seconds(5))
         let ponte = GlassesBridge(session: sessione, backend: cervello, voice: bocca, noteTime: .milliseconds(1500), altro: { azione in
             Task { @MainActor in if azione.kind == .testo { await Testi.shared.chiesto(azione) } else { mappa.chiesto(azione) } }
         }, cerca: { try await mappa.cerca($0) })
-        self.ponte = ponte
+        (self.ponte, self.sessione) = (ponte, sessione)
         Testi.shared.ponte = { ponte.post($0) }
         mappa.ponte = { ponte.post($0) }
         mappa.manda()
@@ -239,6 +249,8 @@ extension [String] {
 await proveClaude()
 await proveTesti()
 await proveMappa()
+await proveVita()
+await proveResto()
 if !elenco { print("\(passate) passate" + (fallite > 0 ? ", \(fallite) NO" : "")) }
 occhiali.spegni()
 exit(fallite > 0 ? 1 : 0)

@@ -687,6 +687,11 @@ impl IoLocalShell {
         if let ShellInput::TempleFolded(folded) = input {
             self.sys.temple_open = !folded;
             if folded {
+                // Chiusi in tasca non si traduce più: il microfono del telefono si spegne.
+                if self.active_app == AppId::Dashboard {
+                    use io_local_app_sdk::{DashboardAction, DashboardActionKind as Kind};
+                    self.push_outbound(ShellOutbound::SendDashboardAction(DashboardAction { kind: Kind::Translate, index: 0, rev: 0, arg: 0 }));
+                }
                 self.sleep_immediate();
             } else {
                 self.emit_status();
@@ -2565,6 +2570,8 @@ impl IoLocalShell {
         let (kind, arg) = match app {
             AppId::Reader => (Kind::Testo, 2),
             AppId::Nav => (Kind::Mappa, 0),
+            // Se non stava traducendo il telefono non fa niente.
+            AppId::Dashboard => (Kind::Translate, 0),
             _ => return,
         };
         self.push_outbound(ShellOutbound::SendDashboardAction(DashboardAction { kind, index: 0, rev: 0, arg }));

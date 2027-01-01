@@ -237,7 +237,6 @@ actor GlassesBridge {
     private var draft = ""
     private var voiceToken = 0
     private var noteToken = 0
-    private var stopAsked: ContinuousClock.Instant?
     private var translating = false
     private var fetching = false
     /// The number of the next line for the Live page.
@@ -535,7 +534,6 @@ actor GlassesBridge {
             if accesa {
                 try await act(GlassesWire.Action(kind: .translate, index: 0, rev: 0, arg: 1))
             } else if translating {
-                stopAsked = nil
                 translating = false
                 await voice.stopTranslating()
                 try await setVoice(.idle)
@@ -813,16 +811,7 @@ actor GlassesBridge {
                     try await note(error.localizedDescription)
                 }
             } else if action.arg == 0, translating {
-                // The glasses also ask this when they take a jolt for a tap on the temple, which
-                // pressing the crown itself can cause. So stopping takes two asks close together:
-                // a second press. One alone is ignored and translation carries on.
-                let now = ContinuousClock.now
-                guard let asked = stopAsked, now - asked < .seconds(4) else {
-                    stopAsked = now
-                    LinkJournal.note("one ask to stop translating: ignored unless repeated")
-                    return
-                }
-                stopAsked = nil
+                // Gli occhiali non scambiano più un tocco alla tempia per un clic: una richiesta basta.
                 translating = false
                 await voice.stopTranslating()
                 try await setVoice(.idle)
