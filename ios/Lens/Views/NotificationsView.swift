@@ -34,7 +34,7 @@ struct NotificationsView: View {
             }
         }
         .onBackdrop()
-        .navigationTitle("Avvisi").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Notifiche").navigationBarTitleDisplayMode(.inline)
         .onChange(of: choice) { _, new in link.notifications = new }
     }
 }
