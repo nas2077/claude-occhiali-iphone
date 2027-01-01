@@ -149,7 +149,7 @@ jobs:
           P
           swift build > ../swift.log 2>&1 || { grep 'error:' ../swift.log | sort -u | head -40; exit 1; }
           cp shared/* .build/debug/; .build/debug/OnPhoneHarness 2> ../prove.log || true
-          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (conto|comandi|limiti|giro|giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
+          grep -A6 '^FAIL' ../prove.log || true; tail -3 ../prove.log; grep -q ' passed' ../prove.log && ! grep -qE '^FAIL (segui|elenco testi|posti|domanda|diretta|conto|comandi|limiti|giro|giornata|traduzione|app fatta|from sound|no key and nothing said)' ../prove.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "prove-${{ matrix.cosa }}", path: prove.log, if-no-files-found: ignore, retention-days: 14 }

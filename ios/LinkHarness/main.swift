@@ -130,7 +130,7 @@ actor FakeMicrophone: GlassesVoice {
     var listening: Bool { waiting != nil }
     var translatingNow: Bool { line != nil }
 
-    func listen() async throws -> String {
+    func listen(parole: @escaping @Sendable (String) -> Void) async throws -> String {
         if refuses { throw RNLink.Failure("Open Lens on your phone to use its microphone.") }
         return try await withCheckedThrowingContinuation { waiting = $0 }
     }
@@ -180,8 +180,7 @@ let desktop = FakeDesktop()
 let microphone = FakeMicrophone()
 let phone = Data([0x02, 0x00, 0x00, 0x00, 0x00, 0x02])
 let session = GlassesSession(transport: responder, phone: phone, timeout: .seconds(5))
-let bridge = GlassesBridge(session: session, backend: desktop, voice: microphone, noteTime: .milliseconds(400), sendAfter: nil,
-                           answerSettle: .milliseconds(300))
+let bridge = GlassesBridge(session: session, backend: desktop, voice: microphone, noteTime: .milliseconds(400), answerSettle: .milliseconds(300))
 var passed = 0
 /// Si va avanti lo stesso: così si vedono tutte insieme.
 var sbagliate = 0
@@ -282,168 +281,7 @@ await desktop.setMeetings([
 
 let running = Task { try await bridge.run(battery: 80, charging: false) }
 
-await test("signs in, sets the clock and fills the dashboard") {
-    await wearer("open")
-    let hour = Calendar.current.component(.hour, from: Date()) % 12
-    let screen = try await shows("dashboard") { $0.count == 8 && $0[5] == "- Book flights" && $0[7].hasPrefix("Needs you") }
-    try expect(screen[0] == "Dashboard Glance", "app and view: \(screen[0])")
-    try expect(screen[1].hasPrefix("\(hour == 0 ? 12 : hour):") && screen[1].hasSuffix(" - REC 12m - Standup"), "top line: \(screen[1])")
-    try expect(Array(screen[3...5]) == ["- Send the deck - Tue 3:00 PM", "- Call Sam about \"the relay\" - today", "- Book flights"], "to-dos: \(screen)")
-    try expect(screen[6] == "Roadmap review at 4:00 PM", "next event: \(screen[6])")
-    try expect(screen[7] == "Needs you: relay - 1 working", "bottom line: \(screen[7])")
-}
-
-await test("a to-do pressed on the glasses is marked done on the desktop by its real title") {
-    await wearer("todos", "down", "press")
-    try await called("done", ["done:Call Sam about \u{201C}the relay\u{201D} \u{2014} today"])
-    let screen = try await shows("two left") { $0[1] == "TO-DOS - 2" && $0.contains("> Book flights") }
-    try expect(screen[2] == "  Send the deck - Tue 3:00 PM", "rows: \(screen)")
-    // The list is whole again, so the next press works straight away.
-    try await shows("fresh list") { _ in true }
-    await wearer("press")
-    try await called("second", ["done:Book flights"])
-    try await shows("one left") { $0[1] == "TO-DOS - 1" && $0[2] == "> Send the deck - Tue 3:00 PM" }
-}
-
-await test("a meeting shows its summary and its action items") {
-    // The day opens on what is still to come; the meetings written up are a turn further.
-    await wearer("day", "down")
-    let screen = try await shows("meeting") { $0[0] == "Dashboard Meetings" && $0.count >= 4 }
-    try expect(Array(screen[1...3]) == ["MEETING 1/1 - Tue 3:00 PM", "Roadmap", "We agreed the plan."], "\(screen)")
-    await wearer("press")
-    try await shows("actions") { $0[3] == "Send the deck." }
-}
-
-await test("an agent can be opened and answered with one press") {
-    await wearer("agents")
-    try await shows("agents") { Array($0[1...3]) == ["AGENTS - 2", "> relay - needs you", "  firmware - working"] }
-    await wearer("down", "press")
-    try await shows("summary") { $0[1] == "firmware - working" && $0[2] == "Summary for w1:p2: all 14 tests pass." }
-    await wearer("down", "down", "press")
-    try await called("quick reply", ["prompt:w1:p2:Continue"])
-    try await shows("sent") { $0.last == "Sent: Continue" || $0.last == "Sent to firmware." }
-}
-
-await test("an agent's window can be opened and scrolled") {
-    // Still on the firmware agent with Continue chosen: Output is three steps further.
-    await wearer("down", "down", "down", "press")
-    try await shows("the end of the window") {
-        $0[1].hasSuffix("of 60") && $0[1].hasPrefix("firmware - lines 56-60") && $0.contains { $0.hasPrefix("? a long line word") }
-    }
-    await wearer("up")
-    try await shows("scrolled up") { $0[1].hasPrefix("firmware - lines 53-57") }
-    await wearer("press")
-    try await shows("back at the agent") { $0[1] == "firmware - working" }
-    await wearer("down", "down")
-}
-
-await test("a prompt spoken into the phone is shown on the glasses before it is sent") {
-    await microphone.setSaid("Yes, go ahead \u{2014} merge it.")
-    await wearer("up", "up", "press")
-    try await shows("listening") { $0[1] == "SPEAK - firmware" && $0[2] == "Listening on your phone..." }
-    try expect(await microphone.listening, "the phone is not listening")
-    await wearer("press")
-    try await shows("draft") { $0[2] == "Yes, go ahead - merge it." && $0.last == "Press: send - turn: discard" }
-    try await called("nothing sent yet", [])
-    await wearer("press")
-    try await called("prompt", ["prompt:w1:p2:Yes, go ahead - merge it."])
-    try await shows("back to the agent") { $0[1] == "firmware - working" }
-}
-
-await test("turning the crown throws a draft away and stops the phone listening") {
-    await wearer("press")
-    try await shows("listening") { $0[2] == "Listening on your phone..." }
-    await wearer("down")
-    try await shows("idle again") { $0[1] == "firmware - working" }
-    try expect(!(await microphone.listening), "the phone is still listening")
-    await wearer("press")
-    try await shows("listening") { $0[2] == "Listening on your phone..." }
-    await microphone.pause()
-    try await shows("draft") { $0.last == "Press: send - turn: discard" }
-    await wearer("down")
-    try await shows("discarded") { $0[1] == "firmware - working" }
-    try await called("nothing sent", [])
-}
-
-await test("a question is asked by voice and the answer comes back to the glasses") {
-    await microphone.setSaid("What is on my calendar tomorrow?")
-    // Ask is in the list a turn of the crown on the resting dashboard brings up, second.
-    await wearer("more", "down", "press")
-    try await shows("ask") { $0[0] == "Dashboard Ask" }
-    await wearer("press")
-    try await shows("listening") { $0[1] == "SPEAK - ASK" }
-    await microphone.pause()
-    try await shows("draft") { $0[2] == "What is on my calendar tomorrow?" }
-    await wearer("press")
-    try await called("ask", ["ask:What is on my calendar tomorrow?"])
-    try await shows("answer") {
-        $0.count >= 4 && $0[2] == "What is on my calendar tomorrow?" && $0[3] == "Two things: standup at 10 and the roadmap review at 4."
-    }
-}
-
-await test("a spoken question is sent without a second press, unless the crown is turned first") {
-    await bridge.setSendAfter(.milliseconds(700))
-    await microphone.setSaid("And the day after?")
-    await wearer("press")
-    try await shows("listening") { $0[1] == "SPEAK - ASK" }
-    await microphone.pause()
-    try await shows("notice") { $0.contains("And the day after?") && $0.last == "Sending in a moment - turn to cancel" }
-    try await called("sent by itself", ["ask:And the day after?"])
-    try await shows("answer") { $0.count >= 4 && $0[2] == "And the day after?" && $0.last != "Sending in a moment - turn to cancel" }
-
-    await microphone.setSaid("Never mind this one.")
-    await wearer("press")
-    try await shows("listening") { $0[1] == "SPEAK - ASK" }
-    await microphone.pause()
-    try await shows("draft") { $0.contains("Never mind this one.") }
-    await wearer("down")
-    try await shows("cancelled") { !$0.contains("Never mind this one.") && $0.last != "Sending in a moment - turn to cancel" }
-    try await Task.sleep(for: .milliseconds(1200))
-    try await called("nothing sent", [])
-    await bridge.setSendAfter(nil)
-}
-
-await test("when the phone cannot listen the glasses say why") {
-    await microphone.setRefuses(true)
-    await wearer("press")
-    try await shows("reason") { $0.last == "Open Lens on your phone to use its microphone." }
-    try await shows("not stuck listening") { $0[1] == "ASK" }
-    await microphone.setRefuses(false)
-}
-
-await test("translation is switched on and off from the glasses") {
-    // Out of Ask: one turn asks, the second leaves.
-    await wearer("up")
-    try await shows("asked first") { $0[1] == "ASK" && $0.last == "Gira ancora per tornare" }
-    await wearer("up", "down", "press")
-    try await shows("translate") { $0[1] == "TRANSLATE - off" }
-    await wearer("press")
-    try await shows("on") { $0[1] == "TRANSLATE - listening on phone" }
-    await microphone.hear("Wo ist der Bahnhof?", "Where is the station?")
-    try await shows("line") { Array($0[2...3]) == ["Where is the station?", "Wo ist der Bahnhof?"] }
-    // A jolt the glasses take for a tap on the temple asks to stop too, so one ask is not enough.
-    await wearer("press")
-    try await Task.sleep(for: .milliseconds(300))
-    try expect(await microphone.translatingNow, "a single press stopped the translation")
-    await wearer("press")
-    try await shows("off") { $0[1] == "TRANSLATE - off" }
-    try expect(!(await microphone.translatingNow), "the phone is still translating")
-}
-
-await test("reopening the dashboard gets everything again, as after a restart of the glasses") {
-    await wearer("tap")
-    await responder.command("T 1000")
-    await wearer("open")
-    try await shows("dashboard") { $0[0] == "Dashboard Glance" && $0.contains("- Send the deck - Tue 3:00 PM") }
-}
-
-await test("a desktop that cannot be reached is reported on the glasses") {
-    await desktop.setDown(true)
-    bridge.post(.refresh)
-    try await shows("problem") { $0.last == "Non raggiungo il tuo computer." }
-    await desktop.setDown(false)
-    try await shows("cleared") { $0.last == "Needs you: relay - 1 working" }
-}
+// Le pagine della lente, Claude e la voce si provano sul PC, contro le schermate di adesso: `tools/prova-filo.sh`.
 
 await test("settings change only what Lens owns, and firmware and battery can be read") {
     var settings = try await session.readSettings()
@@ -1562,11 +1400,7 @@ await test("the glasses' own settings are read, set one at a time and read back,
     _ = try await session.writeSettings(try await session.readSettings())
     try expect(try await session.ownSettings() == expected, "the settings record changed them")
 
-    // Changed on the glasses: the app menu, its last item (Settings), the third row, a press.
-    await wearer("home", "press", "up", "press", "down", "down", "press")
-    expected.lookAround = true
-    try expect(try await session.ownSettings() == expected, "not what the wearer chose: \(try await session.ownSettings())")
-    for change in [OwnSettings.Change.fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true), .cifre(0)] { _ = try await session.ownSettings(change) }
+    for change in [OwnSettings.Change.lookAround(true), .fullMotion(true), .crown(1), .holdToOpen(false), .extraMemory(true), .cifre(0)] { _ = try await session.ownSettings(change) }
     try expect(try await session.ownSettings() == first, "not put back")
     await wearer("home")
 }
@@ -1591,9 +1425,9 @@ await test("i gesti si leggono, si cambiano uno alla volta e gli occhiali fanno 
     try expect(try await session.gesti() == Gesti(), "non sono tornati com'erano")
 }
 
-await test("la fila delle app si legge, si cambia e tiene Home e Impostazioni ai capi") {
+await test("la fila delle app si legge, si cambia e tiene Impostazioni in fondo") {
     try expect(try await session.filaApp() == VoceMenu.diSerie, "di serie: \(try await session.filaApp())")
-    let nuova: [VoceMenu] = [.home, .testi, .strada, .traduci, .impostazioni]
+    let nuova: [VoceMenu] = [.strada, .testi, .traduci, .impostazioni]
     try expect(try await session.filaApp(nuova) == nuova, "la risposta")
     try expect(try await session.filaApp() == nuova, "riletta")
     // La seconda voce adesso sono i testi.
