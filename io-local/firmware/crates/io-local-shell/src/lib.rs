@@ -325,7 +325,7 @@ impl IoLocalShell {
             toast: ToastOverlay::new(),
             charge_ring: LongPressCharge::new(),
             clic: Spring1D::new(0.0, SpringPreset::Snappy),
-            sopra: Sopra { aperto: false, alto: 0.0, si_muove: false },
+            sopra: Sopra { aperto: false, alto: 0.0, largo: 0.0, si_muove: false },
             da_dire: None,
             tieni_da_casa: false,
             app_hits: HitTable::new(),
@@ -1704,6 +1704,11 @@ impl IoLocalShell {
         if !intera {
             painter.push_clip(RectF::from_min_max(-40.0, -40.0, VIEWPORT_W + 40.0, VIEWPORT_H - alto));
         }
+        // Delle parole che il riquadro coprirebbe a metà non si vede niente: mai mezze lettere.
+        if alto >= 1.0 {
+            let mezzo = self.sopra.largo * 0.5;
+            painter.nascondi_sotto(Some(RectF::from_min_max(VIEWPORT_CX - mezzo, VIEWPORT_H - alto, VIEWPORT_CX + mezzo, VIEWPORT_H + 40.0)));
+        }
         painter.with_layer(root_props, |p| {
             // 1. Active App / Cross-Page Transition / Optical Wake & Sleep Collapse
             let show_active_content =
@@ -1736,6 +1741,8 @@ impl IoLocalShell {
                     p.pop_clip();
                 }
             }
+
+            p.nascondi_sotto(None);
 
             // 2. Restrained Split-Slide Glance Bar (active or fading out to Sleep / Active)
             if self.glance.is_visible() {

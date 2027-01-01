@@ -424,6 +424,19 @@ fn ogni_pagina_e_giusta_in_ogni_fotogramma_mentre_si_gira_forte() {
     }
 }
 
+/// Il telefono si stacca a metà elenco: si vedono solo le righe arrivate, mai un cerchio senza parole.
+#[test]
+fn un_elenco_arrivato_a_meta_non_ha_righe_vuote() {
+    let mut glasses = Glasses::new();
+    for (n, cosa) in ["Pane", "Latte"].iter().enumerate() {
+        update(FIELD_TODO, n as u8, 8, 3, cosa.as_bytes());
+    }
+    glasses.apri(DashboardView::Todos);
+    glasses.input(AppInput::CrownRotate(6));
+    glasses.passano(600);
+    assert!(glasses.foglio().ha("Latte") && glasses.app.at == 1);
+}
+
 /// Un momento nuovo arriva sopra: quello che si legge, quello scelto e la pausa restano dove sono, senza che niente corra.
 #[test]
 fn nel_life_log_un_momento_nuovo_non_sposta_quello_che_si_guarda() {

@@ -679,6 +679,8 @@ pub struct Sopra {
     pub aperto: bool,
     /// Quanti punti copre in fondo alla lente.
     pub alto: f32,
+    /// Quanto è largo, sempre a metà della lente.
+    pub largo: f32,
     pub si_muove: bool,
 }
 

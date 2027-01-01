@@ -29,7 +29,7 @@ campo(41,'auto'+N+'Discorso di apertura, 3 min'+N+'Presentazione del progetto ai
 const L='Buonasera a tutti. Oggi vi racconto come è nato questo progetto, e perché è durato tre anni.\nTutto comincia da una domanda semplice: si può leggere un discorso senza abbassare mai gli occhi? La risposta è sì, se le parole stanno dove guardi.\n«Allora proviamo», ha detto Lucia. E così abbiamo fatto: 12 prove, 340 pagine, un sacco di caffè.'
 for(const [n,c] of [16,18,22,26].entries()){leggi(L,c,0);vai(1.2);if(!n)foto('12-testi-parte');vai(8);foto('12-testi-'+c)}
 leggi(L,18,1);vai(2);gira(2);foto('13-testi-a-mano');leggi(L,18,2);vai(5);o.voce(120);vai(1);foto('13-testi-con-la-voce')
-leggi(L,18,0);vai(9);clic();foto('14-testi-fermo');clic();vai(32);foto('15-testi-fine')
+leggi(L,18,0);vai(9);clic();foto('14-testi-fermo');clic();vai(20);foto('15-testi-fine')
 
 apri(1);foto('20-strada-vuota')
 const via=(k,n,s)=>k+Array.from({length:8},(_,i)=>(96+i*9).toString(16).padStart(2,'0')+(100+n*9+(s?i*2:0)).toString(16).padStart(2,'0')).join('')

@@ -738,11 +738,11 @@ impl Board {
     }
 
     pub fn todos(&self) -> &[Todo] {
-        &self.todos[..self.todo_list.count as usize]
+        arrivate(&self.todos[..self.todo_list.count as usize], |todo| todo.title.is_empty())
     }
 
     pub fn meetings(&self) -> &[MeetingNote] {
-        &self.meetings[..self.meeting_list.count as usize]
+        arrivate(&self.meetings[..self.meeting_list.count as usize], |momento| momento.title.is_empty())
     }
 
     /// I momenti stanno arrivando: qualcuno è ancora quello di prima.
@@ -821,6 +821,11 @@ impl Board {
         self.todo_list.partial = true;
         self.revision = self.revision.wrapping_add(1);
     }
+}
+
+/// Le righe di un elenco fino alla prima ancora vuota: il telefono può staccarsi mentre le manda.
+fn arrivate<T>(righe: &[T], vuota: impl Fn(&T) -> bool) -> &[T] {
+    &righe[..righe.iter().position(vuota).unwrap_or(righe.len())]
 }
 
 fn parts(text: &str) -> impl Iterator<Item = &str> {

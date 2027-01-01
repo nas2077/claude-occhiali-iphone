@@ -354,6 +354,12 @@ impl Gita {
             if trovate.next().is_some() { None } else { una }
         };
         let mut salti = Vec::new();
+        // Se quasi tutto il resto è cambiato è un'altra pagina, e una parola sola può esserci in tutte e due.
+        let (prima, dopo) = (&self.scia[1].scritte, &self.scia[2].scritte);
+        let rimaste = prima.iter().filter(|s| dopo.iter().any(|d| d.testo == s.testo)).count();
+        if rimaste * 2 <= prima.len() {
+            return;
+        }
         for s in &self.occhio.scritte {
             // «18h 48m» lo possono dire tre notifiche di fila, girando in fretta.
             if s.testo.len() < 6 || s.testo.ends_with('m') && s.testo.starts_with(|c: char| c.is_ascii_digit()) {
@@ -368,6 +374,11 @@ impl Gita {
                 && (d - c).abs() < 4.0
             {
                 salti.push(format!("«{}»: {a:.0} {b:.0} {c:.0} {d:.0}", s.testo));
+            }
+        }
+        if !salti.is_empty() && std::env::var("SCIA").is_ok() {
+            for occhio in &self.scia {
+                println!("SCIA {:?}", occhio.scritte.iter().map(|s| (s.testo.as_str(), s.y as i32, s.luce)).collect::<Vec<_>>());
             }
         }
         for salto in salti {
@@ -414,6 +425,12 @@ impl Gita {
             self.guaio("una pagina vuota", String::new());
         }
         if self.occhio.scritte.is_empty() && !self.fatte {
+            {
+                if std::env::var("SCIA").is_ok() {
+                    println!("SCIA cose {:?} | coperta {} | spegne {:?}", dashboard::board().todos().iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), self.shell.system().covered_px, self.shell.power_state());
+                    println!("SCIA scritte {:?}", self.occhio.scritte);
+                }
+            }
             self.guaio("una pagina senza parole", format!("{} segni", self.occhio.segni));
         }
         let scritte = self.occhio.scritte.clone();

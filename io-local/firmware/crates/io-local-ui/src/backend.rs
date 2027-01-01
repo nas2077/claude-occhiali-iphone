@@ -684,6 +684,8 @@ pub struct StereoPainter<'a, B: RenderBackend> {
     clip_stack: [Option<RectF>; MAX_LAYER_DEPTH],
     clip_top: usize,
     clip_overflow: usize,
+    /// Quello che verrà disegnato sopra: le parole piccole che toccherebbe si lasciano fuori intere.
+    sopra: Option<RectF>,
     synced_depth: f32,
     synced_tilt: Tilt25D,
 }
@@ -699,9 +701,20 @@ impl<'a, B: RenderBackend> StereoPainter<'a, B> {
             clip_stack: [None; MAX_LAYER_DEPTH],
             clip_top: 0,
             clip_overflow: 0,
+            sopra: None,
             synced_depth: f32::NAN,
             synced_tilt: Tilt25D::ZERO,
         }
+    }
+
+    /// Da qui in poi le parole e i tondi piccoli che toccano `sopra`, in punti di lente, non si disegnano.
+    pub fn nascondi_sotto(&mut self, sopra: Option<RectF>) {
+        self.sopra = sopra;
+    }
+
+    fn nascosta(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+        // L'ora è grande: un riquadro che le passa davanti si capisce.
+        y1 - y0 <= 40.0 && self.sopra.is_some_and(|s| x0 < s.x + s.w && x1 > s.x && y0 < s.y + s.h && y1 > s.y)
     }
 
     /// Borrow the underlying [`RenderBackend`].
@@ -950,6 +963,10 @@ impl<'a, B: RenderBackend> StereoPainter<'a, B> {
         self.sync_backend_state();
         let layer_scale = self.layer().scale;
         let (tcx, tcy) = self.transform_point(cx, cy);
+        let r_lente = r * layer_scale;
+        if self.nascosta(tcx - r_lente, tcy - r_lente, tcx + r_lente, tcy + r_lente) {
+            return;
+        }
         self.backend.fill_circle(tcx, tcy, r * layer_scale, luma, a);
     }
 
@@ -1197,6 +1214,10 @@ impl<'a, B: RenderBackend> StereoPainter<'a, B> {
             TextAlign::Right => x - wide,
         };
         let (tx, ty) = self.transform_point(left, base);
+        // Un po' di più sotto la base: le gambe delle lettere.
+        if self.nascosta(tx, ty - h * scale, tx + wide * scale, ty + h * scale * 0.2) {
+            return wide;
+        }
         if grande::sa(text) {
             self.backend.set_big_scale(scale);
             self.backend.draw_big(text, tx, ty, h * scale, cifre, luma, a);

@@ -159,6 +159,11 @@ impl Assistente {
         if alta < 1.0 { 0.0 } else { alta + STACCO + VIEWPORT_H - FONDO }
     }
 
+    /// E quanto è largo, col nero attorno.
+    pub fn larga(&self) -> f32 {
+        self.larga.value() + 2.0 * STACCO
+    }
+
     pub fn si_muove(&self) -> bool {
         !self.alta.is_settled(Spring1D::DEFAULT_EPS) || !self.larga.is_settled(Spring1D::DEFAULT_EPS) || self.scrive() || !self.scorre.is_settled(Spring1D::DEFAULT_EPS) || self.aperta() && (self.parole_s < COMPARE_S || !matches!(self.fase, Fase::Ascolto | Fase::Risposta | Fase::Avviso) || self.fase == Fase::Ascolto && self.parla)
     }

@@ -121,7 +121,7 @@ impl AppRegistry for IoLocalAppSet {
 
     fn assistente_tick(&mut self, dt_s: f32, sys: &SystemSnapshot, cmds: &mut ShellCmdQueue) -> Sopra {
         self.assistente.tick(dt_s, sys, cmds);
-        Sopra { aperto: self.assistente.aperta(), alto: self.assistente.alta(), si_muove: self.assistente.si_muove() }
+        Sopra { aperto: self.assistente.aperta(), alto: self.assistente.alta(), largo: self.assistente.larga(), si_muove: self.assistente.si_muove() }
     }
 
     fn assistente_hash(&self, hasher: &mut StateHasher) {
