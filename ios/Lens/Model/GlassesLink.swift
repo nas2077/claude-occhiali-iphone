@@ -366,6 +366,7 @@ final class GlassesLink {
             Testi.shared.elenca(fra: .zero)
             Navigator.shared.ponte = { [weak bridge] in bridge?.post($0) }
             Navigator.shared.mandaPosti()
+            GiornataViva.shared.ponte = { [weak bridge] in bridge?.post($0) }
             let ticker = Task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(15))

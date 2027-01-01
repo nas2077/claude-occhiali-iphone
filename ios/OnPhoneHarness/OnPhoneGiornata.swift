@@ -63,6 +63,18 @@ import Foundation
         try expect(materiale.count <= 24_000, "troppo lungo: \(materiale.count)"); try expect(materiale.hasSuffix("Domanda: cosa ho detto a caso?"), "manca la domanda")
         try expect(Date().timeIntervalSince(inizio) < 5, "ci ha messo \(Date().timeIntervalSince(inizio)) secondi")
     }
+    await test("giornata: quello che va sulla lente") {
+        func uno(_ t: Date, _ titolo: String, _ breve: String = "", fermo: Bool = true, cose: [Momento.Cosa] = []) -> Momento {
+            Momento(id: titolo, da: t, a: t, titolo: titolo, breve: breve, ricorda: cose, righe: [.init(t: t, chi: .tu, testo: "parole dette")], fermo: fermo)
+        }
+        let oggi = [uno(nove, "Colazione", "Si è parlato del viaggio.", cose: [.init(testo: "Comprare il pane"), .init(testo: "Fatta", fatta: true), .init(testo: "Chiamare Marta")]), uno(dopo(3600), "Riunione"), uno(dopo(7200), "Adesso", fermo: false)]
+        let lente = Giornata.perLente(oggi, prima: [uno(dopo(-86_400), "Cena")], adesso: dopo(8000), cal)
+        try same(lente.map(\.nome), ["Riunione", "Colazione", "Cena"])
+        try same(lente.map(\.quando), ["10:00", "09:00", "ieri 09:00"])
+        try same(lente.map(\.breve), ["parole dette", "Si è parlato del viaggio.", "parole dette"])
+        try same(lente[1].cose, "Comprare il pane; Chiamare Marta")
+        try same(Giornata.perLente((0..<20).map { uno(dopo(Double($0) * 900), "\($0)") }, adesso: dopo(20_000), cal).map(\.nome), (12..<20).reversed().map(String.init))
+    }
     await test("giornata: «Trascrivi» resta un pezzo solo anche con mezz'ora zitti, e vuoto non lascia niente") {
         var m: [Momento] = []
         Giornata.aggiungi(&m, "prima", chi: .tu, alle: nove, cal)

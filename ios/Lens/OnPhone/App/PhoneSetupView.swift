@@ -58,7 +58,7 @@ struct PhoneSetupView: View {
         } header: {
             Text("Parlato in testo")
         } footer: {
-            Text("L'audio degli occhiali diventa testo su questo iPhone e non viene conservato. Il testo resta qui solo se accendi Giornata o premi Trascrivi. iOS chiede una volta se l'app può farlo, e poi se può aggiungere a Promemoria quello che vuoi ricordare. Il microfono dell'iPhone non si usa.")
+            Text("L'audio degli occhiali diventa testo su questo iPhone e non viene conservato. Il testo resta qui solo se accendi Life Log o premi Trascrivi. iOS chiede una volta se l'app può farlo, e poi se può aggiungere a Promemoria quello che vuoi ricordare. Il microfono dell'iPhone non si usa.")
         }
     }
 

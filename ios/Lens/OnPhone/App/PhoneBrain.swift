@@ -148,7 +148,7 @@ final class PhoneBrain: LensBrain {
 
     func glance() async throws -> GlanceFeed { try Self.read(await mind.glance()) }
     func agents() async throws -> [AgentInfo] { [] }
-    func recent() async throws -> [RecentMeeting] { [] }
+    func recent() async throws -> [RecentMeeting] { await GiornataViva.shared.perLente }
 
     // MARK: Reminders
 

@@ -16,11 +16,11 @@ enum Azione: UInt8, CaseIterable, Sendable, Identifiable {
         case .claude: "Chiama l’IA"
         case .ora: "Home"
         case .app: "Menu"
-        case .strada: "Strada"
-        case .testi: "Testi"
+        case .strada: "Navigatore"
+        case .testi: "Teleprompter"
         case .traduci: "Traduci"
         case .daFare: "Da fare"
-        case .giornata: "Giornata"
+        case .giornata: "Calendario"
         case .pannello: "Pannello rapido"
         case .spegni: "Spegni lo schermo"
         case .niente: "Niente"
@@ -55,7 +55,7 @@ enum Gesto: Int, CaseIterable, Sendable, Identifiable {
     var id: Int { rawValue }
     var nome: String { ["Gira", "Un clic", "Due clic", "Tieni premuto", "Tocca la tempia"][rawValue] }
     /// Quello che fa di suo.
-    var solito: String { ["Scorre", "Apre il menu", "Chiama Claude", "Torna alla home o spegne", "Come un clic"][rawValue] }
+    var solito: String { ["Niente", "Apre il menu", "Chiama Claude", "Torna alla home o spegne", "Come un clic"][rawValue] }
     /// Dove vale quello che si sceglie: dentro un'app girare, premere e tenere premuto restano i suoi, così se ne esce sempre.
     var ovunque: Bool { self == .doppio || self == .tempia }
     var scelte: [Azione] { self == .gira ? Azione.perGirare : Azione.perPremere }
@@ -95,44 +95,43 @@ struct Gesti: Sendable, Equatable {
     static let tornaOriginale = Data([1, 0x09] + Array("RN!".utf8))
 }
 
-/// Una voce nella fila delle app degli occhiali (`OrdineMenu` in `system.rs`).
+/// Una voce nel menu degli occhiali (`OrdineMenu` in `system.rs`). I numeri sono quelli sul filo: 0, 3 e 9 non si usano più.
 enum VoceMenu: UInt8, CaseIterable, Sendable, Identifiable {
-    /// Il 3 era Agenti e il 9 l'IA, che risponde sopra a tutto con due clic: chi li manda ancora non viene ascoltato.
-    case home = 0, daFare = 1, dalVivo = 2, giornata = 4, strada, testi, app, impostazioni, traduci = 10
+    case testi = 6, strada = 5, vita = 2, calendario = 4, daFare = 1, notifiche = 11, traduci = 10, app = 7, impostazioni = 8
 
     var id: UInt8 { rawValue }
 
-    /// Com'è di serie.
-    static let diSerie: [VoceMenu] = [.home, .daFare, .dalVivo, .giornata, .strada, .testi, .app, .impostazioni]
+    /// Com'è di serie: come `MENU_ITEMS` in `io-local-app-hub`.
+    static let diSerie = allCases
 
-    /// Home resta la prima e Impostazioni l'ultima: da lì si torna sempre indietro.
-    var ferma: Bool { self == .home || self == .impostazioni }
+    /// Impostazioni resta l'ultima: da lì si rimette tutto a posto.
+    var ferma: Bool { self == .impostazioni }
 
     var nome: String {
         switch self {
-        case .home: "Home"
+        case .testi: "Teleprompter"
+        case .strada: "Navigatore"
+        case .vita: "Life Log"
+        case .calendario: "Calendario"
         case .daFare: "Da fare"
-        case .dalVivo: "Dal vivo"
-        case .giornata: "Giornata"
-        case .strada: "Strada"
-        case .testi: "Testi"
+        case .notifiche: "Notifiche"
+        case .traduci: "Traduci"
         case .app: "Le mie app"
         case .impostazioni: "Impostazioni"
-        case .traduci: "Traduci"
         }
     }
 
     var segno: String {
         switch self {
-        case .home: "clock"
-        case .daFare: "checkmark.circle"
-        case .dalVivo: "waveform"
-        case .giornata: "calendar"
-        case .strada: "location.north.fill"
         case .testi: "text.alignleft"
+        case .strada: "location.north.fill"
+        case .vita: "waveform"
+        case .calendario: "calendar"
+        case .daFare: "checkmark.circle"
+        case .notifiche: "bell"
+        case .traduci: "bubble.left.and.bubble.right"
         case .app: "square.grid.2x2"
         case .impostazioni: "slider.horizontal.3"
-        case .traduci: "bubble.left.and.bubble.right"
         }
     }
 

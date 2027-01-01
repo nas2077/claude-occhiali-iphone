@@ -863,6 +863,11 @@ impl HomeMotion {
         self.settle.wants(true);
     }
 
+    /// Le voci sopra quella scelta sono cambiate di numero: lei resta dov'è, senza correre.
+    pub fn sposta(&mut self, quante: f32) {
+        self.elenco.snap(self.elenco.value(self.now) + quante);
+    }
+
     /// Quale pagina è davanti, e dove deve andare il suo rullo. La pagina 0 è la Home: ci si torna dall'alto.
     pub fn gira(&mut self, quale: u8, elenco: f32, policy: MotionPolicy) {
         let now = self.now;

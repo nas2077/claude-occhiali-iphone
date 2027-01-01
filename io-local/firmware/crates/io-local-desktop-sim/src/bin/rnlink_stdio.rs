@@ -1296,6 +1296,13 @@ fn main() {
                     for _ in 0..8 {
                         shell.tick(0.05, &mut apps);
                     }
+                    // Tenuto premuto quando si è già sull'ora la spegne: un clic la riaccende, e da lì si parte.
+                    if shell.power_state() != io_local_shell::PowerState::Active {
+                        shell.handle_input(ShellInput::CrownShortPress, &mut apps);
+                        for _ in 0..20 {
+                            shell.tick(0.05, &mut apps);
+                        }
+                    }
                 }
                 // "up" and "down" are turns of their own: the crown had stopped before each.
                 let rest = |shell: &mut IoLocalShell, apps: &mut IoLocalAppSet| (0..10).for_each(|_| shell.tick(0.05, apps));

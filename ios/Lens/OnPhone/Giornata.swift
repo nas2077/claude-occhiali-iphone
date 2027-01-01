@@ -210,6 +210,19 @@ enum Giornata {
         }
     }
 
+    /// I momenti finiti, dal più nuovo, come li elenca la lente: quando è cominciato, il nome, cos'è successo e cosa resta da fare.
+    /// `prima`: quelli dell'ultimo giorno passato, per quando oggi ce ne sono ancora pochi.
+    static func perLente(_ oggi: [Momento], prima: [Momento] = [], adesso: Date, quanti: Int = 8, _ calendario: Calendar = .current) -> [(quando: String, nome: String, breve: String, cose: String)] {
+        (oggi.reversed() + prima.reversed()).filter { $0.fermo && !$0.righe.isEmpty }.prefix(quanti).map { m in
+            let giorni = calendario.dateComponents([.day], from: calendario.startOfDay(for: m.da), to: calendario.startOfDay(for: adesso)).day ?? 0
+            let nome = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"][(calendario.component(.weekday, from: m.da) - 1) % 7]
+            let quando = giorni == 0 ? "" : giorni == 1 ? "ieri " : giorni < 7 ? nome + " " : "\(calendario.component(.day, from: m.da))/\(calendario.component(.month, from: m.da)) "
+            // Finché non c'è il riassunto, le parole.
+            let breve = m.breve.isEmpty ? String(m.righe.map(\.testo).joined(separator: " ").prefix(240)) : m.breve
+            return (quando + ora(m.da, calendario), m.nome, breve, m.ricorda.filter { !$0.fatta }.map(\.testo).joined(separator: "; "))
+        }
+    }
+
     static func ora(_ t: Date, _ calendario: Calendar = .current) -> String {
         let c = calendario.dateComponents([.hour, .minute], from: t)
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)

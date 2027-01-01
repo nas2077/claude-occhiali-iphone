@@ -20,7 +20,7 @@ struct NavigateView: View {
                 scelte
             }
         }
-        .navigationTitle("Strada").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Navigatore").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             places.refresh()
             navigator.warm()

@@ -23,7 +23,7 @@ struct TestiView: View {
             Button("Apri un PDF o un file") { problema = nil; sceglie = true }.buttonStyle(QuietButton())
             if let problema { Panel { ProblemBanner(text: problema) } }
         }
-        .navigationTitle("Testi").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Teleprompter").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $sceglie, allowedContentTypes: TestoDaFile.tipi) { esito in
             do {
                 let testo = try TestoDaFile.leggi(try esito.get())

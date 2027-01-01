@@ -26,7 +26,7 @@ final class GiornataViva {
     var tiene: Bool { attiva || registrazione != nil }
 
     /// I momenti di oggi, dal primo.
-    private(set) var oggi: [Momento] = []
+    private(set) var oggi: [Momento] = [] { didSet { sullaLente() } }
     private(set) var giorni: [String] = []
     /// Perché non arrivano i riassunti, quando è così.
     private(set) var problema: String?
@@ -39,6 +39,27 @@ final class GiornataViva {
     /// Stanno arrivando le frasi tenute dagli occhiali: i riassunti si fanno quando ci sono tutte, una volta sola.
     @ObservationIgnored var recupera = false { didSet { if oldValue, !recupera { riassumi() } } }
     @ObservationIgnored private var orologio: Task<Void, Never>?
+
+    /// Dove si mandano i momenti: il ponte con gli occhiali.
+    @ObservationIgnored var ponte: ((GlassesBridge.Event) -> Void)?
+    @ObservationIgnored private var manda: Task<Void, Never>?
+
+    /// L'elenco del Life Log sulla lente.
+    var perLente: [RecentMeeting] {
+        let prima = oggi.count { $0.fermo } < 8 ? giorni.first { $0 < giorno }.map(cassetto.leggi) ?? [] : []
+        return Giornata.perLente(oggi, prima: prima, adesso: Date()).map { .init(title: $0.nome, when: $0.quando, summary: $0.breve, actions: $0.cose) }
+    }
+
+    /// Una volta sola, quando si è fermato: mentre si parla `oggi` cambia a ogni frase, e il ponte manda solo quello che è diverso.
+    private func sullaLente() {
+        guard ponte != nil, manda == nil else { return }
+        manda = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled else { return }
+            self.manda = nil
+            self.ponte?(.momenti(self.perLente))
+        }
+    }
 
     private init() {
         let radice = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("giornata", isDirectory: true)

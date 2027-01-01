@@ -218,7 +218,7 @@ final class Navigator: NSObject, CLLocationManagerDelegate {
         var meta = detta
         if ["casa", "casa mia"].contains(meta.lowercased()) {
             meta = UserDefaults.standard.string(forKey: Self.casaKey) ?? ""
-            if meta.isEmpty { return "Scrivi l'indirizzo di casa nell'app, in Naviga." }
+            if meta.isEmpty { return "Scrivi l'indirizzo di casa nell'app, in Navigatore." }
         }
         await start(meta, request: nil, con: detto.flatMap(Mezzo.init))
         switch state {

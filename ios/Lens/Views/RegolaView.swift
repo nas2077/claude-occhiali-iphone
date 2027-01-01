@@ -95,6 +95,9 @@ struct SchermoView: View {
                 Panel {
                     NamedSlider(title: "Luce", value: Binding(get: { Double(adesso.brightness) }, set: { schermo.immagine?.brightness = Int($0.rounded()) }), range: 10...255,
                                 shown: "\(Int((Double(adesso.brightness) / 255 * 100).rounded()))%", low: "sun.min", high: "sun.max", done: schermo.manda)
+                    if let auto = link.own.values?.luceAuto {
+                        Toggle("Luce automatica", isOn: Binding(get: { auto }, set: { suo(.luceAuto($0)) })).fontWeight(.medium).padding(.top, 14)
+                    }
                     if let riga = adesso.row {
                         Rule()
                         NamedSlider(title: "Altezza", value: Binding(get: { Double(60 - riga) }, set: { schermo.immagine?.row = 60 - Int($0.rounded()) }), range: 0...60, step: 2,
@@ -106,8 +109,13 @@ struct SchermoView: View {
                 }
                 if let cifre {
                     Panel {
-                        Text("Numeri").fontWeight(.medium).padding(.bottom, 10)
+                        Text("Orologio").fontWeight(.medium).padding(.bottom, 10)
                         SceltaCifre(scelta: Binding(get: { cifre }, set: { cambia($0) }))
+                        if let accanto {
+                            Rule()
+                            Text("Accanto all’ora").fontWeight(.medium).padding(.bottom, 10)
+                            Linguette(scelta: Binding(get: { accanto }, set: { suo(.accanto($0)) }), voci: [(0, "Il mese"), (1, "Gli impegni"), (2, "Niente")])
+                        }
                     }
                 }
                 testa
@@ -129,6 +137,14 @@ struct SchermoView: View {
         return link.own.values?.cifre.flatMap(Cifre.init(rawValue:))
     }
 
+    /// Cosa hanno adesso gli occhiali accanto all'ora; nil se il loro sistema non lo sa cambiare.
+    private var accanto: Int? {
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "foto") { return 0 }
+        #endif
+        return link.own.values?.accanto
+    }
+
     private func cambia(_ nuove: Cifre) { suo(.cifre(nuove.rawValue)) }
 
     private func suo(_ cambio: OwnSettings.Change) {
@@ -140,9 +156,6 @@ struct SchermoView: View {
         Panel {
             Text("Movimento").fontWeight(.medium).padding(.bottom, 10)
             Linguette(scelta: Binding(get: { suoi.fullMotion }, set: { suo(.fullMotion($0)) }), voci: [(true, "Completo"), (false, "Ridotto")])
-            Rule()
-            Toggle("Guardati intorno", isOn: Binding(get: { suoi.lookAround }, set: { suo(.lookAround($0)) })).fontWeight(.medium)
-            Text("Girando la testa compare una pagina di lato.").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 8)
         }
         .disabled(!link.own.usable(connected: link.connected))
     }
@@ -152,13 +165,14 @@ struct SchermoView: View {
         let luce = 0.25 + 0.75 * Double(adesso.brightness) / 255
         return ZStack {
             RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.black)
-            LenteViva(cifre: cifre ?? .alte)
+            LenteViva(cifre: cifre ?? .alte, accanto: accanto ?? 0)
             .opacity(luce)
             .padding(.horizontal, 22)
             .scaleEffect([1, 0.9, 0.78][min(2, max(0, adesso.distance))])
             .offset(y: adesso.row.map { (Double($0) - 30) * 0.5 } ?? 0)
             .animation(.smooth, value: adesso)
             .animation(.smooth, value: cifre)
+            .animation(.smooth, value: accanto)
         }
         .frame(height: 188).accessibilityHidden(true)
     }
@@ -224,8 +238,6 @@ struct GestiView: View {
                 Panel {
                     if let verso = suoi.verso { scelta("Verso", verso, [(0, "Naturale"), (1, "Inverso")]) { .verso($0) }; Rule() }
                     scelta("Scatto", suoi.crown, [(0, "Leggero"), (1, "Medio"), (2, "Duro")]) { .crown($0) }
-                    Rule()
-                    Toggle("Apri quando mi fermo su una voce", isOn: Binding(get: { suoi.holdToOpen }, set: { suo(.holdToOpen($0)) })).fontWeight(.medium)
                 }
                 .disabled(!link.own.usable(connected: link.connected))
             }
@@ -251,7 +263,7 @@ struct GestiView: View {
 
     private func riga(_ gesto: Gesto, _ gesti: Gesti) -> some View {
         // Quello che il gesto fa già di suo sta in cima, e non si ripete più sotto.
-        let doppione: Azione? = switch gesto { case .doppio: .claude; case .clic: .app; default: nil }
+        let doppione: Azione? = switch gesto { case .doppio: .claude; case .clic: .app; case .gira: .niente; default: nil }
         let voci = gesto.scelte.filter { $0 != doppione }.map { azione in
             (valore: azione, nome: azione.nome(per: gesto), segno: azione == .solito ? (doppione?.segno ?? azione.segno) : azione.segno) as (valore: Azione, nome: String, segno: String?)
         }

@@ -38,7 +38,7 @@ struct ListeningWords: View {
             point("eyeglasses", "L'app ascolta dal microfono degli occhiali. Non usa mai il microfono di questo iPhone, quindi iOS non mostra il segnale del microfono.")
             point("person.2", "Sente te e le persone intorno a te. Avvisale, o chiedi il permesso, dove la legge lo richiede.")
             if alone {
-                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. L'audio non si conserva mai. Il testo resta su questo iPhone solo se accendi Giornata o premi Trascrivi, e la tua IA ne scrive il riassunto.")
+                point("iphone", "L'audio va a questo iPhone. Qui diventa testo, con il riconoscimento vocale di Apple sul telefono stesso. iOS chiede se l'app può farlo. L'audio non si conserva mai. Il testo resta su questo iPhone solo se accendi Life Log o premi Trascrivi, e la tua IA ne scrive il riassunto.")
                 point("arrow.up.forward", "Dove va il testo: \(PhoneBrain.shared.setup.goes) \(alonePart)")
             } else {
             point("desktopcomputer", "L'audio va al tuo computer, al tuo programma. Lì diventa testo e non viene conservato. Il testo resta lì.")

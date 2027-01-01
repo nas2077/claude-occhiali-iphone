@@ -113,7 +113,7 @@ struct RootView: View {
             CasaView().tabItem { Label("Casa", systemImage: "eyeglasses") }.tag(Vai.Scheda.casa)
             // Col computer i ricordi stanno là; da soli stanno su questo telefono.
             Group { if alone { GiornataView() } else { MemoryView().id(relayAddress.isEmpty) } }
-                .tabItem { Label("Giornata", systemImage: "sun.horizon") }.tag(Vai.Scheda.giornata)
+                .tabItem { Label("Life Log", systemImage: "sun.horizon") }.tag(Vai.Scheda.giornata)
             IAView().tabItem { Label("IA", image: conti.quale?.rawValue ?? IA.claude.rawValue) }.tag(Vai.Scheda.claude)
             AppsView().tabItem { Label("App", systemImage: "square.grid.2x2") }.tag(Vai.Scheda.app)
             RegolaView().tabItem { Label("Regola", systemImage: "slider.horizontal.3") }.tag(Vai.Scheda.regola)

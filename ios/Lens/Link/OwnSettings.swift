@@ -1,7 +1,6 @@
 import Foundation
 
-/// The settings the glasses keep themselves, which the wearer also changes in the glasses' own
-/// Settings list: Look Around, Motion, Crown, Hold to open and Extra memory.
+/// The settings the glasses keep themselves, which the wearer also changes in the glasses' own Settings list.
 ///
 /// They are saved on the glasses and nowhere else. Lens asks for them, changes one at a time and
 /// shows what the glasses answer; it never keeps a copy and never sends one by itself, so a
@@ -21,6 +20,10 @@ struct OwnSettings: Sendable, Equatable {
     var cifre: Int?
     /// Il verso della rotella: 0 naturale, 1 inverso. Nil: un firmware che non lo sa cambiare.
     var verso: Int?
+    /// La luce segue quella intorno. Nil: un firmware che non lo sa fare.
+    var luceAuto: Bool?
+    /// Cosa c'è accanto all'ora: 0 il mese, 1 gli impegni, 2 niente. Nil: un firmware che non lo sa cambiare.
+    var accanto: Int?
 
     enum Memory: Sendable, Equatable {
         case off, ready
@@ -64,7 +67,7 @@ struct OwnSettings: Sendable, Equatable {
     }
 
     enum Change: Sendable, Equatable {
-        case lookAround(Bool), fullMotion(Bool), crown(Int), holdToOpen(Bool), extraMemory(Bool), cifre(Int), verso(Int)
+        case lookAround(Bool), fullMotion(Bool), crown(Int), holdToOpen(Bool), extraMemory(Bool), cifre(Int), verso(Int), luceAuto(Bool), accanto(Int)
     }
 
     func with(_ change: Change) -> OwnSettings {
@@ -77,6 +80,8 @@ struct OwnSettings: Sendable, Equatable {
         case .extraMemory(let on): changed.extraMemory = on
         case .cifre(let n): changed.cifre = min(2, max(0, n))
         case .verso(let n): changed.verso = min(1, max(0, n))
+        case .luceAuto(let on): changed.luceAuto = on
+        case .accanto(let n): changed.accanto = min(2, max(0, n))
         }
         return changed
     }
@@ -85,13 +90,13 @@ struct OwnSettings: Sendable, Equatable {
 
     static let tag: UInt8 = 0x07
     /// Which settings there are. Later firmware may add more after these.
-    private static let revision: UInt8 = 3
+    private static let revision: UInt8 = 4
     /// In place of a value: leave this one as it is.
     private static let leave: UInt8 = 0xFF
 
     /// One change, or with none only the question. The glasses answer both with every setting.
     static func message(_ change: Change?, tag: UInt8 = tag) -> Data {
-        var values = [leave, leave, leave, leave, leave], cifre = leave, verso = leave
+        var values = [leave, leave, leave, leave, leave], cifre = leave, verso = leave, luce = leave, accanto = leave
         switch change {
         case .lookAround(let on): values[0] = on ? 1 : 0
         case .fullMotion(let on): values[1] = on ? 1 : 0
@@ -100,10 +105,12 @@ struct OwnSettings: Sendable, Equatable {
         case .extraMemory(let on): values[4] = on ? 1 : 0
         case .cifre(let n): cifre = UInt8(min(2, max(0, n)))
         case .verso(let n): verso = UInt8(min(1, max(0, n)))
+        case .luceAuto(let on): luce = on ? 1 : 0
+        case .accanto(let n): accanto = UInt8(min(2, max(0, n)))
         case nil: break
         }
-        // The byte after the five is the glasses' to fill in; the numerals and the crown's way came later, after it.
-        return Data([1, tag, revision] + values + [0, cifre, verso])
+        // The byte after the five is the glasses' to fill in; the others came later, after it.
+        return Data([1, tag, revision] + values + [0, cifre, verso, luce, accanto])
     }
 
     /// Read an answer. `nil` if it is not one.
@@ -118,6 +125,8 @@ struct OwnSettings: Sendable, Equatable {
         extraMemory = bytes[7] == 1
         memoryNote = Int(bytes[8])
         verso = bytes[2] >= 3 && bytes.count >= 11 && bytes[10] <= 1 ? Int(bytes[10]) : nil
+        luceAuto = bytes[2] >= 4 && bytes.count >= 13 && bytes[11] <= 1 ? bytes[11] == 1 : nil
+        accanto = bytes[2] >= 4 && bytes.count >= 13 && bytes[12] <= 2 ? Int(bytes[12]) : nil
         cifre = bytes[2] >= 2 && bytes.count >= 10 && bytes[9] <= 2 ? Int(bytes[9]) : nil
     }
 }

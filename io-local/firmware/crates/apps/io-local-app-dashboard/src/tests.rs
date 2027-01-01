@@ -424,6 +424,47 @@ fn ogni_pagina_e_giusta_in_ogni_fotogramma_mentre_si_gira_forte() {
     }
 }
 
+/// Un momento nuovo arriva sopra: quello che si legge, quello scelto e la pausa restano dove sono, senza che niente corra.
+#[test]
+fn nel_life_log_un_momento_nuovo_non_sposta_quello_che_si_guarda() {
+    let due = ["15:00\x1fRiunione\x1fSi è deciso il prezzo.", "ieri 9:00\x1fColazione\x1fSi è parlato del viaggio."];
+    let tre = ["16:10\x1fTelefonata\x1fHa chiamato Sara.", due[0], due[1]];
+    for (scelta, aperto, cosa) in [(2, true, "Si è parlato del viaggio."), (2, false, "Colazione"), (3, false, "Metti in pausa"), (1, true, "Si è deciso il prezzo.")] {
+        let mut glasses = Glasses::new();
+        rows(FIELD_MEETING, 1, &due);
+        glasses.apri(DashboardView::Live);
+        glasses.input(AppInput::CrownRotate(scelta));
+        glasses.passano(600);
+        if aperto {
+            glasses.press();
+            glasses.passano(600);
+        }
+        let dove = |foglio: &Foglio| foglio.scritte.iter().find(|una| una.testo.contains(cosa)).map(|una| una.base);
+        let prima = dove(&glasses.foglio());
+        assert!(prima.is_some(), "{cosa}: {:?}", glasses.foglio().scritte);
+        // Una riga alla volta, come via radio.
+        for (n, riga) in tre.iter().enumerate() {
+            update(FIELD_MEETING, n as u8, 3, 2, riga.as_bytes());
+            glasses.passano(16);
+        }
+        assert_eq!(dove(&glasses.foglio()), prima, "{cosa}");
+        assert_eq!(glasses.app.at, scelta as u8 + 1);
+        glasses.passano(600);
+        assert_eq!(dove(&glasses.foglio()), prima, "{cosa}, ferma");
+    }
+    // Quello aperto non c'è più: si torna all'elenco.
+    let mut glasses = Glasses::new();
+    rows(FIELD_MEETING, 1, &due);
+    glasses.apri(DashboardView::Live);
+    glasses.input(AppInput::CrownRotate(2));
+    glasses.passano(300);
+    glasses.press();
+    glasses.passano(300);
+    rows(FIELD_MEETING, 2, &tre[..2]);
+    glasses.passano(300);
+    assert!(!glasses.app.aperto && !glasses.app.in_diretta());
+}
+
 #[test]
 fn gli_avvisi_in_fondo_non_stanno_sopra_ad_altre_parole_accese() {
     for view in PAGINE {

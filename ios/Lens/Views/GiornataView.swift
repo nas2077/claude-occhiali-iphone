@@ -49,7 +49,7 @@ struct GiornataView: View {
     }
 
     private var titolo: String {
-        if oggi { return "Giornata" }
+        if oggi { return "Life Log" }
         return data(quale).map { let t = Giornata.giornoParlato($0); return t.prefix(1).uppercased() + t.dropFirst() } ?? quale
     }
 

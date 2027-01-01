@@ -160,6 +160,8 @@ actor GlassesBridge {
         case testi(String)
         case posti(String, mezzo: String)
         case trovati(String, token: Int)
+        /// I momenti del Life Log, dal più nuovo.
+        case momenti([RecentMeeting])
         /// The apps whose phone notifications the glasses show (see `NotifyApps.rows`).
         case notify([String])
         case heard(String, token: Int)
@@ -184,6 +186,9 @@ actor GlassesBridge {
         /// The desktop took an answer to what the agent in `pane` asked under `mark`.
         case answeredAgent(pane: String, mark: String)
     }
+
+    /// Le cose da fare dei momenti come le hanno adesso gli occhiali.
+    private var daFare: [String] = []
 
     struct Snapshot: Sendable {
         var glance: GlanceFeed?
@@ -486,6 +491,7 @@ actor GlassesBridge {
         case .posti(let elenco, let mezzo):
             posti = (elenco, mezzo)
             try await sendPosti()
+        case .momenti(let momenti): try await show(Snapshot(recent: momenti))
         case .trovati(let elenco, let token):
             guard token == voiceToken else { return }
             try await put(.navPlaces, elenco, raw: true, force: true)
@@ -596,7 +602,10 @@ actor GlassesBridge {
         }
         if let recent = snapshot.recent {
             let list = Array(recent.prefix(GlassesWire.List.meeting.capacity))
-            if try await put(.meeting, list.map { row([($0.when ?? "", 24), ($0.title, 64), ($0.summary ?? "", 240)]) }) {
+            // Anche solo una cosa spuntata cambia quello che si legge.
+            let cose = list.map { $0.actions ?? "" }
+            if try await put(.meeting, list.map { row([($0.when ?? "", 24), ($0.title, 64), ($0.summary ?? "", 240)]) }, force: cose != daFare) {
+                daFare = cose
                 let rev = revs[GlassesWire.List.meeting.rawValue] ?? 0
                 for (index, meeting) in list.enumerated() {
                     let actions = GlassesWire.text(meeting.actions ?? "", bytes: 240)

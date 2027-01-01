@@ -2,7 +2,7 @@ import Foundation
 
 private let saluto = "Ciao Anas, parla pure"
 
-func proveClaude() async {
+@MainActor func proveClaude() async {
     await cervello.metti(feed: GlanceFeed(weather: "18°C Clear", lastAt: ISO8601DateFormatter().string(from: Date()), lastQuestion: "Domanda vecchia?", lastAnswer: "Risposta vecchia."))
     await prova("claude: chiedo, le parole compaiono, parte da sola, risponde e se ne va") {
         await cervello.metti { _ in "Otto." }

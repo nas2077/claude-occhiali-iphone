@@ -745,6 +745,11 @@ impl Board {
         &self.meetings[..self.meeting_list.count as usize]
     }
 
+    /// I momenti stanno arrivando: qualcuno è ancora quello di prima.
+    pub fn meetings_partial(&self) -> bool {
+        self.meeting_list.partial
+    }
+
     /// Driving directions as the phone sent them, or "" when no route is running.
     pub fn nav(&self) -> &str {
         &self.nav

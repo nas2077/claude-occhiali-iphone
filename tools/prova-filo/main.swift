@@ -153,15 +153,24 @@ nonisolated(unsafe) var passate = 0, fallite = 0
 final class Corsa: @unchecked Sendable {
     let ponte: GlassesBridge
     let compito: Task<Void, Never>
-    init() {
+    @MainActor init() {
         let sessione = GlassesSession(transport: occhiali.collega(), phone: Data([2, 0, 0, 0, 0, 2]), timeout: .seconds(5))
-        let ponte = GlassesBridge(session: sessione, backend: cervello, voice: bocca, noteTime: .milliseconds(1500))
+        let ponte = GlassesBridge(session: sessione, backend: cervello, voice: bocca, noteTime: .milliseconds(1500), altro: { azione in
+            Task { @MainActor in if azione.kind == .testo { await Testi.shared.chiesto(azione) } else { mappa.chiesto(azione) } }
+        }, cerca: { try await mappa.cerca($0) })
         self.ponte = ponte
-        compito = Task { try? await ponte.run() }
+        Testi.shared.ponte = { ponte.post($0) }
+        mappa.ponte = { ponte.post($0) }
+        mappa.manda()
+        compito = Task {
+            try? await ponte.run(ready: { await Testi.shared.connesso(sessione); await Testi.shared.elenca(fra: .zero) })
+            await Testi.shared.scollegato()
+        }
     }
 }
+let mappa = MappaFinta()
 nonisolated(unsafe) var corsa = Corsa()
-func riparti() async {
+@MainActor func riparti() async {
     occhiali.scollega()
     await corsa.compito.value
     corsa = Corsa()
@@ -172,7 +181,7 @@ orologio.start()
 func gesto(_ g: String...) { for uno in g { occhiali.comando("I " + uno) } }
 
 /// Aspetta che sulla lente ci sia quello che si vuole.
-@discardableResult
+@discardableResult @MainActor
 func vedo(_ che: String, entro: Double = 6, _ vuole: ([String]) -> Bool) async throws -> [String] {
     var ultima: [String] = []
     let fine = Date().addingTimeInterval(entro)
@@ -188,7 +197,7 @@ extension [String] {
     var tutto: String { dropFirst().joined(separator: " ") }
     func ha(_ s: String) -> Bool { tutto.contains(s) }
 }
-func chieste(_ vuole: [String]) async throws {
+@MainActor func chieste(_ vuole: [String]) async throws {
     var prese: [String] = []
     for _ in 0..<150 {
         prese += await cervello.prese()
@@ -198,7 +207,7 @@ func chieste(_ vuole: [String]) async throws {
     throw Sbagliato(che: "chieste \(prese), volute \(vuole)")
 }
 /// Per un po' non deve comparire quello che non deve.
-func mai(_ che: String, per: Double, _ male: ([String]) -> Bool) async throws {
+@MainActor func mai(_ che: String, per: Double, _ male: ([String]) -> Bool) async throws {
     let fine = Date().addingTimeInterval(per)
     while Date() < fine {
         let l = occhiali.lente
@@ -206,7 +215,7 @@ func mai(_ che: String, per: Double, _ male: ([String]) -> Bool) async throws {
         try await Task.sleep(for: .milliseconds(15))
     }
 }
-func prova(_ nome: String, _ corpo: () async throws -> Void) async {
+@MainActor func prova(_ nome: String, _ corpo: @MainActor () async throws -> Void) async {
     if elenco { return print(nome) }
     if let filtro, nome != filtro { return }
     do {
@@ -228,6 +237,8 @@ func prova(_ nome: String, _ corpo: () async throws -> Void) async {
 }
 
 await proveClaude()
+await proveTesti()
+await proveMappa()
 if !elenco { print("\(passate) passate" + (fallite > 0 ? ", \(fallite) NO" : "")) }
 occhiali.spegni()
 exit(fallite > 0 ? 1 : 0)

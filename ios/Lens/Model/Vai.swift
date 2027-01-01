@@ -15,12 +15,12 @@ final class Vai {
 
         var nome: String {
             switch self {
-            case .strada: "Strada"
+            case .strada: "Navigatore"
             case .traduci: "Traduci"
             case .trascrivi: "Trascrivi"
-            case .testi: "Testi"
-            case .giornata: "Giornata"
-            case .avvisi: "Avvisi"
+            case .testi: "Teleprompter"
+            case .giornata: "Life Log"
+            case .avvisi: "Notifiche"
             case .schermate: "Schermate"
             case .specchio: "Specchio"
             case .mie: "Le mie app"

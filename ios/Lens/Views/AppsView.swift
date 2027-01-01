@@ -243,7 +243,6 @@ struct FilaView: View {
     var body: some View {
         List { Group {
             Section {
-                ferma(.home)
                 ForEach(mosse) { voce in
                     HStack(spacing: 14) {
                         Button { cambia(mosse.filter { $0 != voce }) } label: { Image(systemName: "minus.circle.fill").font(.title3).foregroundStyle(Theme.dim) }.buttonStyle(.borderless).accessibilityLabel("Togli \(voce.nome)")
@@ -278,7 +277,7 @@ struct FilaView: View {
     }
 
     private var parole: String {
-        if link.filaApp != nil { return "Trascina per cambiare ordine. Home e Impostazioni restano ai due capi, così ci torni sempre." }
+        if link.filaApp != nil { return "Trascina per cambiare ordine. Impostazioni resta l’ultima. Alla home si torna tenendo premuta la rotella." }
         return link.connected ? "Per cambiarla serve l’ultima versione del nostro sistema: Regola, Occhiali, Sistema." : "Collega gli occhiali per cambiarla."
     }
 
@@ -292,6 +291,6 @@ struct FilaView: View {
 
     private func cambia(_ nuove: [VoceMenu]) {
         problema = nil
-        Task { do { try await link.cambiaFila([.home] + nuove + [.impostazioni]) } catch { problema = error.localizedDescription } }
+        Task { do { try await link.cambiaFila(nuove + [.impostazioni]) } catch { problema = error.localizedDescription } }
     }
 }

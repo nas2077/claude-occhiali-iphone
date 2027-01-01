@@ -166,6 +166,8 @@ pub struct DashboardApp {
     /// Nel Life Log: aperto quello scelto, in diretta o un momento, e quante righe è scorso.
     aperto: bool,
     scorso: u8,
+    /// Il momento scelto nel Life Log: dov'era e quando è cominciato. Ne arrivano di nuovi sopra, e si resta su quello.
+    scelto: (u8, String<24>),
     /// A short message from the glasses themselves, shown on the bottom line for a moment.
     flash: String<64>,
     flash_left_s: f32,
@@ -231,6 +233,7 @@ impl DashboardApp {
             at: 0,
             aperto: false,
             scorso: 0,
+            scelto: (0, String::new()),
             flash: String::new(),
             flash_left_s: 0.0,
             refresh_due: false,
@@ -382,6 +385,34 @@ impl DashboardApp {
     /// Il Life Log mostra quello che si sta dicendo.
     pub(crate) fn in_diretta(&self) -> bool {
         self.view == View::Live && self.aperto && self.at == 0
+    }
+
+    /// Nel Life Log l'elenco cambia sopra la voce scelta: la si ritrova, un momento da quando è cominciato e la pausa sempre in
+    /// fondo. Se non c'è più si torna all'elenco.
+    fn resta_sul_momento(&mut self) {
+        let momenti = board().meetings();
+        if self.view != View::Live || self.at == 0 {
+            self.scelto = Default::default();
+            return;
+        }
+        if board().meetings_partial() {
+            return;
+        }
+        let nome = |at: u8| momenti.get(at as usize - 1).map_or("pausa", |uno| uno.when.as_str());
+        if self.scelto.0 == self.at && self.scelto.1 != nome(self.at) {
+            match (1..=momenti.len() as u8 + 1).find(|at| nome(*at) == self.scelto.1) {
+                Some(nuovo) => {
+                    if !self.aperto {
+                        self.moves.sposta(f32::from(nuovo) - f32::from(self.at));
+                    }
+                    self.at = nuovo;
+                }
+                None => self.aperto = false,
+            }
+        }
+        self.scelto.0 = self.at;
+        self.scelto.1.clear();
+        let _ = self.scelto.1.push_str(nome(self.at));
     }
 
     /// Il momento aperto nel Life Log.
@@ -739,6 +770,7 @@ impl IoLocalApp for DashboardApp {
             self.tick_off = focus::TickOff::new();
         }
         board_mut().age_notices();
+        self.resta_sul_momento();
         // Il telefono può mandare un elenco più corto di quello che si stava guardando: si resta sull'ultima voce che c'è.
         let ultima = self.quante().saturating_sub(1) as u8;
         if self.at > ultima {
